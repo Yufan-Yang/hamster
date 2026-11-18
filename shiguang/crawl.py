@@ -171,7 +171,7 @@ def visible_source_ids(owner, reveal=False):
             if source_visible(row, reveal)}
 
 
-def hidden_source_job_ids(owner, reveal=False):
+def hidden_source_job_ids(owner, reveal=False, query=None):
     """Persisted source membership survives task removal and archived jobs.
 
     A merged video with an independently general source is allowed, matching
@@ -179,15 +179,16 @@ def hidden_source_job_ids(owner, reveal=False):
     """
     if reveal:
         return set()
-    inherited = {row['job_id'] for row in q('SELECT job_id FROM crawl_source_jobs WHERE owner=?', (owner,))}
-    inherited |= {row['id'] for row in q("SELECT id FROM jobs WHERE owner=? AND source LIKE 'crawl:%'", (owner,))}
-    inherited |= {row['job_id'] for row in q("SELECT job_id FROM job_trash WHERE owner=? AND job_id IS NOT NULL "
+    query = query or q
+    inherited = {row['job_id'] for row in query('SELECT job_id FROM crawl_source_jobs WHERE owner=?', (owner,))}
+    inherited |= {row['id'] for row in query("SELECT id FROM jobs WHERE owner=? AND source LIKE 'crawl:%'", (owner,))}
+    inherited |= {row['job_id'] for row in query("SELECT job_id FROM job_trash WHERE owner=? AND job_id IS NOT NULL "
                     "AND json_extract(snapshot,'$.source') LIKE 'crawl:%'", (owner,))}
-    general = {row['job_id'] for row in q('SELECT j.job_id FROM crawl_source_jobs j JOIN crawl_sources s '
+    general = {row['job_id'] for row in query('SELECT j.job_id FROM crawl_source_jobs j JOIN crawl_sources s '
                 "ON s.owner=j.owner AND s.url_key=j.url_key WHERE j.owner=? AND s.classification='general'", (owner,))}
     # Old rows may not yet have a ledger entry. Never use a task's new URL to
     # override an existing entry for the URL from which a video was imported.
-    general |= {row['id'] for row in q("SELECT j.id FROM jobs j JOIN crawls c ON j.source='crawl:'||c.id "
+    general |= {row['id'] for row in query("SELECT j.id FROM jobs j JOIN crawls c ON j.source='crawl:'||c.id "
                 "AND j.owner=c.owner WHERE j.owner=? AND c.source_classification='general' AND NOT EXISTS "
                 '(SELECT 1 FROM crawl_source_jobs s WHERE s.owner=j.owner AND s.job_id=j.id)', (owner,))}
     return inherited - general

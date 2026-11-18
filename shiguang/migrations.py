@@ -305,6 +305,24 @@ def _media_steward(db):
     """)
 
 
+def _personal_collections(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS personal_collections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, name TEXT NOT NULL,
+        private INTEGER NOT NULL DEFAULT 0, watch_later INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(owner, private, name));
+    CREATE UNIQUE INDEX IF NOT EXISTS personal_watch_later
+        ON personal_collections(owner) WHERE watch_later=1;
+    CREATE TABLE IF NOT EXISTS personal_collection_items (
+        collection_id INTEGER NOT NULL, job_id INTEGER, trash_id INTEGER, position INTEGER NOT NULL,
+        CHECK ((job_id IS NULL) != (trash_id IS NULL)),
+        UNIQUE(collection_id,job_id), UNIQUE(collection_id,trash_id));
+    CREATE INDEX IF NOT EXISTS personal_collection_order ON personal_collection_items(collection_id,position);
+    CREATE INDEX IF NOT EXISTS personal_collection_job ON personal_collection_items(job_id);
+    CREATE INDEX IF NOT EXISTS personal_collection_trash ON personal_collection_items(trash_id);
+    """)
+
+
 STEPS = [
     (1, lambda db: add(db, "jobs", "transcript", "TEXT DEFAULT ''")),
     (2, lambda db: add(db, "jobs", "owner", "TEXT")),
@@ -346,6 +364,7 @@ STEPS = [
     (36, _media_steward),
     (37, _media_care),
     (38, _playback_agents),
+    (39, _personal_collections),
 ]
 
 

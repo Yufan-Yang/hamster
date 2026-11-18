@@ -71,6 +71,28 @@ class TrashPrivacyTests(unittest.TestCase):
         self.tokens[self.token].update(owner='another-owner', reveal=True)
         self.assert_denied(tid, self.headers)
 
+    def test_preview_rechecks_privacy_and_expiry_after_filesystem_work(self):
+        _, private = self.archive('Private estimate', manual=True)
+        _, public = self.archive('Public estimate')
+        def preview(ids, headers=None):
+            return self.client.post('/api/trash/preview', json={'ids': ids}, headers=headers or {})
+        self.assertEqual(preview([public, private]).status_code, 404)
+        self.tokens[self.token]['reveal'] = True
+        self.assertEqual(preview([private], self.headers).status_code, 200)
+        estimate = trash._estimate_space
+        def expire(entries, references):
+            self.tokens[self.token]['expires'] = 0
+            return estimate(entries, references)
+        with patch.object(trash, '_estimate_space', side_effect=expire):
+            response = preview([private], self.headers)
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('file_bytes', response.get_json())
+        def hide(entries, references):
+            core.q("UPDATE job_trash SET snapshot=json_set(snapshot,'$._trash_private',json('true')) WHERE id=?", (public,))
+            return estimate(entries, references)
+        with patch.object(trash, '_estimate_space', side_effect=hide):
+            self.assertEqual(preview([public]).status_code, 404)
+
     def test_tag_hidden_snapshot_honors_current_tags_aliases_and_case(self):
         _, tid = self.archive('Private tag', tags=['Alias'])
         core.kv_set('tag_aliases', {'Alias': 'Secret'})

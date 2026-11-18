@@ -200,7 +200,7 @@ def identify():
         session.clear()
         g.user, g.admin = None, False
     g.owner = f"user:{g.user}" if g.user else g.device
-    expected_owner = request.headers.get('X-Storage-Owner')
+    expected_owner = urllib.parse.unquote(request.headers.get('X-Storage-Owner', ''))
     if (expected_owner and expected_owner != g.owner and request.method not in ('GET','HEAD','OPTIONS')
             and request.path not in ('/api/login','/api/register','/api/logout')):
         return jsonify(error='账号已切换，请刷新后重试'), 409
@@ -284,7 +284,8 @@ def sign_in(name):
     crawl.move_owner(g.device, f"user:{name}")
     from . import trash
     trash.move_owner(g.device, f"user:{name}")
-    from . import saved_search
+    from . import collections, saved_search
+    collections.move_owner(g.device, f"user:{name}")
     saved_search.move_owner(g.device, f"user:{name}")
     from . import ai_activity
     ai_activity.move_owner(g.device, f"user:{name}")
@@ -337,15 +338,16 @@ def revealed():
     return bool(tok and tok["reveal"])
 
 
-def hides_tags(tags, prefs):
+def hides_tags(tags, prefs, aliases=None):
     """Whether these tags match the privacy settings. The aliases are
     read once per request: this runs for every video of the library."""
-    if not has_app_context():
-        aliases = kv_get("tag_aliases", {})
-    else:
-        if "tag_aliases" not in g:
-            g.tag_aliases = kv_get("tag_aliases", {})
-        aliases = g.tag_aliases
+    if aliases is None:
+        if not has_app_context():
+            aliases = kv_get("tag_aliases", {})
+        else:
+            if "tag_aliases" not in g:
+                g.tag_aliases = kv_get("tag_aliases", {})
+            aliases = g.tag_aliases
     hide = {aliases.get(t, t).lower() for t in prefs["tags"]}
     return any(aliases.get(t, t).lower() in hide for t in tags or [])
 

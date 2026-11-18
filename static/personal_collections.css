@@ -1,0 +1,20 @@
+.personal-collections-sheet {
+  width: min(650px, 100%); max-height: calc(100dvh - 32px); overflow: auto;
+}
+.pc-bar, .pc-tools, .pc-order { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.pc-bar h2 { margin: 0; flex: 1; }
+.pc-bar select { flex: 1; }
+.pc-tools { margin: 8px 0; }
+.pc-tools select, .pc-bar select, #pcName { min-width: 0; max-width: 100%; min-height: 38px; border: 2px solid var(--ink); padding: 4px 6px; background: var(--panel); color: var(--ink); font: inherit; }
+#pcMemberTools { border-top: 1px solid var(--soft); padding-top: 10px; }
+.pc-member { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--soft); overflow-wrap: anywhere; }
+.pc-member small { display: block; color: var(--muted); }
+.pc-member .pc-title { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.pc-order { gap: 4px 9px; }
+.pc-member .link, .personal-collections-sheet .link { min-height: 38px; }
+.pc-quick { margin-top: 5px; min-height: 30px; }
+@media (max-width: 640px) {
+  .personal-collections-sheet { max-height: 87dvh; }
+  .pc-member { gap: 6px; }
+  .pc-order { gap: 6px; }
+}

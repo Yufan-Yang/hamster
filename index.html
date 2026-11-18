@@ -726,11 +726,12 @@ a.link {display: inline-block; max-width: 100%;}
 </style>
 <link rel="stylesheet" href="/static/live.css?v=20261020-assistant-v1">
 <link rel="stylesheet" href="/static/crawl.css?v=20261024-v2">
-<link rel="stylesheet" href="/static/trash.css?v=20261024-v2">
+<link rel="stylesheet" href="/static/trash.css?v=20261118-v1">
 <link rel="stylesheet" href="/static/saved_search.css?v=20261114-v1">
 <link rel="stylesheet" href="/static/sources.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/ai_activity.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/player_series.css?v=20261024-v3">
+<link rel="stylesheet" href="/static/personal_collections.css?v=20261118-v1">
 <link rel="stylesheet" href="/static/library_updates.css?v=20261024-v1">
 <link rel="stylesheet" href="/static/steward.css?v=20261114-v1">
 <link rel="stylesheet" href="/static/playback_assist.css?v=20261115-v1">
@@ -757,7 +758,7 @@ a.link {display: inline-block; max-width: 100%;}
 <main>
   <div class="workspace-heading"><div><h1 id="workspaceTitle">片库</h1><p id="workspaceDescription">留存喜欢的内容，随时接着看。</p></div><div class="view-tools" id="viewTools"></div></div>
   <div class="chips" id="chips" aria-label="片库分类"></div>
-  <div class="toolbar"><div class="scope" id="scope"></div><span id="privState"></span><div class="toolbar-actions"><button class="link" onclick="openSteward()">媒体管家</button><a class="link" href="/devices">设备状态</a><button class="link" onclick="openWeekly()">每周总结</button><button class="link" onclick="openUsage()">资源使用</button><button class="link" onclick="openTrash()">回收站</button><button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button></div></div>
+  <div class="toolbar"><div class="scope" id="scope"></div><span id="privState"></span><div class="toolbar-actions"><button class="link" onclick="openPersonalCollections()">稍后看与合集</button><button class="link" onclick="openSteward()">媒体管家</button><a class="link" href="/devices">设备状态</a><button class="link" onclick="openWeekly()">每周总结</button><button class="link" onclick="openUsage()">资源使用</button><button class="link" onclick="openTrash()">回收站</button><button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button></div></div>
   <div class="workspace-status" id="workspaceStatus" role="status" aria-live="polite" hidden><p id="workspaceStatusText"></p><button class="btn plain" id="workspaceRetry" onclick="refresh()">重新连接</button></div>
   <div class="understood" id="understood" hidden></div>
   <div class="saved-search-tools" id="savedSearchTools"><button type="button" class="link" onclick="openSavedSearches()">常用搜索</button><button type="button" class="link" id="savedSearchSaveCurrent" onclick="openSavedSearches(true)" hidden>保存搜索</button></div>
@@ -833,6 +834,7 @@ a.link {display: inline-block; max-width: 100%;}
   <button class="link" onclick="selectAll()">全选</button>
   <span style="flex:1"></span>
   <button class="btn plain" onclick="toggleSelect()">取消</button>
+  <button class="btn plain" id="selCollect" onclick="openPersonalCollections([...selected])">加入合集</button>
   <button class="btn plain" id="selHide" data-privacy-action onclick="changePrivacySelection([...selected], true)" disabled hidden>加入隐藏清单</button>
   <button class="btn" id="selRemove" onclick="askRemove([...selected])">移入回收站</button>
 </div>
@@ -883,13 +885,14 @@ a.link {display: inline-block; max-width: 100%;}
   <div class="sheet trash-sheet" role="dialog" aria-modal="true" aria-labelledby="trashTitle">
     <div class="trash-heading"><h2 id="trashTitle">我的回收站</h2><button type="button" class="link" onclick="hide($('#trashSheet'))">关闭</button></div>
     <p class="hint">只显示当前账号移除的内容。保留 30 天后自动清理，期间可以恢复或手动永久删除。</p>
-    <div class="trash-toolbar"><span id="trashCount" role="status" aria-live="polite"></span><button type="button" class="link" id="trashRefresh" onclick="loadTrash()">刷新</button><button type="button" class="btn plain" id="trashScan" onclick="scanTrash()" hidden>找回遗留文件</button><button type="button" class="btn plain" id="trashEmpty" onclick="askDeleteTrash('all')" disabled>清空当前列表</button></div>
+    <div class="trash-toolbar"><span id="trashCount" role="status" aria-live="polite"></span><button type="button" class="link" id="trashRefresh" onclick="loadTrash()">刷新</button><button type="button" class="btn plain" id="trashScan" onclick="scanTrash()" hidden>找回遗留文件</button><button type="button" class="btn plain" id="trashSelected" onclick="askDeleteTrash('selected')" hidden>预览所选</button><button type="button" class="btn plain" id="trashEmpty" onclick="askDeleteTrash('all')" disabled>清空当前列表</button></div>
     <p class="hint" id="trashScanHint" hidden>管理员可以扫描硬盘中失去记录的旧文件，找回到自己的回收站。历史遗留文件等待你确认后处理。</p>
     <p class="form-err" id="trashError" role="alert" hidden></p>
     <div class="trash-confirm" id="trashConfirm" hidden>
-      <p id="trashConfirmText"></p><p>无法恢复；仍被其他账号使用的共享文件会保留。</p>
+      <p id="trashConfirmText"></p><p id="trashPreview" role="status" aria-live="polite"></p><p>永久删除后无法恢复。确认时会重新检查文件引用。</p>
       <div class="row"><button type="button" class="btn plain" id="trashCancel" onclick="cancelDeleteTrash()">取消</button><button type="button" class="btn" id="trashDeleteGo" onclick="deleteTrash()">确认永久删除</button></div>
     </div>
+    <p id="trashReceipt" role="status" hidden></p>
     <div class="trash-list" id="trashList"></div>
   </div>
 </div>
@@ -1023,6 +1026,39 @@ a.link {display: inline-block; max-width: 100%;}
   <div class="rd-pop" id="rdPop" hidden></div>
 </div>
 
+<div class="sheet-bg" id="personalCollectionsSheet" hidden onclick="if (event.target === this) closePersonalCollections()">
+  <section class="sheet personal-collections-sheet" role="dialog" aria-modal="true" aria-labelledby="personalCollectionsTitle">
+    <div class="pc-bar"><h2 id="personalCollectionsTitle">稍后看与个人合集</h2><button class="link" onclick="closePersonalCollections()">关闭</button></div>
+    <p id="pcStatus" class="hint" role="status"></p>
+    <div class="pc-bar">
+      <select id="pcCollection" aria-label="选择合集" onchange="choosePersonalCollection(this.value)"></select>
+      <button class="btn" id="pcAdd" onclick="addToPersonalCollection()" hidden>加入所选合集</button>
+      <button class="link" id="pcRefresh" onclick="refreshPersonalCollections()">刷新</button>
+    </div>
+    <div class="pc-tools">
+      <button class="link" id="pcNew" onclick="editPersonalCollectionName('create')">新建合集</button>
+      <button class="link" id="pcRename" onclick="editPersonalCollectionName('rename')" hidden>改名</button>
+      <button class="link" id="pcDelete" onclick="deletePersonalCollection()" hidden>删除合集</button>
+    </div>
+    <form class="pc-tools" id="pcForm" onsubmit="savePersonalCollectionName(event)" hidden>
+      <label for="pcName" id="pcNameLabel">合集名称</label>
+      <input id="pcName" type="text" required maxlength="60" autocomplete="off">
+      <button type="submit" class="btn plain" id="pcSaveName">保存</button>
+      <button type="button" class="link" onclick="editPersonalCollectionName(null)">取消</button>
+    </form>
+    <p class="form-err" role="alert" id="pcError" hidden></p>
+    <div id="pcMemberTools" class="pc-tools" hidden>
+      <label><input id="pcSelectAll" type="checkbox" onchange="selectPersonalCollectionPage(this.checked)"> 选择已载入的视频</label>
+      <span id="pcSelected"></span>
+      <select id="pcTarget" aria-label="移至哪个合集"></select>
+      <button class="link" id="pcMove" onclick="editPersonalCollectionItems('move')">移入所选合集</button>
+      <button class="link" id="pcRemove" onclick="editPersonalCollectionItems('remove')">从本合集移出</button>
+    </div>
+    <div id="pcMembers"></div>
+    <button class="btn plain" id="pcMore" onclick="loadMorePersonalMembers()" hidden>加载更多</button>
+  </section>
+</div>
+
 <div id="toast" hidden></div>
 <div id="lightbox" hidden>
   <img alt="" draggable="false">
@@ -1042,7 +1078,7 @@ window.fetch = (url, opts = {}) => {
   if (privacyToken) opts = {...opts, headers: {...(opts.headers || {}), "X-Privacy-Token": privacyToken}};
   const owner = storageOwner;
   if (opts.method && !['GET','HEAD'].includes(opts.method.toUpperCase()) && !/\/api\/(?:login|register|logout)(?:$|\?)/.test(String(url)) && owner !== 'unidentified' && !owner.startsWith('signed-out-'))
-    opts = {...opts, headers: {...(opts.headers || {}), 'X-Storage-Owner': owner}};
+    opts = {...opts, headers: {...(opts.headers || {}), 'X-Storage-Owner': encodeURI(owner)}};
   return _fetch(url, opts).then(response => { if(owner !== storageOwner) throw Error('账号已切换'); return response; });
 };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1072,6 +1108,7 @@ function setStorageOwner(owner) {
   if (typeof resetCrawl === 'function') resetCrawl();
   if (typeof resetTrash === 'function') resetTrash();
   if (typeof resetMainSearch === 'function') resetMainSearch();
+  if (typeof resetPersonalCollections === 'function') resetPersonalCollections();
   if (typeof resetSavedSearches === 'function') resetSavedSearches();
   if (typeof resetSources === 'function') resetSources();
   if (typeof resetLibraryUpdates === 'function') resetLibraryUpdates();
@@ -1119,6 +1156,7 @@ function hide(el, after) {
   if (el?.id === "learningSheet") cancelLearningPlan();
   if (el?.id === "crawlSheet" && typeof suspendCrawl === 'function') suspendCrawl();
   if (el?.id === "trashSheet" && typeof suspendTrash === 'function') suspendTrash();
+  if (el?.id === "personalCollectionsSheet" && typeof closePersonalCollections === 'function') closePersonalCollections();
   if (el?.id === "savedSearchSheet" && typeof closeSavedSearches === 'function') closeSavedSearches();
   if (el?.id === "sourcesSheet" && typeof resetSources === 'function') resetSources();
   if (el?.id === "aiActivitySheet" && typeof resetAIActivity === 'function') resetAIActivity();
@@ -1347,7 +1385,7 @@ function card(j, clearableWatch = false) {
   return `<div class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
     ${clear}
     ${picking}<div class="cover">${cover}${badge}${parts}${over}</div>
-    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}</div>
+    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
   </div>`;
 }
 
@@ -2049,7 +2087,7 @@ async function uploadToNote(id, files) {
   const xhr = new XMLHttpRequest();
   if (owner !== storageOwner) return;
   xhr.open("POST", `/api/notes/${id}/media`);
-  xhr.setRequestHeader("X-Storage-Owner", owner);
+  xhr.setRequestHeader("X-Storage-Owner", encodeURI(owner));
   xhr.upload.onprogress = e => { if (e.lengthComputable) toast(`上传中 ${Math.floor(e.loaded / e.total * 100)}%`); };
   xhr.onload = xhr.onerror = async () => {
     if (owner !== storageOwner) return;
@@ -2108,7 +2146,7 @@ async function saveNote() {
   const xhr = new XMLHttpRequest();
   if (owner !== storageOwner) return;
   xhr.open("POST", "/api/notes");
-  xhr.setRequestHeader("X-Storage-Owner", owner);
+  xhr.setRequestHeader("X-Storage-Owner", encodeURI(owner));
   if (privacyToken) xhr.setRequestHeader("X-Privacy-Token", privacyToken);
   xhr.upload.onprogress = e => { if (e.lengthComputable && noteFiles.length) $("#upState").textContent = `上传中 ${Math.floor(e.loaded / e.total * 100)}%`; };
   xhr.onload = xhr.onerror = () => {
@@ -2265,6 +2303,7 @@ async function openWatch(id, part = 0, t = 0) {
     ${parts}
     <div id="introPanel" class="actions" hidden></div>
     <div class="actions">
+      ${j.privacy_editable !== false ? `<button onclick="openPersonalCollections([${id}])">加入稍后看或合集</button>` : ''}
       ${m && airplayAvailable() ? `<button onclick="showAirPlay()">AirPlay</button>` : ""}
       ${m ? `<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button>` : ""}
       ${m && j.status === "done" ? `<button onclick="openShares(${id})">分享</button>` : ""}
@@ -2795,6 +2834,7 @@ function resetPrivateViews() {
   for (const id of ['weeklySheet','usageSheet','askSheet','learningSheet']) $('#' + id).hidden = true;
   cancelLearningPlan(); $('#learningError').hidden = true;
   if (typeof resetMainSearch === 'function') resetMainSearch();
+  if (typeof resetPersonalCollections === 'function') resetPersonalCollections();
   if (typeof resetSavedSearches === 'function') resetSavedSearches();
   if (typeof resetSources === 'function') resetSources();
   if (typeof resetAIActivity === 'function') resetAIActivity();
@@ -2984,6 +3024,8 @@ function updateSelbar() {
   $("#selbar").hidden = !selecting;
   $("#selCount").textContent = `已选 ${selected.size} 个`;
   $("#selRemove").disabled = !selected.size;
+  $("#selCollect").disabled = !selected.size || [...selected].some(id => state.jobs.find(job => job.id === id)?.privacy_editable === false);
+  $("#selCollect").title = '整理当前账号的视频';
   $('#selHide').hidden = !state.user || !privacyToken;
   $('#selHide').disabled = privacySelectionBusy || !selected.size || [...selected].some(id => !state.jobs.find(job => job.id === id)?.privacy_editable);
   $('#selHide').title = '只修改当前账号拥有的视频；需要先验证身份';
@@ -3260,7 +3302,7 @@ function uploadBooks(files) {
   box.innerHTML = `<div class="sub">正在上传 ${ok.length} 本（${bytes(total)}）…</div><div class="upbar"><div style="width:0"></div></div>`;
   const x = new XMLHttpRequest();
   x.open("POST", "/api/books");
-  x.setRequestHeader("X-Storage-Owner", owner);
+  x.setRequestHeader("X-Storage-Owner", encodeURI(owner));
   x.upload.onprogress = e => { const bar = box.querySelector(".upbar div"); if (bar && e.lengthComputable) bar.style.width = (e.loaded / e.total * 100) + "%"; };
   x.onload = () => {
     if(owner !== storageOwner)return;
@@ -4707,11 +4749,12 @@ refreshCacheIndex();
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 <script src="/static/live.js?v=20261020-assistant-v1"></script>
-<script src="/static/trash.js?v=20261024-v2"></script>
+<script src="/static/trash.js?v=20261118-v1"></script>
 <script src="/static/main_search.js?v=20261024-v3"></script>
 <script src="/static/saved_search.js?v=20261024-v2"></script>
-<script src="/static/sources.js?v=20261024-v2"></script>
-<script src="/static/library_updates.js?v=20261024-v1"></script>
+<script src="/static/sources.js?v=20261118-v1"></script>
+<script src="/static/personal_collections.js?v=20261118-v1"></script>
+<script src="/static/library_updates.js?v=20261118-v1"></script>
 <script src="/static/ai_activity.js?v=20261024-v2"></script>
 <script src="/static/health_monitor.js?v=20261115-v1"></script>
 <script src="/static/playback_assist.js?v=20261115-v1"></script>

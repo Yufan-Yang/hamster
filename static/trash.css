@@ -10,6 +10,8 @@
 .trash-info p { margin: 3px 0; color: var(--muted); overflow-wrap: anywhere; }
 .trash-row-actions { display: flex; flex-wrap: wrap; align-content: start; gap: 10px; }
 .trash-row-actions .link { min-height: 36px; }
+.trash-row-actions label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.trash-row-actions input[type=checkbox] { width: auto; }
 .trash-confirm { border: 2px solid var(--accent); padding: 12px; margin: 12px 0; background: var(--bg); }
 .trash-confirm p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .trash-empty { text-align: center; color: var(--muted); padding: 32px 10px; }

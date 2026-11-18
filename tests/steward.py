@@ -12,7 +12,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('steward_fixtures', Path(__file__).with_name('crawl_home_search.py'))
 fixtures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
-from shiguang import board, core, library, llm, steward, tasks, web  # noqa: E402
+from shiguang import board, core, library, llm, migrations, steward, tasks, web  # noqa: E402
 
 
 class StewardTests(unittest.TestCase):
@@ -123,7 +123,7 @@ class StewardTests(unittest.TestCase):
         core.DB.close()
         core.init_db()
         self.addCleanup(core.DB.close)
-        self.assertEqual(core.q('PRAGMA user_version', one=True)[0], 38)
+        self.assertEqual(core.q('PRAGMA user_version', one=True)[0], migrations.STEPS[-1][0])
         self.assertEqual(core.q('SELECT COUNT(*) n FROM media_steward_actions', one=True)['n'], 0)
 
     def test_concurrent_manual_summary_edit_is_not_claimed_by_generator(self):

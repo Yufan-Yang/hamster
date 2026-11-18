@@ -2,9 +2,11 @@
 import hashlib
 import json
 import os
+import stat
 import time
 import traceback
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import g, jsonify, request
 
@@ -44,13 +46,19 @@ class _FileProtection:
     """Resolve references once per transaction; index directory and sidecar protection."""
     def __init__(self, references):
         self.root = MEDIA.resolve()
-        self.paths = {_safe_path(value, root=self.root) for value in references} - {None}
-        self.exact = {path.parts for path in self.paths}
+        self.exact = set()
         self.ancestors = set()
         self.sidecars = {}
+        self.add(references)
+
+    def add(self, references):
         start = len(self.root.parts)
-        for path in self.paths:
+        for value in references:
+            path = _safe_path(value, root=self.root)
+            if path is None or path.parts in self.exact:
+                continue
             parts = path.parts
+            self.exact.add(parts)
             self.ancestors.update(parts[:end] for end in range(start, len(parts)))
             if path.suffix.lower() in VIDEO_EXT | AUDIO_EXT:
                 self.sidecars.setdefault(parts[:-1], set()).add(path.stem + '.')
@@ -65,12 +73,18 @@ class _FileProtection:
                                           for prefix in self.sidecars.get(path.parts[:-1], ()))
 
 
-def _referenced(db, except_trash=None):
+def _referenced(db, except_trash=()):
     paths = set()
-    for row in db.execute('SELECT files, thumb FROM jobs').fetchall():
+    for row in db.execute('SELECT id,status,files,thumb FROM jobs'):
         paths.update(_paths(dict(row)))
-    for row in db.execute('SELECT id, snapshot FROM job_trash').fetchall():
-        if row['id'] != except_trash:
+        if row['status'] in ('downloading', 'processing', 'queued', 'retrying'):
+            paths.add(str(MEDIA / '.incomplete' / str(row['id'])))
+    # Clip submission and the recorder use separate ledgers.
+    for row in db.execute("SELECT file FROM live_clips WHERE file<>'' UNION SELECT cover FROM live_clips WHERE cover<>'' "
+                          "UNION SELECT path FROM live_recordings WHERE path<>'' UNION SELECT path FROM live_references WHERE path<>''"):
+        paths.add(row[0])
+    for row in db.execute('SELECT id, snapshot FROM job_trash'):
+        if row['id'] not in except_trash:
             paths.update(_paths(_json(row['snapshot'], {})))
     return paths
 
@@ -146,8 +160,10 @@ def trash_job(jid, actor=None):
                 saved = _json(previous['snapshot'], {})
                 saved['_trash_private'] = snapshot_private(db, owner, jid, saved)
                 db.execute('UPDATE job_trash SET snapshot=? WHERE id=?', (json.dumps(saved), previous['id']))
-            db.execute('INSERT INTO job_trash (owner, job_id, snapshot, deleted_at) VALUES (?,?,?,?)',
-                       (owner, jid, json.dumps(snapshot, ensure_ascii=False), time.time()))
+            entry = db.execute('INSERT INTO job_trash (owner, job_id, snapshot, deleted_at) VALUES (?,?,?,?)',
+                               (owner, jid, json.dumps(snapshot, ensure_ascii=False), time.time()))
+            db.execute('UPDATE personal_collection_items SET trash_id=?,job_id=NULL WHERE job_id=?',
+                       (entry.lastrowid, jid))
             db.execute('DELETE FROM jobs WHERE id=?', (jid,))
             _manual_ids(db, owner, remove=(jid,))
             db.execute('UPDATE jobs SET ref=NULL WHERE ref=?', (jid,))
@@ -240,6 +256,7 @@ def restore(trash_id, owner):
                     'SELECT url_key FROM crawl_source_jobs WHERE owner=? AND job_id=?', (owner, old_id)).fetchall()]
             db.executemany('INSERT OR IGNORE INTO crawl_source_jobs(owner,job_id,url_key) VALUES(?,?,?)',
                            [(owner, jid, key) for key in source_keys if isinstance(key, str)])
+            db.execute('UPDATE personal_collection_items SET job_id=?,trash_id=NULL WHERE trash_id=?', (jid, trash_id))
             db.execute('DELETE FROM job_trash WHERE id=? AND owner=?', (trash_id, owner))
             if old_id and old_id != jid:
                 _clear_unused_source_ledger(db, old_id, owner)
@@ -257,23 +274,24 @@ def _clear_unused_source_ledger(db, jid, owner):
         db.execute('DELETE FROM crawl_source_jobs WHERE owner=? AND job_id=?', (owner, jid))
 
 
-def purge(trash_id, owner, now=None, expired_only=False):
+def purge(trash_id, owner, now=None, expired_only=False, *, check_visibility=False):
     """Permanently delete unshared files and then the ledger record, under one lock."""
     from . import pipeline
     with db_lock:
         db = core.DB
         db.execute('BEGIN IMMEDIATE')
         try:
+            if check_visibility:
+                _visible_selection(db, [trash_id], owner)
             entry = _owned(db, trash_id, owner)
             if expired_only and (entry['orphan'] or entry['deleted_at'] > (time.time() if now is None else now) - RETENTION_SECONDS):
                 db.rollback()
                 return {'files': 0, 'kept_shared': False, 'skipped': True}
             snapshot = _json(entry['snapshot'], {})
-            references = _referenced(db, except_trash=trash_id)
+            references = _referenced(db, except_trash=(trash_id,))
             protection = _FileProtection(references)
-            own_paths = {_safe_path(path, root=protection.root) for path in _paths(snapshot)} - {None}
-            shared = any(protection.overlaps(path) for path in own_paths)
-            removed = pipeline.delete_job_files(snapshot, protection=protection)
+            receipt = {'kept_shared': False, 'cache_files': 0}
+            receipt['files'] = pipeline.delete_job_files(snapshot, protection=protection, receipt=receipt)
             jid = entry['job_id']
             other_entries = db.execute('SELECT id,snapshot FROM job_trash WHERE job_id=? AND id!=?',
                                        (jid, trash_id)).fetchall() if jid else []
@@ -298,6 +316,7 @@ def purge(trash_id, owner, now=None, expired_only=False):
                     db.executemany(f"DELETE FROM {table} WHERE id=? AND kind='job' AND ref=?",
                                    [(index_id, jid) for index_id in indexes.get(table, [])
                                     if type(index_id) is int and index_id not in prior[table]])
+            db.execute('DELETE FROM personal_collection_items WHERE trash_id=?', (trash_id,))
             db.execute('DELETE FROM job_trash WHERE id=? AND owner=?', (trash_id, owner))
             if jid:
                 _clear_unused_source_ledger(db, jid, owner)
@@ -305,7 +324,7 @@ def purge(trash_id, owner, now=None, expired_only=False):
         except Exception:
             db.rollback()
             raise
-    return {'files': removed, 'kept_shared': shared}
+    return receipt
 
 
 def cleanup_expired(now=None, limit=100):
@@ -425,6 +444,9 @@ def trash_permission():
 def trash_response(response):
     if request.path == '/api/trash' or request.path.startswith('/api/trash/'):
         response.headers['Cache-Control'] = 'no-store'
+        # Include the authenticated scope even when a stale write was rejected by web.before_request.
+        if getattr(g, 'owner', None):
+            response.headers['X-Storage-Owner'] = quote(g.owner, safe=':')
     return response
 
 
@@ -458,10 +480,95 @@ def list_trash():
         if len(rows) < 1000:
             break
         before = (rows[-1]['deleted_at'], rows[-1]['id'])
-    response = jsonify(items=items, total=total, has_more=total > len(items),
+    response = jsonify(storage_owner=g.owner, items=items, total=total, has_more=total > len(items),
                        retention_days=RETENTION_DAYS, can_scan=bool(g.admin))
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+class _PrivacyExpired(Exception):
+    pass
+
+
+def _visible_selection(db, ids, owner):
+    """Read fresh authorization alongside the selection, including during final purge."""
+    from . import web
+    if request.headers.get('X-Privacy-Token') and not web.privacy_token():
+        raise _PrivacyExpired
+    revealed = web.revealed()
+    prefs = db.execute('SELECT tags FROM privacy WHERE owner=?', (owner,)).fetchone()
+    prefs = {'tags': _json(prefs['tags'], []) if prefs else []}
+    aliases = db.execute("SELECT v FROM kv WHERE k='tag_aliases'").fetchone()
+    g.tag_aliases = _json(aliases['v'], {}) if aliases else {}
+    entries = {}
+    for row in db.execute('SELECT id,job_id,snapshot FROM job_trash WHERE owner=? '
+                          'AND id IN (SELECT value FROM json_each(?))', (owner, json.dumps(ids))):
+        data = _json(row['snapshot'], {})
+        private = (snapshot_private(db, owner, row['job_id'], data)
+                   or web.hides_tags(_json(data.get('analysis'), {}).get('tags'), prefs))
+        if bool(private) == revealed:
+            entries[row['id']] = {'files': _paths(data)}
+    if len(entries) != len(ids):
+        raise LookupError('回收站记录不存在')
+    return [entries[i] for i in ids]
+
+
+def _estimate_space(entries, references):
+    from . import pipeline
+    protection = _FileProtection(references)
+    candidates, shared, unknown = {}, set(), set()
+    sizes, removable = {}, {}
+    # Later entries still protect their files when earlier entries are deleted.
+    # Walk backwards so each step can extend the same protection index.
+    for entry in reversed(entries):
+        for kind, path, info in pipeline._job_file_targets(entry, protection, preview=True):
+            if kind == 'directory':
+                continue
+            if kind == 'shared':
+                shared.add(path)
+                try:
+                    info = path.lstat()
+                except OSError:
+                    info = None
+            if info is None or not info.st_ino or not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
+                unknown.add(path)
+                continue
+            inode = (info.st_dev, info.st_ino)
+            sizes[inode] = info.st_size
+            if kind in ('file', 'cache') and path not in candidates:
+                candidates[path] = inode
+                links, allocated, count = removable.get(inode, (info.st_nlink, getattr(info, 'st_blocks', None), 0))
+                removable[inode] = (links, allocated, count + 1)
+                if allocated is None:
+                    unknown.add(path)
+        protection.add(_paths(entry))
+    known = sum(blocks * 512 for links, blocks, count in removable.values()
+                if blocks is not None and count == links)
+    return dict(items=len(entries), file_bytes=sum(sizes.values()), reclaimable_bytes=known,
+                shared_paths=len(shared - candidates.keys()), unknown_paths=len(unknown),
+                hardlinked_files=sum(count < links for links, _, count in removable.values()))
+
+
+@app.post('/api/trash/preview')
+def preview_trash():
+    body = request.get_json(silent=True)
+    ids = body.get('ids') if isinstance(body, dict) else None
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 1000
+            or any(type(i) is not int or not 0 < i < 2**63 for i in ids)):
+        return jsonify(error='请选择 1 至 1000 条回收站记录'), 400
+    ids = list(dict.fromkeys(ids))
+    try:
+        with db_lock:
+            entries = _visible_selection(core.DB, ids, g.owner)
+            references = _referenced(core.DB, except_trash=set(ids))
+        result = _estimate_space(entries, references)
+        with db_lock:
+            _visible_selection(core.DB, ids, g.owner)
+    except LookupError as exc:
+        return jsonify(error=str(exc)), 404
+    except _PrivacyExpired:
+        return jsonify(error='隐私权限已失效，请重新解锁'), 403
+    return jsonify(storage_owner=g.owner, **result)
 
 
 @app.post('/api/trash/<int:trash_id>/restore')
@@ -479,7 +586,9 @@ def restore_trash(trash_id):
 def delete_trash(trash_id):
     try:
         _require_visible(trash_id)
-        result = purge(trash_id, g.owner)
+        result = purge(trash_id, g.owner, check_visibility=True)
+    except _PrivacyExpired:
+        return jsonify(error='隐私权限已失效，请重新解锁'), 403
     except LookupError as exc:
         return jsonify(error=str(exc)), 404
     except OSError:

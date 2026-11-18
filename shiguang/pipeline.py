@@ -6,6 +6,7 @@ import os
 import re
 import requests
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -739,60 +740,92 @@ def retry_job(jid):
     return f"Retrying #{jid}"
 
 
-def delete_job_files(row, protected_files=None, *, protection=None):
-    """Delete only unshared library files; a recycle-bin entry protects its media too."""
+def _job_file_targets(row, protection, *, preview=False):
+    """Walk the same protected paths for the estimate and the final unlink pass."""
     from . import trash
-    if protection is None and protected_files is None:
-        # Existing callers can still use this helper safely. The purge path passes
-        # references collected while holding its transaction instead.
-        with db_lock:
-            protected_files = trash._referenced(core.DB)
-    if protection is None:
-        protection = trash._FileProtection(protected_files)
-    root = MEDIA.resolve()
-    removed = 0
     visited = set()
 
-    def shared(path):
-        return protection.shared(path)
-
-    def unlink(path):
-        nonlocal removed
-        resolved = trash._safe_path(str(path), root=protection.root)
-        if resolved is None or resolved in visited or shared(resolved):
-            return
-        visited.add(resolved)
-        if path.is_symlink():
-            path.unlink()
-            removed += 1
-            return
-        if path.is_dir():
-            # Never recursively remove a whole directory containing shared files.
-            for child in list(path.iterdir()):
-                unlink(child)
-            if path != root and path.exists() and not any(path.iterdir()):
-                path.rmdir()
-            return
-        if not path.exists() and not path.is_symlink():
-            return
-        if path.suffix.lower() in VIDEO_EXT | AUDIO_EXT and path.exists():
-            st = path.stat()
-            (library.PLAY_CACHE / f"{hashlib.sha1(f'{path}:{st.st_mtime}'.encode()).hexdigest()}.mp4").unlink(missing_ok=True)
-            for side in path.parent.glob(glob.escape(path.stem) + ".*"):
-                if side.suffix.lower() in SUB_EXT and side.is_file():
-                    unlink(side)
-        path.unlink()
-        removed += 1
-        parent = path.parent
-        while (parent != root and parent.parent != root and parent.parent != root / "Videos"
-               and parent.exists() and not shared(parent) and not any(parent.iterdir())):
-            parent.rmdir()
-            parent = parent.parent
+    def walk(path, *, cache=False):
+        try:
+            resolved = trash._safe_path(str(path), root=protection.root)
+            if resolved is None:
+                yield 'unknown', path, None
+                return
+            # Two links to one target are distinct directory entries. Resolve
+            # the parent for aliases while retaining the link's own name.
+            stored_path = path
+            path = path.parent.resolve() / path.name
+            if path.name == '..' or not path.is_relative_to(protection.root) or path == protection.root:
+                yield 'unknown', path, None
+                return
+            if path in visited:
+                return
+            visited.add(path)
+            if protection.shared(resolved):
+                yield 'shared', path, None
+                return
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                if not cache:
+                    yield 'missing', path, None
+                return
+            if stat.S_ISDIR(info.st_mode):
+                if cache:  # A playback cache entry must be a file.
+                    raise IsADirectoryError(str(path))
+                children = path.iterdir() if preview else list(path.iterdir())
+                for child in children:
+                    yield from walk(stored_path / child.name)
+                yield 'directory', path, info
+                return
+            if not cache and stat.S_ISREG(info.st_mode) and path.suffix.lower() in VIDEO_EXT | AUDIO_EXT:
+                digest = hashlib.sha1(f'{stored_path}:{info.st_mtime}'.encode()).hexdigest()
+                yield from walk(library.PLAY_CACHE / (digest + '.mp4'), cache=True)
+                for side in path.parent.glob(glob.escape(path.stem) + ".*"):
+                    if side.suffix.lower() in SUB_EXT and side.is_file():
+                        yield from walk(side)
+            yield 'cache' if cache else 'file', path, info
+        except OSError:
+            if not preview:
+                raise
+            yield 'unknown', path, None
 
     for value in trash._paths(dict(row)):
-        path = Path(value)
-        if trash._safe_path(value, root=protection.root) is not None:
-            unlink(path)
+        yield from walk(Path(value))
+
+
+def delete_job_files(row, protected_files=None, *, protection=None, receipt=None):
+    """Delete only unshared library files; a recycle-bin entry protects its media too."""
+    from . import trash
+    if protection is None:
+        if protected_files is None:
+            with db_lock:
+                protected_files = trash._referenced(core.DB)
+        protection = trash._FileProtection(protected_files)
+    root = protection.root
+    removed = 0
+    for kind, path, _info in _job_file_targets(row, protection):
+        if kind == 'shared' and receipt is not None:
+            receipt['kept_shared'] = True
+        elif kind == 'directory':
+            if path.exists() and not any(path.iterdir()):
+                path.rmdir()
+        elif kind in ('file', 'cache'):
+            if kind == 'cache':
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    continue
+                if receipt is not None:
+                    receipt['cache_files'] += 1
+                continue
+            path.unlink()
+            removed += 1
+            parent = path.parent
+            while (parent != root and parent.parent != root and parent.parent != root / 'Videos'
+                   and parent.exists() and not protection.shared(parent) and not any(parent.iterdir())):
+                parent.rmdir()
+                parent = parent.parent
     return removed
 
 

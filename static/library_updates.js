@@ -18,6 +18,7 @@ function renderLibraryUpdates() {
   box.innerHTML = `<div class="library-updates-heading"><b>片库有更新 · ${s.total} 条</b><button class="link" onclick="refreshLibraryUpdates(true)" ${s.busy ? 'disabled' : ''}>刷新</button></div>
     <div class="library-updates-list">${items.map(item => `<article><div><b>${esc(item.title || '新内容')}</b><small>${(item.sources || []).map(source => esc(source.title || '订阅来源')).join(' · ')}</small></div>
       <button class="link" onclick="openLibraryUpdate(${Number(item.id)})" ${s.busy ? 'disabled' : ''}>${item.job_id ? '查看视频' : '加入下载'}</button>
+      ${item.job_id ? `<button class="link" onclick="saveForLater(${Number(item.job_id)})">稍后看</button>` : ''}
       <button class="link" onclick="dismissLibraryUpdate(${Number(item.id)})" ${s.busy ? 'disabled' : ''}>不再提醒</button></article>`).join('')}</div>${s.total > items.length ? '<p class="hint">处理后继续显示其余更新。</p>' : ''}`;
 }
 async function refreshLibraryUpdates(force = false) {
