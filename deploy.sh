@@ -44,6 +44,19 @@ if [ -n "$expected" ] && [ "$(cat "$APP/REVISION")" != "$expected" ]; then
   echo "Deployment stopped: production changed since diagnosis"
   exit 1
 fi
+incident_dir=${APP}-release-incidents
+phase=staging
+record_failure() {
+  (
+    umask 027
+    install -d -m 0770 -o root -g grabber "$incident_dir" &&
+    tmp=$(mktemp "$incident_dir/.release.XXXXXX") &&
+    printf '%s %s\n' "$revision" "$phase" > "$tmp" &&
+    chgrp grabber "$tmp" && chmod 660 "$tmp" &&
+    mv -fT "$tmp" "$incident_dir/$revision.${tmp##*.}"
+  ) || echo "Could not record release failure" >&2
+}
+trap 'status=$?; rm -f "$archive"; if [ "$status" -ne 0 ] && [ "$phase" != superseded ]; then record_failure; fi' 0
 rm -rf "$APP.next"
 mkdir -p "$APP.next"
 tar xzf "$archive" -C "$APP.next"
@@ -89,10 +102,12 @@ sudo -u grabber "$APP/venv/bin/python" tests/smoke.py "$APP.next"
 python3 pi/release.py verify "$APP.next" >/dev/null
 if [ -n "$expected" ] && [ "$(cat "$APP/REVISION")" != "$expected" ]; then
   echo "Deployment stopped: production changed during validation"
+  phase=superseded
   exit 1
 fi
 
 echo "== promote and verify"
+phase=promotion
 rm -rf "$APP.prev"
 mkdir -p "$APP.prev"
 files='grabber.py index.html refresh_metadata.py requirements-pi.txt shiguang tests pi static REVISION RELEASE.json'
@@ -113,6 +128,7 @@ rollback() {
   systemctl restart grabber
   systemctl restart grabber-worker
   systemctl is-active grabber grabber-worker
+  record_failure
   exit 1
 }
 trap rollback 0 HUP INT TERM
@@ -127,6 +143,7 @@ for i in $(seq 1 20); do
 done
 [ "$web_ok" = 1 ] || exit 1
 started=$(date +%s)
+phase=health_checks
 systemctl restart grabber-worker
 passed=0
 # Cold database reads can delay the CPU pool's first heartbeat beyond a minute.

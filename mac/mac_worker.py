@@ -855,7 +855,7 @@ def apply_heal_patch(patch):
             raise RuntimeError(f"codex healer: patch rejected: {r.stderr[:300]}")
 
 
-def heal_regressions(base, beat):
+def heal_regressions(base, beat, *, isolated=False):
     """Require an actual assertion failure on the baseline and a passing fix."""
     names = [n for n in git("ls-files", "--others", "--exclude-standard", "tests/", cwd=HEAL_DIR).splitlines()
              if re.fullmatch(r"tests/heal_regression_[a-zA-Z0-9_]+\.py", n)]
@@ -882,7 +882,29 @@ def heal_regressions(base, beat):
                 env.update(HOME=str(data), DB_PATH=str(data / "test.db"),
                            STATE_DIR=str(data / "state"), MEDIA_ROOT=str(data / "media"),
                            PYTHONPATH=str(folder), LLM_API_KEY="", COMPUTE_TOKEN="test-only")
-                check = subprocess.run([sys.executable, name], cwd=folder, env=env,
+                command = [sys.executable, name]
+                if isolated:
+                    sandbox = shutil.which('sandbox-exec')
+                    if not sandbox:
+                        raise RuntimeError('Mac 测试隔离不可用，已停止候选验证')
+                    python = Path(sys.executable)
+                    roots = {folder.resolve(), data.resolve(), Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()}
+                    if python.is_symlink():
+                        roots.add((python.parent / python.readlink()).parent.parent)
+                    allow_read = ' '.join(f'(require-not (subpath {json.dumps(str(root))}))'
+                                          for root in roots)
+                    profile = f'''(version 1)
+                    (allow default)
+                    (deny network*)
+                    (deny process-exec
+                      (require-all (require-not (literal {json.dumps(sys.executable)}))
+                                   (require-not (literal {json.dumps(str(Path(sys.executable).resolve()))}))))
+                    (deny file-read* (require-all (subpath {json.dumps(str(Path.home().resolve()))}) {allow_read}))
+                    (deny file-write* (require-not (subpath {json.dumps(str(data.resolve()))})))
+                    '''
+                    env.update(TMPDIR=str(data), PYTHONDONTWRITEBYTECODE='1')
+                    command = [sandbox, '-p', profile, *command]
+                check = subprocess.run(command, cwd=folder, env=env,
                                        capture_output=True, text=True, timeout=90)
                 output = check.stdout + check.stderr
                 ran = re.search(r"Ran ([1-9]\d*) tests? in ", output)
@@ -914,12 +936,13 @@ def heal(task, beat):
     the fix on a copy of the database and puts it live (or leaves the Pi as it was); the fix is then committed onto
     the checkout's branch (or a heal/N branch when that has moved on)."""
     p = task["payload"]
+    proposal_only = task.get('kind') == 'repair_agent'
     deployed = deployed_revision()
     known = bool(re.fullmatch(r"[a-f0-9]{40}", deployed)) and subprocess.run(
         ["git", "cat-file", "-e", f"{deployed}^{{commit}}"], cwd=REPO,
         capture_output=True).returncode == 0
     base = deployed if known else git("rev-parse", "HEAD")
-    can_edit = known
+    can_edit = known and not (proposal_only and p.get('kind') == 'download_stall')
     if HEAL_DIR.exists():
         git("worktree", "remove", "--force", str(HEAL_DIR), check=False)
         shutil.rmtree(HEAL_DIR, ignore_errors=True)
@@ -947,7 +970,8 @@ def heal(task, beat):
                    "diagnosis": f"{answer['diagnosis']}（把握：{CONFIDENCE.get(answer.get('confidence'), '低')}）",
                    "evidence": str(answer.get("evidence") or "")[:2000], 'review':answer.get('review',{})}
             if not can_edit:
-                out["diagnosis"] += "（找不到线上版本对应的源码快照，本次仅诊断。）"
+                if not known:
+                    out["diagnosis"] += "（找不到线上版本对应的源码快照，本次仅诊断。）"
                 return out | {"state": "diagnosed" if answer["state"] == "fixed" else answer["state"], "retry": False}
             if not git("status", "--porcelain", cwd=HEAL_DIR):
                 return out | {"state": "diagnosed" if answer["state"] == "fixed" else answer["state"], "retry": False}
@@ -959,7 +983,7 @@ def heal(task, beat):
                 return out | {'state':'diagnosed','retry':False,'diagnosis':out['diagnosis']+'（缺少独立审查，未发布。）',
                               'verification':{'status':'rejected','base':base}}
             try:
-                regressions = heal_regressions(base, beat)
+                regressions = heal_regressions(base, beat, isolated=True) if proposal_only else heal_regressions(base, beat)
             except (RuntimeError, subprocess.TimeoutExpired) as exc:
                 if rounds >= HEAL_ROUNDS:
                     return out | {"state": "diagnosed", "retry": False,
@@ -975,6 +999,12 @@ def heal(task, beat):
             git("add", "-A", "--", *HEAL_PATHS, cwd=HEAL_DIR)
             git("commit", "-q", "-m", f"自修复 #{p['incident']}: {answer['summary']}\n\n{answer['diagnosis']}\n\n"
                 "Co-Authored-By: Codex <noreply@openai.com>", cwd=HEAL_DIR)
+            if proposal_only:
+                sha = git('rev-parse', 'HEAD', cwd=HEAL_DIR)
+                git('update-ref', f"refs/shiguang/repair-proposals/{int(p['incident'])}/{sha}", sha)
+                return out | {'state': 'proposed', 'retry': False,
+                              'verification': {'status': 'candidate_passed', 'base': base,
+                                               'candidate': sha, 'regressions': regressions}}
             env = dict(os.environ, PYFLAKES=os.environ.get("PYFLAKES") or str(Path(sys.executable).parent / "pyflakes"),
                        SHIGUANG_EXPECTED_REVISION=base)
             stop = threading.Event()
@@ -1014,7 +1044,7 @@ def heal_loop():
         return
     while True:
         try:
-            task = call("/api/tasks/claim", caps=["heal"], wait=25)["task"]
+            task = call("/api/tasks/claim", caps=["repair_agent", "heal"], wait=25)["task"]
         except requests.RequestException:
             time.sleep(60)
             continue

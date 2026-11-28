@@ -45,9 +45,10 @@ class DeploymentRollbackTests(unittest.TestCase):
         self.assertEqual(self.script.count("APP=/opt/grabber"), 1)
         self.script = self.script.replace("APP=/opt/grabber", f"APP={shlex.quote(str(self.app))}")
         self.script = self.script.replace("/tmp/shiguang-release-page.js", str(self.root / "page.js"))
+        self.script = self.script.replace("mv -fT", "mv -f")
         # Restrict PATH to a known set: filesystem operations are real; all privileged,
         # network, service, Python-validation and delay commands are test substitutes.
-        for command in ("cat", "cp", "date", "gzip", "mkdir", "mv", "rm", "seq", "tar"):
+        for command in ("cat", "chmod", "cp", "date", "gzip", "mkdir", "mktemp", "mv", "rm", "seq", "tar"):
             executable = shutil.which(command)
             self.assertIsNotNone(executable, f"{command} is required for this filesystem integration test")
             (self.commands / command).symlink_to(executable)
@@ -68,6 +69,8 @@ printf 'curl %s\\n' "$*" >> "$DEPLOY_TEST_LOG"
 printf '%s' "${DEPLOY_TEST_HTTP_CODE:-200}"
 """)
         self.executable("chown", "exit 0\n")
+        self.executable("chgrp", "exit 0\n")
+        self.executable("install", 'for path do :; done\nmkdir -p "$path"\n')
         self.executable("sleep", "exit 0\n")
         python = self.executable("python3", """
 printf 'python %s\\n' "$*" >> "$DEPLOY_TEST_LOG"
@@ -162,6 +165,7 @@ exit 97
         self.assertEqual(json.loads((self.app / "VERIFICATION.json").read_text())["revision"], NEW_REVISION)
         self.assertEqual((self.root / "health-count").read_text().splitlines(), ["health"] * 3)
         self.assertFalse(self.archive.exists())
+        self.assertFalse((self.root / "app-release-incidents").exists())
 
     def test_failed_health_restores_code_static_manifest_and_previous_receipt(self):
         result = self.run_deployment(DEPLOY_TEST_FAIL_HEALTH="1")
@@ -174,6 +178,9 @@ exit 97
         log = self.log.read_text()
         self.assertEqual(log.count("systemctl restart grabber\n"), 2)
         self.assertEqual(log.count("systemctl restart grabber-worker\n"), 2)
+        receipts = list((self.root / "app-release-incidents").glob(f"{NEW_REVISION}.*"))
+        self.assertEqual(len(receipts), 1)
+        self.assertEqual(receipts[0].read_text(), f"{NEW_REVISION} health_checks\n")
 
     def test_slow_worker_still_requires_three_consecutive_fresh_heartbeats(self):
         result = self.run_deployment(DEPLOY_TEST_HEALTH_READY_AFTER="23")

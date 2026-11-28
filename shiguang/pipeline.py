@@ -655,6 +655,8 @@ DOWNLOAD_NO_PROGRESS_SECONDS = 600
 
 
 def worker_loop():
+    from . import heal
+
     while True:
         mark = bell_mark("jobs")
         with claim_lock:
@@ -717,16 +719,21 @@ def worker_loop():
                     print(f'download_progress job={jid} status={row["status"]} stage={json.dumps(row["stage"], ensure_ascii=False)} progress={row["progress"]} '
                           f'waiting_resources={int(snapshot[-1])}', flush=True)
                     last_report = now
+                if reported_stall:
+                    heal.download_stall(jid, (row['stage'], row['progress']), recovered=True)
                 previous = snapshot
                 reported_stall = False
             elif not snapshot[-1] and not reported_stall and now - last_progress >= DOWNLOAD_NO_PROGRESS_SECONDS:
                 print(f'download_no_progress job={jid} status={row["status"]} stage={json.dumps(row["stage"], ensure_ascii=False)} progress={row["progress"]} '
                       f'unchanged_seconds={now - last_progress:.0f}', flush=True)
                 reported_stall = True
+                heal.download_stall(jid, (row['stage'], row['progress']))
         with claim_lock:
             finishing[:] = [p for p in finishing if p.poll() is None]
         result = q("SELECT status,attempts FROM jobs WHERE id=?", (jid,), one=True)
         status = result["status"] if result else None
+        if reported_stall and status == 'done':
+            heal.download_stall(jid, ('done', 100), recovered=True)
         if status == 'done' and result['attempts']:
             print(f'download_attempt job={jid} attempt={result["attempts"] + 1} outcome=recovered', flush=True)
         if proc.poll() is not None and proc.returncode != 0 and status in ("downloading", "processing"):

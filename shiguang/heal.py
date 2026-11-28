@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 
 from flask import g, has_request_context
 
@@ -21,7 +22,8 @@ HEAL = os.environ.get("HEAL", "1") != "0"
 HEAL_PER_DAY = int(os.environ.get("HEAL_PER_DAY", "6"))
 HEAL_TRIES = 2
 # not bugs to heal: AI requests fall back to DeepSeek on purpose, only a Mac signs shortcuts, and healing itself
-SKIP_KINDS = {"llm", "shortcut", "heal"}
+SKIP_KINDS = {"llm", "shortcut", "heal", "repair_agent"}
+AGENT_KINDS = {'download_stall', 'collection_queue', 'release_acceptance'}
 
 def signature(kind, error, trace, context=None):
     """The same bug however often it happens: the kind, the error without its numbers and paths, where it was raised."""
@@ -34,6 +36,9 @@ def signature(kind, error, trace, context=None):
         # or overwrite a different task's retry target with its latest failure.
         scope = [context.get('owner'), context.get('url_key'), context.get('crawl_id')]
         sig += '|' + hashlib.sha256(json.dumps(scope, ensure_ascii=False).encode()).hexdigest()[:24]
+    elif kind in AGENT_KINDS and isinstance(context, dict):
+        scope = [context.get('owner'), context.get('job'), context.get('collection'), context.get('revision')]
+        sig += '|' + hashlib.sha256(json.dumps(scope).encode()).hexdigest()[:24]
     elif kind != 'web' and isinstance(context,dict) and context.get('owner'):
         sig += '|' + hashlib.sha256(str(context['owner']).encode()).hexdigest()[:24]
     return sig
@@ -56,6 +61,7 @@ def report(kind, label, error, trace="", context=None, task_id=None, title=""):
             # recurrence for 60 seconds would leave a failed page fixed forever.
             back = (row["state"] == "fixed" and row["healed"]
                     and (kind == 'crawl' or now > row["healed"] + 60))
+            back = back or (kind == 'download_stall' and row['state'] == 'resolved')
             _write("UPDATE incidents SET count=count+1, last=?, tasks=?, error=?, trace=?, context=?, state=? WHERE id=?",
                    (now, json.dumps(tasks), str(error)[:2000], (trace or "")[-8000:],
                     json.dumps(context or {}, ensure_ascii=False, default=str)[:6000],
@@ -80,16 +86,18 @@ def send(iid):
     """On the board for the Mac, within the day's allowance (else it waits as 'new': the next day's first errors
     pick it up again, or 重新诊断 on the page)."""
     row = q("SELECT * FROM incidents WHERE id=?", (iid,), one=True)
-    if not row or row["tries"] >= HEAL_TRIES:
+    if not row or row["tries"] >= HEAL_TRIES or row['kind'] == 'collection_queue' and row['count'] < 2:
         return
-    sent = q("SELECT COUNT(*) n FROM tasks WHERE kind='heal' AND created > ?", (time.time() - 86400,), one=True)["n"]
+    sent = q("SELECT COUNT(*) n FROM tasks WHERE kind IN ('heal','repair_agent') AND created > ?", (time.time() - 86400,), one=True)["n"]
     if sent >= HEAL_PER_DAY:
         return
     if not _write("UPDATE incidents SET tries=tries+1, state='healing' "
                   "WHERE id=? AND tries=? AND state IN ('new','back')", (iid, row["tries"])):
         return
     try:
-        board.publish("heal", f"incident:{iid}", 40, force=True, payload={
+        delay = time.time() + 300 if row['kind'] == 'download_stall' else None
+        board.publish("repair_agent" if row['kind'] in AGENT_KINDS else "heal",
+                      f"incident:{iid}", 40, force=True, not_before=delay, payload={
             "incident": iid, "title": f"{row['label']}：{row['error'][:40]}", "kind": row["kind"], "label": row["label"],
             "error": row["error"], "trace": row["trace"], "context": json.loads(row["context"] or "{}"),
             "count": row["count"], "about": row["title"], "before": row["summary"] if row["state"] == "back" else ""})
@@ -97,6 +105,50 @@ def send(iid):
         _write("UPDATE incidents SET tries=tries-1, state=? WHERE id=? AND tries=? AND state='healing'",
                (row["state"], iid, row["tries"] + 1))
         raise
+
+
+def download_stall(job_id, observed, *, recovered=False):
+    error = '下载阶段持续无进展'
+    context = {'job': job_id, 'phase': observed[0], 'progress': observed[1]}
+    try:
+        if not recovered:
+            report('download_stall', '下载停滞', error, context=context)
+            return
+        sig = signature('download_stall', error, '', context)
+        _write("UPDATE incidents SET state='resolved',diagnosis=?,healed=? WHERE sig=? AND state!='resolved'",
+               ('下载已恢复进展。', time.time(), sig))
+        _write("UPDATE tasks SET state='done',updated=? WHERE kind='repair_agent' AND state='queued' "
+               "AND target=(SELECT 'incident:'||id FROM incidents WHERE sig=?)", (time.time(), sig))
+    except Exception:
+        import traceback
+        traceback.print_exc()
+
+
+def collect_release_failures(directory):
+    for receipt in directory.iterdir() if directory.is_dir() else ():
+        match = re.fullmatch(r'([a-f0-9]{40})\.[a-zA-Z0-9]+', receipt.name)
+        if not match or receipt.is_symlink() or not receipt.is_file():
+            continue
+        with receipt.open() as stream:
+            fields = stream.read(100).split()
+        if len(fields) != 2 or fields[0] != match[1] or fields[1] not in (
+                'staging', 'promotion', 'health_checks'):
+            continue
+        context = {'revision': fields[0], 'phase': fields[1]}
+        error = f'发布验收失败（{fields[1]}）'
+        sig = signature('release_acceptance', error, '', context)
+        report('release_acceptance', '发布验收', error, context=context)
+        if q('SELECT 1 FROM incidents WHERE sig=?', (sig,), one=True):
+            receipt.unlink(missing_ok=True)
+
+
+def release_failure_loop():
+    while True:
+        try:
+            collect_release_failures(Path('/opt/grabber-release-incidents'))
+        except OSError as exc:
+            print(f'release_failure_inbox error={type(exc).__name__}', flush=True)
+        time.sleep(60)
 
 
 def task_failed(tid, error, trace="", expected=False, failed_row=None):
@@ -233,6 +285,24 @@ def _retry_crawl_incident(iid):
 board.TASK_KINDS["heal"]["then"] = heal_done
 
 
+def repair_agent_done(task, result):
+    iid = json.loads(task['payload'])['incident']
+    verification = result.get('verification') if isinstance(result.get('verification'), dict) else {}
+    review = result.get('review') if isinstance(result.get('review'), dict) else {}
+    proposal = (result.get('state') == 'proposed' and review.get('approved') is True
+                and bool(review.get('evidence')) and verification.get('status') == 'candidate_passed'
+                and bool(verification.get('regressions'))
+                and all(re.fullmatch(r'[a-f0-9]{40}', str(verification.get(k, ''))) for k in ('base', 'candidate')))
+    _write("UPDATE incidents SET state=?,diagnosis=?,summary=?,commit_id=?,healed=? WHERE id=? AND state='healing'",
+           ('proposed' if proposal else 'diagnosed', str(result.get('diagnosis') or '')[:3500],
+            str(result.get('summary') or '')[:1000], verification['candidate'] if proposal else '', time.time(), iid))
+
+
+@board.task('repair_agent', '事故诊断与修复提案', 'mac', remote=True, then=repair_agent_done)
+def pi_repair_agent(task, beat):
+    raise ValueError('only the Mac prepares repair proposals')
+
+
 def recent(n=8):
     """For 资源使用: the latest incidents and how healing went."""
     out = []
@@ -245,7 +315,8 @@ def recent(n=8):
                 "AND s.url_key=CASE WHEN json_valid(i.context) THEN json_extract(i.context,'$.url_key') END))) "
         args = [owner, bool(owner and web.revealed()), owner]
     for r in q("SELECT i.*, t.state task_state, t.error task_error, t.result task_result FROM incidents i LEFT JOIN tasks t "
-               "ON t.kind='heal' AND t.target='incident:' || i.id " + scope + "ORDER BY i.last DESC LIMIT ?", (*args, n)):
+               "ON t.id=(SELECT id FROM tasks WHERE kind IN ('heal','repair_agent') AND target='incident:'||i.id "
+               "ORDER BY id DESC LIMIT 1) " + scope + "ORDER BY i.last DESC LIMIT ?", (*args, n)):
         if has_request_context() and r['kind'] != 'crawl':
             try:
                 context=json.loads(r['context'] or '{}')

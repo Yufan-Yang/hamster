@@ -4376,7 +4376,7 @@ function bytes(n) {
 // money: enough digits that a single call (a fraction of a fen) doesn't show as ¥0.00
 function yuan(n, digits) { n = n || 0; return "¥" + n.toFixed(digits ?? (n >= 10 ? 2 : n >= 0.1 ? 3 : 4)); }
 const HEAL_STATES = {new: "待诊断", healing: "诊断中", back: "修复后又出现", fixed: "已修复", diagnosed: "已诊断",
-  not_a_bug: "不是代码问题", error: "诊断出错"};
+  not_a_bug: "不是代码问题", error: "诊断出错", resolved: "已恢复", proposed: "修复提案待确认"};
 function healEntryHtml(h) {
   const v = h.verification || {}, checked = v.status === "passed" || v.status === "rejected";
   const labels = {source_hashes:"发布文件校验",page:"页面访问",task_api:"任务接口",fresh_pi_cpu:"Pi CPU 工作进程心跳"};
@@ -4384,8 +4384,8 @@ function healEntryHtml(h) {
   const checks = Array.isArray(v.checks) ? v.checks : [], regressions = Array.isArray(v.regressions) ? v.regressions : [];
   const verified = Number(v.verified_at), when = Number.isFinite(verified) && verified > 0 ? ago(verified) : "";
   return `<details class="heal-entry"><summary><b>${esc(HEAL_STATES[h.state] || h.state || "待诊断")}</b> ${esc(h.label || "")}${h.title ? "「" + esc(String(h.title).slice(0,20)) + "」" : ""}${h.count > 1 ? `（${num(h.count)} 次）` : ""} · ${esc(ago(h.last))}<br><span class="hint">${esc(h.diagnosis || h.why || String(h.error || "").slice(0,120))}</span></summary>
-    <p><b>${checked ? (v.status === "passed" ? "上线验收通过" : "上线验收未通过") : "旧记录未包含上线验收"}</b>${when ? " · " + esc(when) : ""}</p>
-    <p class="hint">基线 ${v.base ? short(v.base) : "未记录"} · 发布 ${v.revision || h.commit ? short(v.revision || h.commit) : "未记录"}</p>
+    <p><b>${v.status === "candidate_passed" ? "补丁回归已通过，待确认发布" : checked ? (v.status === "passed" ? "上线验收通过" : "上线验收未通过") : "暂无上线验收记录"}</b>${when ? " · " + esc(when) : ""}</p>
+    <p class="hint">基线 ${v.base ? short(v.base) : "未记录"} · ${v.candidate ? "候选 " + short(v.candidate) : "发布 " + (v.revision || h.commit ? short(v.revision || h.commit) : "未记录")}</p>
     ${checks.length ? `<p>验收项：${checks.map(k => esc(labels[k] || k)).join("、")}</p>` : ""}
     ${regressions.length ? `<p>回归复现：${regressions.map(p => `<code>${esc(p)}</code>`).join("、")}</p>` : ""}
     <p>诊断与验证证据</p><pre>${esc(String(h.evidence || "这条记录未保存验证证据。").slice(0,2000))}</pre></details>`;
@@ -4500,7 +4500,7 @@ async function openUsage(days) {
     ${kinds.length ? `<div class="uscroll"><table class="ut"><tr><th>任务</th><th>排队</th><th>进行中</th><th>完成</th><th>失败</th><th>待处理的视频总长</th></tr>
       ${kinds.map(k => `<tr><td>${esc(k.label)}</td><td>${num(k.queued)}</td><td>${num(k.running)}</td><td>${num(k.done)}</td><td>${num(k.failed)}</td><td>${k.hours ? k.hours + " 小时" : ""}</td></tr>`).join("")}</table></div>` : ""}
     ${board.failed.length ? `<p class="hint">最近失败：${board.failed.map(f => `${esc(f.label)}「${esc((f.title || "").slice(0, 20))}」${esc(f.error.slice(0, 160))}${f.retryable?` <button class="link" onclick="retryTask(${f.id})">重试此步骤</button>`:""}`).join("；")}</p>` : ""}
-    ${(board.heal || []).length ? `<div class="usec"><b>自修复</b><span class="sub">诊断 → 回归复现 → 发布 → 上线验收，失败回滚</span></div>
+    ${(board.heal || []).length ? `<div class="usec"><b>事故诊断与修复</b><span class="sub">查看诊断、候选补丁和上线验收记录</span></div>
       ${board.heal.map(healEntryHtml).join("")}` : ""}
     <button class="btn plain wide" onclick="hide($('#usageSheet'))">关闭</button>`;
 }

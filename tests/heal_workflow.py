@@ -108,6 +108,27 @@ class HealWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '原版本应复现'):
             check(self.base, Mock())
 
+    def test_repair_agent_retains_verified_candidate_without_deploying(self):
+        sha = 'c' * 40
+        answer = dict(state='fixed', diagnosis='cause', summary='fix', retry=True,
+                      confidence='high', evidence='fixture:1', review={'approved': True, 'evidence': 'review'})
+        git = Mock(side_effect=lambda *args, **kwargs:
+                   ' M grabber.py' if args[0] == 'status' else sha if args[0] == 'rev-parse' else '')
+        run = Mock(return_value=Mock(returncode=0))
+        regressions = Mock(return_value=['tests/heal_regression_value.py'])
+        scope = load_functions('mac/mac_worker.py', {'heal'}, REPO=self.root,
+            HEAL_DIR=self.root / 'mock-worktree', HEAL_PATHS=('grabber.py', 'tests/'),
+            HEAL_ROUNDS=1, CONFIDENCE={'high': '高'}, deployed_revision=Mock(return_value=self.base),
+            git=git, pi_evidence=Mock(return_value='offline'), ask_healer=Mock(return_value=answer),
+            heal_regressions=regressions, shutil=shutil)
+        scope['subprocess'] = Mock(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+        result = scope['heal']({'kind': 'repair_agent', 'payload': {'incident': 8, 'kind': 'collection_queue'}}, Mock())
+        self.assertEqual((result['state'], result['retry']), ('proposed', False))
+        self.assertEqual(result['verification']['candidate'], sha)
+        self.assertTrue(regressions.call_args.kwargs['isolated'])
+        git.assert_any_call('update-ref', f'refs/shiguang/repair-proposals/8/{sha}', sha)
+        run.assert_called_once()
+
     def test_independent_reviewer_requires_evidence_and_can_veto(self):
         ask=Mock()
         scope=self.scope('review_heal_patch',HEAL_MODEL='test',ask_codex=ask)

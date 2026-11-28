@@ -52,8 +52,13 @@ class BiliDownload:
                 results.append(result)
         except sqlite3.Error as exc:
             from .core import app
+            from . import heal
             app.logger.warning('bili_collection_queue_interrupted processed=%d expected=%d error=%s',
                                len(results), len(self.links), type(exc).__name__)
+            heal.report('collection_queue', '合集入队', '合集入队未完成',
+                        context={'owner': job_options.get('owner'), 'collection': self.key,
+                                 'processed': len(results), 'expected': len(self.links),
+                                 'exception': type(exc).__name__})
         return results, {'expected': len(self.links), 'processed': len(results),
                          'remaining': len(self.links) - len(results)}
 

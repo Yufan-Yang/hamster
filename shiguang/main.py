@@ -38,6 +38,7 @@ def main_worker():
     listen_bell("worker")
     INCOMPLETE.mkdir(parents=True, exist_ok=True)
     heal.db_watch("worker")
+    threading.Thread(target=heal.release_failure_loop, daemon=True).start()
     from . import search_index
     search_index.start_background()
     for _ in range(DOWNLOAD_WORKERS):

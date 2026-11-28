@@ -11,7 +11,7 @@ from flask import g
 spec = importlib.util.spec_from_file_location('native_fixtures', Path(__file__).with_name('crawl_home_search.py'))
 fixtures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
-from shiguang import core, native_series as native, pipeline, series, web  # noqa: E402
+from shiguang import core, heal, native_series as native, pipeline, series, web  # noqa: E402
 
 
 class NativeSeriesTests(unittest.TestCase):
@@ -113,16 +113,47 @@ class NativeSeriesTests(unittest.TestCase):
             return add_job(link, **options)
 
         payload = {'text': 'https://space.bilibili.com/123/lists/4?type=season'}
-        with patch.object(web, 'internal_link', return_value=None), \
+        with patch.object(heal, 'HEAL', True), patch.object(web, 'internal_link', return_value=None), \
                 patch.object(native, 'bili_collection_download', return_value=collection):
             with patch.object(pipeline, 'add_job_ex', side_effect=interrupt_second):
                 partial = self.alice.post('/api/add', json=payload).json
+                self.assertIsNone(core.q("SELECT id FROM tasks WHERE kind='repair_agent'", one=True))
+                self.alice.post('/api/add', json=payload)
+                self.assertEqual(core.q("SELECT COUNT(*) AS n FROM tasks WHERE kind='repair_agent'", one=True)['n'], 1)
             retry = self.alice.post('/api/add', json=payload).json
         self.assertEqual(partial['collection_receipts'], [{'expected': 2, 'processed': 1, 'remaining': 1}])
         self.assertIn('重新提交', partial['collection_errors'][0])
         self.assertEqual(retry['collection_receipts'], [{'expected': 2, 'processed': 2, 'remaining': 0}])
         self.assertEqual(retry['duplicates'], partial['ids'])
         self.assertEqual(len(core.q('SELECT id FROM jobs')), 2)
+
+    def test_recovered_stall_cancels_diagnosis_and_keeps_download_complete(self):
+        jid = self.job('user:alice', 'Example')
+        with patch.object(heal, 'HEAL', True):
+            heal.download_stall(jid, ('merging', 0))
+            incident = core.q('SELECT id,state FROM incidents', one=True)
+            task = core.q("SELECT * FROM tasks WHERE kind='repair_agent'", one=True)
+            self.assertEqual(incident['state'], 'healing')
+            self.assertGreater(task['not_before'], time.time())
+            core.q("UPDATE jobs SET status='done' WHERE id=?", (jid,))
+            heal.download_stall(jid, ('done', 100), recovered=True)
+            heal.repair_agent_done(task, {'state': 'diagnosed', 'diagnosis': 'old result'})
+        self.assertEqual(core.q('SELECT state FROM incidents', one=True)['state'], 'resolved')
+        self.assertEqual(core.q("SELECT state FROM tasks WHERE id=?", (task['id'],), one=True)['state'], 'done')
+        self.assertEqual(core.q('SELECT status FROM jobs WHERE id=?', (jid,), one=True)['status'], 'done')
+
+    def test_release_failure_receipt_is_consumed_once(self):
+        revision = 'a' * 40
+        receipt = self.path / f'{revision}.fixture'
+        receipt.write_text(f'{revision} health_checks\n')
+        with patch.object(heal, 'HEAL', True):
+            heal.collect_release_failures(self.path)
+            heal.collect_release_failures(self.path)
+        self.assertFalse(receipt.exists())
+        incident = core.q('SELECT count,context FROM incidents', one=True)
+        self.assertEqual(incident['count'], 1)
+        self.assertEqual(json.loads(incident['context'])['revision'], revision)
+        self.assertEqual(core.q("SELECT COUNT(*) AS n FROM tasks WHERE kind='repair_agent'", one=True)['n'], 1)
 
     def subscription(self, owner='user:alice', key='bilibili:123'):
         platform, ident = key.split(':', 1)
