@@ -4384,7 +4384,7 @@ function healEntryHtml(h) {
   const checks = Array.isArray(v.checks) ? v.checks : [], regressions = Array.isArray(v.regressions) ? v.regressions : [];
   const verified = Number(v.verified_at), when = Number.isFinite(verified) && verified > 0 ? ago(verified) : "";
   return `<details class="heal-entry"><summary><b>${esc(HEAL_STATES[h.state] || h.state || "待诊断")}</b> ${esc(h.label || "")}${h.title ? "「" + esc(String(h.title).slice(0,20)) + "」" : ""}${h.count > 1 ? `（${num(h.count)} 次）` : ""} · ${esc(ago(h.last))}<br><span class="hint">${esc(h.diagnosis || h.why || String(h.error || "").slice(0,120))}</span></summary>
-    <p><b>${v.status === "candidate_passed" ? "补丁回归已通过，待确认发布" : checked ? (v.status === "passed" ? "上线验收通过" : "上线验收未通过") : "暂无上线验收记录"}</b>${when ? " · " + esc(when) : ""}</p>
+    <p><b>${v.status === "candidate_passed" ? "补丁回归已通过，待确认发布" : checked ? (v.status === "passed" ? "上线验收通过" : "上线验收未通过") : h.state === "fixed" ? "旧记录未包含上线验收" : "暂无上线验收记录"}</b>${when ? " · " + esc(when) : ""}</p>
     <p class="hint">基线 ${v.base ? short(v.base) : "未记录"} · ${v.candidate ? "候选 " + short(v.candidate) : "发布 " + (v.revision || h.commit ? short(v.revision || h.commit) : "未记录")}</p>
     ${checks.length ? `<p>验收项：${checks.map(k => esc(labels[k] || k)).join("、")}</p>` : ""}
     ${regressions.length ? `<p>回归复现：${regressions.map(p => `<code>${esc(p)}</code>`).join("、")}</p>` : ""}

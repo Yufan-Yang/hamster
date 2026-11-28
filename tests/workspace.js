@@ -71,6 +71,11 @@ const heal = pageContext({
 });
 vm.runInContext(html.slice(html.indexOf("const HEAL_STATES ="), html.indexOf("function workerName(")), heal);
 assert.ok(heal.healEntryHtml({state: "fixed"}).includes("旧记录未包含上线验收"));
+const proposal = heal.healEntryHtml({state: "proposed",
+  verification: {status: "candidate_passed", base: "1234567890abcdef", candidate: "fedcba0987654321"}});
+assert.ok(proposal.includes("修复提案待确认"));
+assert.ok(proposal.includes("补丁回归已通过，待确认发布"));
+assert.ok(proposal.includes("候选 fedcba098765"));
 const evidence = heal.healEntryHtml({
   state: "error", label: "<img src=x>", diagnosis: "<script>bad()</script>", evidence: "<img onerror=bad()>",
   verification: {status:"rejected", base:"1234567890abcdef", revision:"fedcba0987654321", verified_at:20,
