@@ -4,13 +4,13 @@ import json
 from pathlib import Path
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from flask import g
 
 spec = importlib.util.spec_from_file_location('native_fixtures', Path(__file__).with_name('crawl_home_search.py'))
 fixtures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
-from shiguang import core, native_series as native, series, web  # noqa: E402
+from shiguang import core, native_series as native, pipeline, series, web  # noqa: E402
 
 
 class NativeSeriesTests(unittest.TestCase):
@@ -18,6 +18,48 @@ class NativeSeriesTests(unittest.TestCase):
     client = fixtures.HomeSearchTests.client
     collection = fixtures.HomeSearchTests.collection
     job = fixtures.HomeSearchTests.job
+
+    def test_collection_share_queues_all_members_in_order_and_deduplicates(self):
+        vids = [f'BV{n:010d}' for n in range(180)]
+        season = {'ep_count': len(vids), 'sections': [{'episodes': [{'bvid': vid} for vid in vids]}]}
+        short = MagicMock()
+        short.__enter__.return_value.is_redirect = True
+        short.__enter__.return_value.headers = {
+            'Location': f'https://m.bilibili.com/video/{vids[24]}?share_from=season'
+        }
+        form = {'text': 'https://b23.tv/kSZ0bnd'}
+        with patch.object(web, 'internal_link', return_value=None), \
+                patch.object(native.requests, 'head', return_value=short) as head, \
+                patch.object(pipeline, 'bili_view', return_value={'ugc_season': season}) as view:
+            first = self.alice.post('/api/add', data=form)
+            second = self.alice.post('/api/add', data=form)
+        self.assertEqual(first.status_code, 200, first.get_json())
+        self.assertEqual(second.status_code, 200, second.get_json())
+        self.assertFalse(head.call_args.kwargs['allow_redirects'])
+        view.assert_called_with(vids[24], tries=1)
+        self.assertEqual(first.json['collection_count'], 180)
+        self.assertEqual(first.json['duplicates'], [])
+        self.assertEqual(second.json['duplicates'], first.json['ids'])
+        rows = core.q('SELECT key,owner FROM jobs ORDER BY id')
+        self.assertEqual([(row['key'], row['owner']) for row in rows],
+                         [(f'bilibili:{vid}:p1', 'user:alice') for vid in vids])
+
+    def test_regular_episode_link_does_not_trigger_collection_lookup(self):
+        with patch.object(pipeline, 'bili_view') as view:
+            result = native.bili_collection_download(
+                'https://www.bilibili.com/video/BV1234567890/')
+        self.assertIsNone(result)
+        view.assert_not_called()
+
+    def test_collection_later_page_failure_does_not_queue_first_page(self):
+        with patch.object(web, 'internal_link', return_value=None), \
+                patch.object(native, '_bili_members', side_effect=[
+                    (['bilibili:BV1234567890:p'], True, []), ValueError('page failed')]):
+            response = self.alice.post('/api/add', json={
+                'text': 'https://space.bilibili.com/123/lists/4?type=season',
+            })
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(core.q('SELECT id FROM jobs'))
 
     def subscription(self, owner='user:alice', key='bilibili:123'):
         platform, ident = key.split(':', 1)

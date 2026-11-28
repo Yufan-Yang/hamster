@@ -761,6 +761,19 @@ def add_get():
                                "<script>document.querySelector('button').focus()</script>")
     if (bad := internal_link(url)):
         return ADD_PAGE.format(html.escape(bad)), 400
+    from .native_series import bili_collection_download
+
+    try:
+        episodes = bili_collection_download(url)
+    except ValueError as exc:
+        return ADD_PAGE.format(html.escape(str(exc))), 400
+    except requests.RequestException:
+        return ADD_PAGE.format("暂时无法获取 B 站合集，请稍后重试"), 502
+    if episodes is not None:
+        for episode in episodes:
+            pipeline.add_job(episode, owner=g.owner, device=g.device_label)
+        return ADD_PAGE.format(f"已处理合集的 {len(episodes)} 集 – {shown}"
+                               "<script>setTimeout(() => close(), 1800)</script>")
     if channels.channel_of(url):
         channels.add_sub(url, g.owner, g.device_label)
         return ADD_PAGE.format(f"开始追更 – {shown}<script>setTimeout(() => close(), 1200)</script>")
@@ -791,6 +804,10 @@ def internal_link(url):
 
 @app.post("/api/add")
 def add_post():
+    from .native_series import bili_collection_download
+
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
     ids = []
     if "torrent" in request.files:
         f = request.files["torrent"]
@@ -798,7 +815,6 @@ def add_post():
         path.parent.mkdir(exist_ok=True)
         f.save(path)
         ids.append(pipeline.add_job("torrent-file:" + str(path), owner=g.owner, device=g.device_label))
-    body = request.get_json(silent=True) or {}
     raw = "" if body or request.form else request.get_data(as_text=True)
     text = request.form.get("text") or body.get("text", "") or raw
     device = str(body.get("device", "")).strip()[:60]
@@ -814,11 +830,29 @@ def add_post():
     except ValueError as e:
         return jsonify(error=str(e)), 400
     hows, subs, shelf, many = [], [], [], []
-    blocked = []
-    for u in find_urls(text):
+    blocked, collection_errors = [], []
+    collection_count = 0
+    urls = find_urls(text) if isinstance(text, str) else []
+    for u in urls:
         if (bad := internal_link(u)):
             blocked.append(bad)
             continue
+        if not flt:
+            try:
+                episodes = bili_collection_download(u)
+            except ValueError as exc:
+                collection_errors.append(str(exc))
+                continue
+            except requests.RequestException:
+                collection_errors.append("暂时无法获取 B 站合集，请稍后重试")
+                continue
+            if episodes is not None:
+                collection_count += len(episodes)
+                for episode in episodes:
+                    jid, how = pipeline.add_job_ex(episode, source=source, owner=g.owner, device=g.device_label)
+                    ids.append(jid)
+                    hows.append(how)
+                continue
         if channels.channel_of(u):  # an uploader's page: follow it instead of downloading the page
             sid, how = channels.add_sub(u, g.owner, g.device_label, flt)
             subs.append({"id": sid, "how": how})
@@ -839,11 +873,13 @@ def add_post():
     if not ids and (subs or shelf):
         if g.shortcut:
             return Response("，".join(x for x in (f"开始追更 {len(subs)} 个 UP 主，新视频会自动下载" if subs else "",
-                                                  f"{len(shelf)} 本电子书加到书架了" if shelf else "") if x), mimetype="text/plain")
-        return jsonify(ids=[], duplicates=[], linked=[], subs=subs, books=shelf)
-    if blocked and not ids and not subs and not shelf:
-        return (Response(blocked[0], mimetype="text/plain", status=400) if g.shortcut
-                else (jsonify(error=blocked[0]), 400))
+                                                  f"{len(shelf)} 本电子书加到书架了" if shelf else "",
+                                                  *collection_errors) if x), mimetype="text/plain")
+        return jsonify(ids=[], duplicates=[], linked=[], subs=subs, books=shelf, collection_errors=collection_errors)
+    errors = collection_errors + blocked
+    if errors and not ids and not subs and not shelf:
+        return (Response(errors[0], mimetype="text/plain", status=400) if g.shortcut
+                else (jsonify(error=errors[0]), 400))
     if not ids and g.shortcut and text.strip():
         # the iOS / Android shortcut shared plain text (no link): keep it as a 随记
         now = time.time()
@@ -863,9 +899,10 @@ def add_post():
                                     f"开始下载 {new} 个" if new else "",
                                     f"{len(linked)} 个别人已经下过，直接加进来了" if linked else "",
                                     f"{len(dupes)} 个已经在拾光里了" if dupes else "",
-                                    pipeline.parts_left_note(many[0]) if many else "") if x)
+                                    pipeline.parts_left_note(many[0]) if many else "", *collection_errors) if x)
         return Response(msg, mimetype="text/plain")
-    return jsonify(ids=ids, duplicates=dupes, linked=linked, subs=subs, books=shelf, many_parts=many)
+    return jsonify(ids=ids, duplicates=dupes, linked=linked, subs=subs, books=shelf, many_parts=many,
+                   collection_count=collection_count, collection_errors=collection_errors)
 
 
 def owner_label(o):

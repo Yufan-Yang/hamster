@@ -10,7 +10,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
 
@@ -23,6 +23,7 @@ RETRY = 3600
 PAGE_SIZE = 50
 BILI_CATALOGUE_SIZE = 20  # The space catalogue rejects larger page sizes (-400).
 BILI_MEMBER_SIZE = 30
+BILI_DOWNLOAD_MAX = 500
 
 
 class _QuietLogger:
@@ -186,6 +187,88 @@ def _bili_members(sub, group, page):
     members = [f"bilibili:{v['bvid']}:p" for v in archives]
     total = int(data.get('page', {}).get('total') or 0)
     return members, bool(members) and page * BILI_MEMBER_SIZE < total, _numbered_families(archives)
+
+
+def _bili_collection_destination(url):
+    parsed = urlsplit(url)
+    if parsed.scheme not in ('http', 'https'):
+        raise ValueError('请粘贴 B 站合集分享链接')
+    if parsed.netloc.lower() == 'b23.tv':
+        # Only request the known shortener. Parse its destination without following it.
+        with requests.head(url, allow_redirects=False, timeout=6, headers={'User-Agent': UA}) as response:
+            location = response.headers.get('Location')
+            if not response.is_redirect or not location:
+                raise ValueError('B 站短链接暂时无法展开，请重试')
+        parsed = urlsplit(urljoin(url, location))
+    if parsed.scheme not in ('http', 'https'):
+        raise ValueError('请粘贴 B 站合集分享链接')
+    return parsed
+
+
+def bili_collection_download(url):
+    """Return ordered download links, or None if automatic detection finds no collection."""
+    from .pipeline import bili_view
+
+    if urlsplit(url).netloc.lower() not in (
+            'b23.tv', 'www.bilibili.com', 'm.bilibili.com', 'bilibili.com', 'space.bilibili.com'):
+        return None
+    try:
+        parsed = _bili_collection_destination(url)
+    except (ValueError, requests.RequestException):
+        return None
+    host = parsed.netloc.lower()
+    query = parse_qs(parsed.query)
+    if host in ('www.bilibili.com', 'm.bilibili.com', 'bilibili.com'):
+        video = re.fullmatch(r'/video/(BV[0-9A-Za-z]{10}|av[0-9]+)/?', parsed.path)
+        if not video or query.get('share_from') != ['season']:
+            return None
+        info = bili_view(video[1], tries=1)
+        if not info:
+            raise ValueError('暂时无法读取 B 站视频信息，请检查链接或稍后重试')
+        season = info.get('ugc_season') or {}
+        if not season:
+            raise ValueError('这个视频没有可下载的 B 站合集')
+        mid = str(season.get('mid') or (info.get('owner') or {}).get('mid') or '')
+        group = 'season:' + str(season.get('id') or '')
+        expected = season.get('ep_count')
+        entries = [ep.get('bvid') for section in season.get('sections') or []
+                   for ep in section.get('episodes') or []]
+        if type(expected) is int and len(entries) == expected and all(
+                re.fullmatch(r'BV[0-9A-Za-z]{10}', str(bvid or '')) for bvid in entries):
+            return _bili_download_links(entries)
+    elif host == 'space.bilibili.com':
+        path = re.fullmatch(r'/([0-9]+)/(?:lists(?:/([0-9]+))?|channel/collectiondetail)/?', parsed.path)
+        ident = (path[2] if path else None) or (query.get('sid') or [''])[0]
+        if not path or not ident.isdecimal():
+            return None
+        mid = path[1]
+        kind = (query.get('type') or ['season'])[0]
+        group, expected = kind + ':' + ident, None
+    else:
+        return None
+
+    if type(expected) is int and expected > BILI_DOWNLOAD_MAX:
+        raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
+    members = {}
+    for page in range(1, BILI_DOWNLOAD_MAX // BILI_MEMBER_SIZE + 2):
+        keys, more, _ = _bili_members({'key': 'bilibili:' + mid}, {'id': group}, page)
+        if not keys or (page > 1 and all(key in members for key in keys)):
+            raise ValueError('B 站返回的合集分集不完整，请稍后重试')
+        members.update(dict.fromkeys(keys))
+        if not more:
+            if type(expected) is int and len(members) != expected:
+                raise ValueError('B 站返回的合集分集不完整，请稍后重试')
+            return _bili_download_links([key.split(':')[1] for key in members])
+    raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
+
+
+def _bili_download_links(entries):
+    entries = list(dict.fromkeys(entries))
+    if not entries:
+        raise ValueError('这个 B 站合集没有可下载的视频')
+    if len(entries) > BILI_DOWNLOAD_MAX:
+        raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
+    return ['https://www.bilibili.com/video/' + bvid for bvid in entries]
 
 
 def _youtube(url, page):

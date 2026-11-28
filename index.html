@@ -3135,10 +3135,12 @@ async function send(body) {
   const shelfNew = (j.books || []).filter(b => b.how === "new").length, shelfDup = (j.books || []).length - shelfNew;
   toast(!r.ok ? (j.error === "No link found" ? "没找到链接" : j.error)
     : [subsNew ? `开始追更 ${subsNew} 个 UP 主，正在获取视频列表` : "", subsDup ? `${subsDup} 个 UP 主已经在追了` : "",
-       fresh ? `已开始下载 ${fresh} 个` : "", link ? `${link} 个别人已经下过，直接加进来了` : "",
+       j.collection_count ? `已识别 B 站合集，共 ${j.collection_count} 集` : "",
+       fresh ? `${fresh} 个已加入下载队列` : "", link ? `${link} 个别人已经下过，直接加进来了` : "",
        dup ? `${dup} 个已经在列表里了` : "", shelfNew ? `${shelfNew} 本电子书开始下载到书架` : "",
        shelfDup ? `${shelfDup} 本电子书已经在书架上了` : "",
-       (j.many_parts || []).length ? `有个视频有 ${j.many_parts[0]} 个分P，只下了这一个，打开它可以下载全部` : "", subsDup && body.get && body.get("filter") ? "筛选条件换成新的了" : ""].filter(Boolean).join("，"));
+       (j.many_parts || []).length ? `有个视频有 ${j.many_parts[0]} 个分P，只下了这一个，打开它可以下载全部` : "", subsDup && body.get && body.get("filter") ? "筛选条件换成新的了" : "",
+       ...(j.collection_errors || [])].filter(Boolean).join("，"));
   if (r.ok && dup && !fresh && j.ids.length === 1) { hide($("#addSheet")); await refresh(); openWatch(j.ids[0]); return true; }
   if (r.ok) { hide($("#addSheet")); chip = (j.subs || []).length && !(j.ids || []).length ? "subs" : (j.books || []).length && !(j.ids || []).length ? "books" : "all"; }
   refresh();
