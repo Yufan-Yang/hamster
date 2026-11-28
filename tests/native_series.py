@@ -48,10 +48,25 @@ class NativeSeriesTests(unittest.TestCase):
         listing = self.alice.get('/api/jobs?grouped=1&compact=1').get_json()['jobs']
         self.assertEqual(len(listing), 180)
         self.assertEqual({(job['series'], job['series_key']) for job in listing},
-                         {('星露谷合集', 'bili-collection:349111916:season:2511211')})
+                         {('星露谷合集', native._native_identity(
+                             'user:alice', 'bilibili:349111916', 'season:2511211'))})
         series_url = f"/api/series/{first.json['ids'][0]}"
         self.assertEqual(self.alice.get(series_url).get_json()['total'], 180)
         self.assertEqual(self.bob.get(series_url).status_code, 404)
+
+    def test_import_and_follow_use_the_same_creator_collection(self):
+        sub = self.subscription(key='bilibili:349111916')
+        imported = self.job(sub['owner'], 'Earlier download')
+        episode = self.member(sub, 'bilibili:BV9876543210:p1')
+        collection = native.BiliDownload('bili-collection:349111916:season:2511211', 'Old title', [])
+        with core.DB:
+            collection.record(core.DB, imported)
+        self.snapshot(sub, title='Current creator title', members=('bilibili:BV9876543210:p',),
+                      ident='season:2511211')
+        combined = native.attach([{'id': imported}, episode])
+        self.assertEqual({job['series'] for job in combined}, {'Current creator title'})
+        self.assertEqual(len({job['series_key'] for job in combined}), 1)
+        self.assertEqual(self.alice.get(f'/api/series/{imported}').get_json()['total'], 2)
 
     def test_regular_episode_link_does_not_trigger_collection_lookup(self):
         with patch.object(pipeline, 'bili_view') as view:

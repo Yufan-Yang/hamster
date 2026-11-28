@@ -88,6 +88,10 @@ def _numbered_families(entries):
     return sorted({family for entry in entries if (family := series_key(numbered_name(entry.get('title'))))})
 
 
+def _native_identity(owner, sub_key, ident):
+    return 'native:' + hashlib.sha256((owner + '\0' + sub_key + '\0' + ident).encode()).hexdigest()[:24]
+
+
 def attach(jobs):
     """Decorate selected jobs with stable native names/identities, in place.
 
@@ -103,18 +107,30 @@ def attach(jobs):
              "ON j.source='sub:'||s.id AND j.owner=s.owner AND s.platform IN ('bilibili','youtube') "
              "LEFT JOIN kv k ON k.k=?||j.id WHERE j.id IN (SELECT value FROM json_each(?)) "
              "AND (s.id IS NOT NULL OR k.k IS NOT NULL)", (BILI_DOWNLOAD_GROUP, json.dumps(ids)))
-    maps, matches = {}, {}
+    maps, matches, snapshots = {}, {}, {}
+
+    def groups_for(scope):
+        if scope not in snapshots:
+            data = kv_get(cache_key(*scope), {})
+            snapshots[scope] = data if data.get('owner') == scope[0] and data.get('sub_key') == scope[1] else {}
+        return snapshots[scope]
+
     for row in rows:
         if row['download_group']:
-            matches[row['id']] = json.loads(row['download_group'])
-            continue
+            title, key = json.loads(row['download_group'])
+            imported = re.fullmatch(r'bili-collection:([0-9]+):((?:season|series):[0-9]+)', key)
+            if imported and row['owner']:
+                scope = (row['owner'], 'bilibili:' + imported[1])
+                group = groups_for(scope).get('groups', {}).get(imported[2], {})
+                matches[row['id']] = (group.get('title') or title, _native_identity(*scope, imported[2]))
+                continue
         scope = (row['owner'], row['sub_key'])
         if not _valid_scope(*scope):
             continue
         if scope not in maps:
-            data = kv_get(cache_key(*scope), {})
+            data = groups_for(scope)
             mapping, families = {}, {}
-            if data.get('owner') == scope[0] and data.get('sub_key') == scope[1]:
+            if data:
                 # A video can belong to several native playlists. The first
                 # collection in the platform catalogue is its stable primary.
                 order = [entry['id'] for entry in data.get('catalogue', [])]
@@ -123,7 +139,7 @@ def attach(jobs):
                     group = groups.get(ident, {})
                     if not group.get('title'):
                         continue
-                    identity = 'native:' + hashlib.sha256((scope[0] + '\0' + scope[1] + '\0' + ident).encode()).hexdigest()[:24]
+                    identity = _native_identity(*scope, ident)
                     native = (group['title'], identity)
                     for key in group.get('members', []):
                         mapping.setdefault(key, native)
