@@ -9,6 +9,7 @@ import json
 import re
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -24,6 +25,24 @@ PAGE_SIZE = 50
 BILI_CATALOGUE_SIZE = 20  # The space catalogue rejects larger page sizes (-400).
 BILI_MEMBER_SIZE = 30
 BILI_DOWNLOAD_MAX = 500
+BILI_DOWNLOAD_GROUP = 'bili-download-group:'
+
+
+@dataclass(frozen=True)
+class BiliDownload:
+    key: str
+    title: str
+    links: list[str]
+
+    def record(self, db, job_id, _how=None):
+        db.execute('INSERT OR REPLACE INTO kv(k,v) VALUES(?,?)',
+                   (BILI_DOWNLOAD_GROUP + str(job_id), json.dumps([self.title, self.key])))
+
+    def queue(self, **job_options):
+        from .pipeline import add_job_ex
+
+        for link in self.links:
+            yield add_job_ex(link, on_queued=self.record, **job_options)
 
 
 class _QuietLogger:
@@ -79,11 +98,16 @@ def attach(jobs):
     if not jobs:
         return jobs
     ids = [job['id'] for job in jobs]
-    rows = q("SELECT j.id,j.key,j.owner,j.title,json_extract(j.analysis,'$.library') library,s.key sub_key FROM jobs j JOIN subs s "
-             "ON j.source='sub:'||s.id AND j.owner=s.owner WHERE j.id IN (SELECT value FROM json_each(?)) "
-             "AND s.platform IN ('bilibili','youtube')", (json.dumps(ids),))
+    rows = q("SELECT j.id,j.key,j.owner,j.title,json_extract(j.analysis,'$.library') library,s.key sub_key,"
+             "k.v download_group FROM jobs j LEFT JOIN subs s "
+             "ON j.source='sub:'||s.id AND j.owner=s.owner AND s.platform IN ('bilibili','youtube') "
+             "LEFT JOIN kv k ON k.k=?||j.id WHERE j.id IN (SELECT value FROM json_each(?)) "
+             "AND (s.id IS NOT NULL OR k.k IS NOT NULL)", (BILI_DOWNLOAD_GROUP, json.dumps(ids)))
     maps, matches = {}, {}
     for row in rows:
+        if row['download_group']:
+            matches[row['id']] = json.loads(row['download_group'])
+            continue
         scope = (row['owner'], row['sub_key'])
         if not _valid_scope(*scope):
             continue
@@ -171,7 +195,7 @@ def _bili_catalogue(sub, page):
     return out, bool(out) and page * BILI_CATALOGUE_SIZE < total
 
 
-def _bili_members(sub, group, page):
+def _bili_members(sub, group, page, metadata=None):
     mid = sub['key'].split(':', 1)[1]
     kind, ident = group['id'].split(':', 1)
     if not mid.isdecimal() or not ident.isdecimal() or kind not in ('season', 'series'):
@@ -183,6 +207,9 @@ def _bili_members(sub, group, page):
         data = _bili_get(session, endpoint, params)
     if not isinstance(data.get('archives'), list) or not isinstance(data.get('page'), dict):
         raise ValueError('B站合集分页暂不可用')
+    if metadata is not None:
+        meta = data.get('meta') or {}
+        metadata['title'] = meta.get('name') or meta.get('title')
     archives = [v for v in data.get('archives') or [] if re.fullmatch(r'BV\w+', str(v.get('bvid') or ''))]
     members = [f"bilibili:{v['bvid']}:p" for v in archives]
     total = int(data.get('page', {}).get('total') or 0)
@@ -206,7 +233,7 @@ def _bili_collection_destination(url):
 
 
 def bili_collection_download(url):
-    """Return ordered download links, or None if automatic detection finds no collection."""
+    """Return a complete collection snapshot, or None for ordinary links."""
     from .pipeline import bili_view
 
     if urlsplit(url).netloc.lower() not in (
@@ -218,6 +245,7 @@ def bili_collection_download(url):
         return None
     host = parsed.netloc.lower()
     query = parse_qs(parsed.query)
+    metadata = {}
     if host in ('www.bilibili.com', 'm.bilibili.com', 'bilibili.com'):
         video = re.fullmatch(r'/video/(BV[0-9A-Za-z]{10}|av[0-9]+)/?', parsed.path)
         if not video or query.get('share_from') != ['season']:
@@ -230,12 +258,13 @@ def bili_collection_download(url):
             raise ValueError('这个视频没有可下载的 B 站合集')
         mid = str(season.get('mid') or (info.get('owner') or {}).get('mid') or '')
         group = 'season:' + str(season.get('id') or '')
+        metadata['title'] = season.get('title')
         expected = season.get('ep_count')
         entries = [ep.get('bvid') for section in season.get('sections') or []
                    for ep in section.get('episodes') or []]
         if type(expected) is int and len(entries) == expected and all(
                 re.fullmatch(r'BV[0-9A-Za-z]{10}', str(bvid or '')) for bvid in entries):
-            return _bili_download_links(entries)
+            return _bili_download(mid, group, metadata, entries)
     elif host == 'space.bilibili.com':
         path = re.fullmatch(r'/([0-9]+)/(?:lists(?:/([0-9]+))?|channel/collectiondetail)/?', parsed.path)
         ident = (path[2] if path else None) or (query.get('sid') or [''])[0]
@@ -251,24 +280,30 @@ def bili_collection_download(url):
         raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
     members = {}
     for page in range(1, BILI_DOWNLOAD_MAX // BILI_MEMBER_SIZE + 2):
-        keys, more, _ = _bili_members({'key': 'bilibili:' + mid}, {'id': group}, page)
+        keys, more, _ = _bili_members({'key': 'bilibili:' + mid}, {'id': group}, page,
+                                      metadata if page == 1 and not metadata.get('title') else None)
         if not keys or (page > 1 and all(key in members for key in keys)):
             raise ValueError('B 站返回的合集分集不完整，请稍后重试')
         members.update(dict.fromkeys(keys))
         if not more:
             if type(expected) is int and len(members) != expected:
                 raise ValueError('B 站返回的合集分集不完整，请稍后重试')
-            return _bili_download_links([key.split(':')[1] for key in members])
+            return _bili_download(mid, group, metadata, [key.split(':')[1] for key in members])
     raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
 
 
-def _bili_download_links(entries):
+def _bili_download(mid, group, metadata, entries):
     entries = list(dict.fromkeys(entries))
     if not entries:
         raise ValueError('这个 B 站合集没有可下载的视频')
     if len(entries) > BILI_DOWNLOAD_MAX:
         raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
-    return ['https://www.bilibili.com/video/' + bvid for bvid in entries]
+    kind, ident = group.split(':', 1)
+    if not mid.isdecimal() or not ident.isdecimal():
+        raise ValueError('B 站合集编号无效')
+    title = str(metadata.get('title') or '').strip()[:500] or f'B 站合集 {ident}'
+    return BiliDownload(f'bili-collection:{mid}:{kind}:{ident}', title,
+                        ['https://www.bilibili.com/video/' + bvid for bvid in entries])
 
 
 def _youtube(url, page):

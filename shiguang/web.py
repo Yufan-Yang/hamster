@@ -764,15 +764,14 @@ def add_get():
     from .native_series import bili_collection_download
 
     try:
-        episodes = bili_collection_download(url)
+        collection = bili_collection_download(url)
     except ValueError as exc:
         return ADD_PAGE.format(html.escape(str(exc))), 400
     except requests.RequestException:
         return ADD_PAGE.format("暂时无法获取 B 站合集，请稍后重试"), 502
-    if episodes is not None:
-        for episode in episodes:
-            pipeline.add_job(episode, owner=g.owner, device=g.device_label)
-        return ADD_PAGE.format(f"已处理合集的 {len(episodes)} 集 – {shown}"
+    if collection is not None:
+        count = sum(1 for _ in collection.queue(owner=g.owner, device=g.device_label))
+        return ADD_PAGE.format(f"已处理合集的 {count} 集 – {shown}"
                                "<script>setTimeout(() => close(), 1800)</script>")
     if channels.channel_of(url):
         channels.add_sub(url, g.owner, g.device_label)
@@ -839,17 +838,16 @@ def add_post():
             continue
         if not flt:
             try:
-                episodes = bili_collection_download(u)
+                collection = bili_collection_download(u)
             except ValueError as exc:
                 collection_errors.append(str(exc))
                 continue
             except requests.RequestException:
                 collection_errors.append("暂时无法获取 B 站合集，请稍后重试")
                 continue
-            if episodes is not None:
-                collection_count += len(episodes)
-                for episode in episodes:
-                    jid, how = pipeline.add_job_ex(episode, source=source, owner=g.owner, device=g.device_label)
+            if collection is not None:
+                collection_count += len(collection.links)
+                for jid, how in collection.queue(source=source, owner=g.owner, device=g.device_label):
                     ids.append(jid)
                     hows.append(how)
                 continue

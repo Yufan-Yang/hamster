@@ -21,7 +21,8 @@ class NativeSeriesTests(unittest.TestCase):
 
     def test_collection_share_queues_all_members_in_order_and_deduplicates(self):
         vids = [f'BV{n:010d}' for n in range(180)]
-        season = {'ep_count': len(vids), 'sections': [{'episodes': [{'bvid': vid} for vid in vids]}]}
+        season = {'id': 2511211, 'mid': 349111916, 'title': '星露谷合集',
+                  'ep_count': len(vids), 'sections': [{'episodes': [{'bvid': vid} for vid in vids]}]}
         short = MagicMock()
         short.__enter__.return_value.is_redirect = True
         short.__enter__.return_value.headers = {
@@ -43,6 +44,14 @@ class NativeSeriesTests(unittest.TestCase):
         rows = core.q('SELECT key,owner FROM jobs ORDER BY id')
         self.assertEqual([(row['key'], row['owner']) for row in rows],
                          [(f'bilibili:{vid}:p1', 'user:alice') for vid in vids])
+        core.q("UPDATE jobs SET status='done' WHERE id=?", (first.json['ids'][0],))
+        listing = self.alice.get('/api/jobs?grouped=1&compact=1').get_json()['jobs']
+        self.assertEqual(len(listing), 180)
+        self.assertEqual({(job['series'], job['series_key']) for job in listing},
+                         {('星露谷合集', 'bili-collection:349111916:season:2511211')})
+        series_url = f"/api/series/{first.json['ids'][0]}"
+        self.assertEqual(self.alice.get(series_url).get_json()['total'], 180)
+        self.assertEqual(self.bob.get(series_url).status_code, 404)
 
     def test_regular_episode_link_does_not_trigger_collection_lookup(self):
         with patch.object(pipeline, 'bili_view') as view:

@@ -26,10 +26,11 @@ def add_job(url, source="web", chat_id=None, msg_id=None, owner=None, device=Non
 
 
 def add_job_ex(url, source="web", chat_id=None, msg_id=None, owner=None, device=None,
-               key_aliases=(), download_context=None):
+               key_aliases=(), download_context=None, *, on_queued=None):
     """Queue a link. Returns (job id, how): "new", "duplicate" when this owner already has it queued,
     downloading or downloaded (the existing job is returned), or "linked" when someone else already has it:
-    then this owner gets their own entry that points at the same files instead of a second download."""
+    then this owner gets their own entry that points at the same files instead of a second download.
+    on_queued(db, id, how) may record related metadata in the same transaction."""
     url = url.strip()
     key = link_key(url)
     from .crawl import identity, MEDIA_EXT
@@ -72,6 +73,8 @@ def add_job_ex(url, source="web", chat_id=None, msg_id=None, owner=None, device=
                 " AND owner IS ? AND status NOT IN ('failed','cancelled') ORDER BY id DESC", (*args, owner)).fetchall()
                 if same_video(row)), None)
             if existing:
+                if on_queued is not None:
+                    on_queued(db, existing['id'], 'duplicate')
                 db.commit()
                 return existing['id'], 'duplicate'
             source_job = next((row for row in db.execute(
@@ -90,6 +93,8 @@ def add_job_ex(url, source="web", chat_id=None, msg_id=None, owner=None, device=
                     db.execute("UPDATE jobs SET ref=?,status='linked' WHERE id=?", (source_job['id'], job_id))
             if download_context:
                 db.execute('INSERT INTO crawl_downloads(job_id,context) VALUES(?,?)', (job_id, json.dumps(download_context)))
+            if on_queued is not None:
+                on_queued(db, job_id, 'linked' if source_job else 'new')
             db.commit()
         except BaseException:
             db.rollback()
