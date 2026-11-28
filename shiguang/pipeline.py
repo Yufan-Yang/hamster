@@ -623,7 +623,11 @@ def run_job(job_id):
                            error=f"{str(e)[:900]}\n（{wait}后自动重试，第 {attempts}/{len(delays)} 次，可续传的部分会保留）")
         else:
             failure = dict(status="failed", stage="", speed="", attempts=attempts, retry_at=None, error=str(e)[:1000], advice="")
-        if _commit_job_failure(job_id, **failure):
+        cancelled = _commit_job_failure(job_id, **failure)
+        outcome = 'cancelled' if cancelled else 'retry_scheduled' if failure['retry_at'] else 'failed'
+        print(f'download_attempt job={job_id} attempt={attempts} outcome={outcome} '
+              f'retry_at={failure["retry_at"] or 0:.0f} exception={type(e).__name__}', flush=True)
+        if cancelled:
             shutil.rmtree(INCOMPLETE / str(job_id), ignore_errors=True)
         elif failure['retry_at'] is None and LLM_API_KEY:  # failed for good: plain-language advice
             board.publish("explain_failure", f"job:{job_id}", 50, force=True)
@@ -645,6 +649,9 @@ def _claim_job(jid):
                                   (time.time(), jid)).rowcount
         core.DB.commit()
     return bool(changed)
+
+
+DOWNLOAD_NO_PROGRESS_SECONDS = 600
 
 
 def worker_loop():
@@ -672,11 +679,18 @@ def worker_loop():
         jid = row["id"]
         # Each job in its own lower-priority process: it gets its own CPU core and can't slow the page
         proc = subprocess.Popen(["nice", "-n", "10", sys.executable, ENTRY, "run-job", str(jid)])
+        last_progress = time.monotonic()
+        last_report = last_progress
+        previous = None
+        reported_stall = False
         # Once the job is done/failed its process may still be busy for minutes with finishing touches (Plex
         # metadata, tag tidy-up, browser copy); don't hold a download slot for that, reap it later
         while proc.poll() is None:
             time.sleep(3)
-            row = q("SELECT status, cancel FROM jobs WHERE id=?", (jid,), one=True) or {"status": None, "cancel": 0}
+            row = q("SELECT status,cancel,stage,progress,speed FROM jobs WHERE id=?", (jid,), one=True)
+            if not row:
+                finishing.append(proc)
+                break
             if row["cancel"] and row["status"] in ("downloading", "processing"):
                 # A yt-dlp probe can be stuck in a site request before it has
                 # a progress hook to observe cancel=1. The worker owns this
@@ -695,11 +709,29 @@ def worker_loop():
             if row["status"] not in ("downloading", "processing"):
                 finishing.append(proc)
                 break
+            snapshot = (row['status'], row['stage'], row['progress'], row['speed'] == '排队等资源')
+            now = time.monotonic()
+            if snapshot != previous:
+                last_progress = now
+                if reported_stall or now - last_report >= 60 or previous is None:
+                    print(f'download_progress job={jid} status={row["status"]} stage={json.dumps(row["stage"], ensure_ascii=False)} progress={row["progress"]} '
+                          f'waiting_resources={int(snapshot[-1])}', flush=True)
+                    last_report = now
+                previous = snapshot
+                reported_stall = False
+            elif not snapshot[-1] and not reported_stall and now - last_progress >= DOWNLOAD_NO_PROGRESS_SECONDS:
+                print(f'download_no_progress job={jid} status={row["status"]} stage={json.dumps(row["stage"], ensure_ascii=False)} progress={row["progress"]} '
+                      f'unchanged_seconds={now - last_progress:.0f}', flush=True)
+                reported_stall = True
         with claim_lock:
             finishing[:] = [p for p in finishing if p.poll() is None]
-        status = (q("SELECT status FROM jobs WHERE id=?", (jid,), one=True) or {"status": None})["status"]
+        result = q("SELECT status,attempts FROM jobs WHERE id=?", (jid,), one=True)
+        status = result["status"] if result else None
+        if status == 'done' and result['attempts']:
+            print(f'download_attempt job={jid} attempt={result["attempts"] + 1} outcome=recovered', flush=True)
         if proc.poll() is not None and proc.returncode != 0 and status in ("downloading", "processing"):
             update(jid, status="failed", stage="", speed="", error=f"任务进程意外退出（代码 {proc.returncode}）")
+            print(f'download_process_exit job={jid} returncode={proc.returncode}', flush=True)
             finish_links(jid)
 
 

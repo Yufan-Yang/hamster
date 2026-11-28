@@ -200,10 +200,13 @@ def seen_worker(name, caps, task=None, paused=None):
     last = _seen_written.get(name)
     if last and last[0] == state and time.time() - last[1] < 60:
         return
-    _seen_written[name] = (state, time.time())
+    seen = time.time()
     q("INSERT INTO workers (name, caps, seen, task, paused) VALUES (?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET "
       "caps=excluded.caps, seen=excluded.seen, task=excluded.task, paused=excluded.paused",
-      (name, json.dumps(sorted(caps)), time.time(), task, paused))
+      (name, json.dumps(sorted(caps)), seen, task, paused))
+    _seen_written[name] = (state, seen)
+    if last is None and name == PI_WORKERS['cpu']:
+        print(f'worker_startup phase=cpu_first_heartbeat seen={seen:.3f}', flush=True)
 
 
 def task_dict(row):
@@ -512,7 +515,9 @@ def light_loop(pool="light"):
 def heavy_loop():
     """Worker thread: CPU work (speech-to-text when no Mac is around, covers) when nothing else needs the CPU,
     one task at a time in its own lowest-priority process, which pauses (progress kept) when something comes in."""
+    print('worker_startup phase=cpu_warmup delay_seconds=30', flush=True)
     time.sleep(30)
+    print('worker_startup phase=cpu_first_scheduler_iteration', flush=True)
     while True:
         mark = bell_mark("tasks")
         try:

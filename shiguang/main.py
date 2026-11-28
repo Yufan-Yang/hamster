@@ -26,7 +26,14 @@ def main_web():
 
 
 def main_worker():
+    started = time.monotonic()
+
+    def log_startup(phase):
+        print(f'worker_startup phase={phase} elapsed_seconds={time.monotonic() - started:.1f}', flush=True)
+
+    log_startup('database_open_and_download_recovery')
     init_db(reset=True)
+    log_startup('database_ready')
     web.setup_app()
     listen_bell("worker")
     INCOMPLETE.mkdir(parents=True, exist_ok=True)
@@ -35,13 +42,16 @@ def main_worker():
     search_index.start_background()
     for _ in range(DOWNLOAD_WORKERS):
         threading.Thread(target=pipeline.worker_loop, daemon=True).start()
+    log_startup('download_threads_started')
     threading.Thread(target=pipeline.sweep_loop, daemon=True).start()
     threading.Thread(target=channels.sub_loop, daemon=True).start()
     from . import native_series
     threading.Thread(target=native_series.loop, daemon=True).start()
     threading.Thread(target=trash.cleanup_loop, daemon=True).start()
     threading.Thread(target=board.now_loop, daemon=True).start()
+    log_startup('post_upgrade_jobs')
     migrations.run_once_jobs()  # data jobs after an upgrade (each once)
+    log_startup('recover_notes_and_schedule_reindex')
     board.publish_pending_notes()
     board.reindex_old_model()
     threading.Thread(target=board.light_loop, daemon=True).start()
@@ -57,6 +67,7 @@ def main_worker():
     if os.environ.get('GRABBER_RECORDER_SEPARATE') != '1':
         threading.Thread(target=live_recorder.loop, daemon=True).start()
     threading.Thread(target=board.heavy_loop, daemon=True).start()
+    log_startup('cpu_thread_started')
     threading.Thread(target=usage.traffic_loop, daemon=True).start()
     if TG_TOKEN:
         threading.Thread(target=telegram.tg_loop, daemon=True).start()

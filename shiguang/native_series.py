@@ -7,6 +7,7 @@ import hashlib
 import http.cookiejar
 import json
 import re
+import sqlite3
 import tempfile
 import time
 from dataclasses import dataclass
@@ -43,6 +44,25 @@ class BiliDownload:
 
         for link in self.links:
             yield add_job_ex(link, on_queued=self.record, **job_options)
+
+    def submit(self, **job_options):
+        results = []
+        try:
+            for result in self.queue(**job_options):
+                results.append(result)
+        except sqlite3.Error as exc:
+            from .core import app
+            app.logger.warning('bili_collection_queue_interrupted processed=%d expected=%d error=%s',
+                               len(results), len(self.links), type(exc).__name__)
+        return results, {'expected': len(self.links), 'processed': len(results),
+                         'remaining': len(self.links) - len(results)}
+
+
+def collection_receipt_text(receipt):
+    expected, processed, remaining = (receipt[k] for k in ('expected', 'processed', 'remaining'))
+    if remaining:
+        return f'合集共 {expected} 集，已确认 {processed} 集，还有 {remaining} 集未确认入队，请重新提交原链接'
+    return f'合集共 {expected} 集，已确认全部在列表中'
 
 
 class _QuietLogger:
@@ -223,12 +243,13 @@ def _bili_members(sub, group, page, metadata=None):
         data = _bili_get(session, endpoint, params)
     if not isinstance(data.get('archives'), list) or not isinstance(data.get('page'), dict):
         raise ValueError('B站合集分页暂不可用')
+    total = int(data.get('page', {}).get('total') or 0)
     if metadata is not None:
         meta = data.get('meta') or {}
-        metadata['title'] = meta.get('name') or meta.get('title')
+        metadata['title'] = metadata.get('title') or meta.get('name') or meta.get('title')
+        metadata['total'] = total
     archives = [v for v in data.get('archives') or [] if re.fullmatch(r'BV\w+', str(v.get('bvid') or ''))]
     members = [f"bilibili:{v['bvid']}:p" for v in archives]
-    total = int(data.get('page', {}).get('total') or 0)
     return members, bool(members) and page * BILI_MEMBER_SIZE < total, _numbered_families(archives)
 
 
@@ -257,8 +278,8 @@ def bili_collection_download(url):
         return None
     try:
         parsed = _bili_collection_destination(url)
-    except (ValueError, requests.RequestException):
-        return None
+    except requests.RequestException as exc:
+        raise ValueError('B 站短链展开失败，请稍后重试') from exc
     host = parsed.netloc.lower()
     query = parse_qs(parsed.query)
     metadata = {}
@@ -278,8 +299,9 @@ def bili_collection_download(url):
         expected = season.get('ep_count')
         entries = [ep.get('bvid') for section in season.get('sections') or []
                    for ep in section.get('episodes') or []]
-        if type(expected) is int and len(entries) == expected and all(
-                re.fullmatch(r'BV[0-9A-Za-z]{10}', str(bvid or '')) for bvid in entries):
+        if (type(expected) is int and len(entries) == expected
+                and all(isinstance(bvid, str) and re.fullmatch(r'BV[0-9A-Za-z]{10}', bvid) for bvid in entries)
+                and len(set(entries)) == expected):
             return _bili_download(mid, group, metadata, entries)
     elif host == 'space.bilibili.com':
         path = re.fullmatch(r'/([0-9]+)/(?:lists(?:/([0-9]+))?|channel/collectiondetail)/?', parsed.path)
@@ -296,8 +318,17 @@ def bili_collection_download(url):
         raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
     members = {}
     for page in range(1, BILI_DOWNLOAD_MAX // BILI_MEMBER_SIZE + 2):
-        keys, more, _ = _bili_members({'key': 'bilibili:' + mid}, {'id': group}, page,
-                                      metadata if page == 1 and not metadata.get('title') else None)
+        try:
+            keys, more, _ = _bili_members({'key': 'bilibili:' + mid}, {'id': group}, page, metadata)
+        except (ValueError, requests.RequestException) as exc:
+            raise ValueError(f'B 站合集目录读取失败（第 {page} 页），尚未加入下载队列') from exc
+        total = metadata.get('total')
+        if expected is None:
+            expected = total
+        if total is None or total != expected:
+            raise ValueError('B 站合集目录总数不一致，尚未加入下载队列')
+        if expected > BILI_DOWNLOAD_MAX:
+            raise ValueError(f'单次最多添加 {BILI_DOWNLOAD_MAX} 集')
         if not keys or (page > 1 and all(key in members for key in keys)):
             raise ValueError('B 站返回的合集分集不完整，请稍后重试')
         members.update(dict.fromkeys(keys))

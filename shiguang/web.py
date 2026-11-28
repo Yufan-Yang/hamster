@@ -761,7 +761,7 @@ def add_get():
                                "<script>document.querySelector('button').focus()</script>")
     if (bad := internal_link(url)):
         return ADD_PAGE.format(html.escape(bad)), 400
-    from .native_series import bili_collection_download
+    from .native_series import bili_collection_download, collection_receipt_text
 
     try:
         collection = bili_collection_download(url)
@@ -770,8 +770,11 @@ def add_get():
     except requests.RequestException:
         return ADD_PAGE.format("暂时无法获取 B 站合集，请稍后重试"), 502
     if collection is not None:
-        count = sum(1 for _ in collection.queue(owner=g.owner, device=g.device_label))
-        return ADD_PAGE.format(f"已处理合集的 {count} 集 – {shown}"
+        _, receipt = collection.submit(owner=g.owner, device=g.device_label)
+        message = collection_receipt_text(receipt)
+        if receipt['remaining']:
+            return ADD_PAGE.format(html.escape(message)), 503
+        return ADD_PAGE.format(f"{html.escape(message)} – {shown}"
                                "<script>setTimeout(() => close(), 1800)</script>")
     if channels.channel_of(url):
         channels.add_sub(url, g.owner, g.device_label)
@@ -803,7 +806,7 @@ def internal_link(url):
 
 @app.post("/api/add")
 def add_post():
-    from .native_series import bili_collection_download
+    from .native_series import bili_collection_download, collection_receipt_text
 
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
@@ -830,6 +833,7 @@ def add_post():
         return jsonify(error=str(e)), 400
     hows, subs, shelf, many = [], [], [], []
     blocked, collection_errors = [], []
+    collection_receipts = []
     collection_count = 0
     urls = find_urls(text) if isinstance(text, str) else []
     for u in urls:
@@ -847,7 +851,11 @@ def add_post():
                 continue
             if collection is not None:
                 collection_count += len(collection.links)
-                for jid, how in collection.queue(source=source, owner=g.owner, device=g.device_label):
+                results, receipt = collection.submit(source=source, owner=g.owner, device=g.device_label)
+                collection_receipts.append(receipt)
+                if receipt['remaining']:
+                    collection_errors.append(collection_receipt_text(receipt))
+                for jid, how in results:
                     ids.append(jid)
                     hows.append(how)
                 continue
@@ -873,11 +881,13 @@ def add_post():
             return Response("，".join(x for x in (f"开始追更 {len(subs)} 个 UP 主，新视频会自动下载" if subs else "",
                                                   f"{len(shelf)} 本电子书加到书架了" if shelf else "",
                                                   *collection_errors) if x), mimetype="text/plain")
-        return jsonify(ids=[], duplicates=[], linked=[], subs=subs, books=shelf, collection_errors=collection_errors)
+        return jsonify(ids=[], duplicates=[], linked=[], subs=subs, books=shelf, collection_errors=collection_errors,
+                       collection_receipts=collection_receipts)
     errors = collection_errors + blocked
     if errors and not ids and not subs and not shelf:
-        return (Response(errors[0], mimetype="text/plain", status=400) if g.shortcut
-                else (jsonify(error=errors[0]), 400))
+        status = 503 if collection_receipts else 400
+        return (Response(errors[0], mimetype="text/plain", status=status) if g.shortcut
+                else (jsonify(error=errors[0], collection_receipts=collection_receipts), status))
     if not ids and g.shortcut and text.strip():
         # the iOS / Android shortcut shared plain text (no link): keep it as a 随记
         now = time.time()
@@ -897,10 +907,13 @@ def add_post():
                                     f"开始下载 {new} 个" if new else "",
                                     f"{len(linked)} 个别人已经下过，直接加进来了" if linked else "",
                                     f"{len(dupes)} 个已经在拾光里了" if dupes else "",
-                                    pipeline.parts_left_note(many[0]) if many else "", *collection_errors) if x)
+                                    pipeline.parts_left_note(many[0]) if many else "",
+                                    *(collection_receipt_text(r) for r in collection_receipts if not r['remaining']),
+                                    *collection_errors) if x)
         return Response(msg, mimetype="text/plain")
     return jsonify(ids=ids, duplicates=dupes, linked=linked, subs=subs, books=shelf, many_parts=many,
-                   collection_count=collection_count, collection_errors=collection_errors)
+                   collection_count=collection_count, collection_errors=collection_errors,
+                   collection_receipts=collection_receipts)
 
 
 def owner_label(o):

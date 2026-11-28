@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sqlite3
 import time
 import unittest
 from unittest.mock import MagicMock, patch
@@ -76,14 +77,52 @@ class NativeSeriesTests(unittest.TestCase):
         view.assert_not_called()
 
     def test_collection_later_page_failure_does_not_queue_first_page(self):
+        first_page = {'archives': [{'bvid': f'BV{n:010d}'} for n in range(30)], 'page': {'total': 31}}
         with patch.object(web, 'internal_link', return_value=None), \
-                patch.object(native, '_bili_members', side_effect=[
-                    (['bilibili:BV1234567890:p'], True, []), ValueError('page failed')]):
+                patch.object(native, '_bili_get', side_effect=[first_page, ValueError('page failed')]):
             response = self.alice.post('/api/add', json={
                 'text': 'https://space.bilibili.com/123/lists/4?type=season',
             })
         self.assertEqual(response.status_code, 400)
+        self.assertIn('第 2 页', response.json['error'])
         self.assertFalse(core.q('SELECT id FROM jobs'))
+
+    def test_collection_short_link_failure_does_not_add_regular_video(self):
+        with patch.object(web, 'internal_link', return_value=None), \
+                patch.object(native.requests, 'head', side_effect=native.requests.Timeout), \
+                patch.object(pipeline, 'bili_parts') as parts:
+            response = self.alice.post('/api/add', json={'text': 'https://b23.tv/kSZ0bnd'})
+        self.assertIn('短链展开失败', response.json['error'])
+        parts.assert_not_called()
+
+    def test_collection_directory_checks_unique_members_against_reported_total(self):
+        page = {'archives': [{'bvid': 'BV1234567890'}] * 2, 'page': {'total': 2}}
+        with patch.object(native, '_bili_get', return_value=page):
+            with self.assertRaisesRegex(ValueError, '分集不完整'):
+                native.bili_collection_download('https://space.bilibili.com/123/lists/4?type=season')
+
+    def test_interrupted_batch_returns_counts_and_resubmission_fills_remaining(self):
+        collection = native.BiliDownload('bili-collection:123:season:4', 'Example', [
+            'https://www.bilibili.com/video/BV1234567890', 'https://www.bilibili.com/video/BV9876543210',
+        ])
+        add_job = pipeline.add_job_ex
+
+        def interrupt_second(link, **options):
+            if link == collection.links[1]:
+                raise sqlite3.OperationalError('database is locked')
+            return add_job(link, **options)
+
+        payload = {'text': 'https://space.bilibili.com/123/lists/4?type=season'}
+        with patch.object(web, 'internal_link', return_value=None), \
+                patch.object(native, 'bili_collection_download', return_value=collection):
+            with patch.object(pipeline, 'add_job_ex', side_effect=interrupt_second):
+                partial = self.alice.post('/api/add', json=payload).json
+            retry = self.alice.post('/api/add', json=payload).json
+        self.assertEqual(partial['collection_receipts'], [{'expected': 2, 'processed': 1, 'remaining': 1}])
+        self.assertIn('重新提交', partial['collection_errors'][0])
+        self.assertEqual(retry['collection_receipts'], [{'expected': 2, 'processed': 2, 'remaining': 0}])
+        self.assertEqual(retry['duplicates'], partial['ids'])
+        self.assertEqual(len(core.q('SELECT id FROM jobs')), 2)
 
     def subscription(self, owner='user:alice', key='bilibili:123'):
         platform, ident = key.split(':', 1)
