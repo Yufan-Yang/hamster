@@ -211,7 +211,7 @@ function lvEditSource(id, samples=false) {
     <label>切片 UP 主（空间链接或 UID，多个用逗号分隔）<input name="reference_mids" value="${esc(c.reference_mids||'')}" placeholder="例如：https://space.bilibili.com/123456"></label>
     <p class="hint">补充样本会结合转写核验来源、去除重复。本人投稿和历史素材用于学习风格，近期第三方样本用于验证效果；保存后点击「收集样本并校准」。</p>
     <label>主播别名（多个用逗号分隔）<input name="source_aliases" value="${esc(c.source_aliases||'')}" placeholder="填写该主播实际使用的简称"></label><p class="hint">搜索会自动补上主播全名，别名与自定义关键词共同使用。</p><label>选题偏好<textarea name="preferences" rows="3" placeholder="例如：关注真实创业反差、实用建议，少选纯吐槽">${esc(c.preferences||"")}</textarea></label><label>切片搜索关键词（多个用英文逗号分隔）<input name="search_keywords" value="${esc(c.search_keywords||"")}" placeholder="例如：勇哥餐饮,勇哥"></label>
-    <label class="lv-check"><input name="enabled" type="checkbox" ${!s||s.enabled?"checked":""}>启用直播追踪</label><label class="lv-check"><input name="auto_highlights" type="checkbox" ${c.auto_highlights?"checked":""}>亮点成片后自动投稿</label><label class="lv-check"><input name="auto_topics" type="checkbox" ${c.auto_topics?"checked":""}>完整话题也自动投稿（包含已投稿亮点的话题留待确认）</label><label class="lv-check"><input name="calibration_enabled" type="checkbox" ${c.calibration_enabled?"checked":""}>每周重新校准评分</label></div></details>
+    <label class="lv-check"><input name="enabled" type="checkbox" ${!s||s.enabled?"checked":""}>启用直播追踪</label><label class="lv-check"><input name="visual_highlights" type="checkbox" ${c.visual_highlights?"checked":""}>画面选亮点（将录制抽帧交给 Mac 上的 Codex 分析，可识别无对白操作和教学演示）</label><label class="lv-check"><input name="auto_highlights" type="checkbox" ${c.auto_highlights?"checked":""}>亮点成片后自动投稿</label><label class="lv-check"><input name="auto_topics" type="checkbox" ${c.auto_topics?"checked":""}>完整话题也自动投稿（包含已投稿亮点的话题留待确认）</label><label class="lv-check"><input name="calibration_enabled" type="checkbox" ${c.calibration_enabled?"checked":""}>每周重新校准评分</label></div></details>
     <p class="hint">完整切片按故事或话题保留，不按固定时长拆开。默认开播后自动录制、分析并生成候选切片；自动投稿先等待评分预校准通过，并使用单独绑定的 B站账号。</p>
     <div class="lv-form-footer"><p class="lv-error" id="lvFormError" role="alert"></p><button class="btn" type="submit">${s?"保存追踪":"开始追踪"}</button></div></form>`);
   if(samples)setTimeout(()=>{const el=$('#liveModal [name=reference_bvids]');el?.focus();el?.scrollIntoView({block:'center'});},50);
@@ -240,7 +240,7 @@ async function lvSubmit(form,url,body,pending,success) {
 async function lvSaveSource(event,id) {event.preventDefault();const form=event.target;
   try{const values=new FormData(form),body={name:String(values.get("name")||"").trim(),url:String(values.get("url")||"").trim(),enabled:values.has("enabled"),settings:{}};
     for(const key of ["score_min","min_seconds","max_seconds","daily_limit","tid"])body.settings[key]=Number(values.get(key));
-    for(const key of ["auto_highlights","auto_topics","calibration_enabled"])body.settings[key]=values.has(key);
+    for(const key of ["auto_highlights","auto_topics","calibration_enabled","visual_highlights"])body.settings[key]=values.has(key);
     body.settings.topic_unit=String(values.get("topic_unit")||"auto");body.settings.preferences=String(values.get("preferences")||"");body.settings.search_keywords=String(values.get("search_keywords")||"");
     for(const key of ["reference_bvids","reference_mids","source_aliases","title_name"])body.settings[key]=String(values.get(key)||"");
     await lvSubmit(form,"/api/live/sources"+(id?`/${id}`:""),body,id?"正在保存…":"正在识别并添加…",result=>result.already_tracked?"该 UP 已在追踪列表中":"追踪设置已保存");

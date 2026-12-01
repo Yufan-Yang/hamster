@@ -562,7 +562,7 @@ def retry_allowed(task, owner, admin=False):
         parent = q("SELECT * FROM tasks WHERE id=?", (payload.get("_completed_task"),), one=True)
         return bool(parent and parent["kind"] != "task_followup" and retry_allowed(parent, owner, admin))
     if task['kind'] not in {'live_calibrate', 'live_refine', 'live_verify', 'live_style', 'live_reference', 'live_transcribe', 'live_analyze',
-                             'live_render', 'live_score', 'book_import', 'note_media', 'note_ai', 'transcribe', 'chapters', 'frames',
+                             'live_render', 'live_score', 'live_visual', 'book_import', 'note_media', 'note_ai', 'transcribe', 'chapters', 'frames',
                              'cover', 'index_subs', 'save_subs', 'translate', 'summarize', 'explain_failure', 'digest', 'notes_recap',
                              'steward_scan', 'steward_index'}:
         return False

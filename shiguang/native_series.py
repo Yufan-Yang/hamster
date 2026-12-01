@@ -27,6 +27,32 @@ BILI_CATALOGUE_SIZE = 20  # The space catalogue rejects larger page sizes (-400)
 BILI_MEMBER_SIZE = 30
 BILI_DOWNLOAD_MAX = 500
 BILI_DOWNLOAD_GROUP = 'bili-download-group:'
+MULTIPART = 'bili-multipart:'
+
+
+def remember_multipart(vid, view):
+    if len(view.get('pages') or []) > 1 and view.get('title'):
+        # Bilibili's parent title is independent of the individual part's title.
+        kv_set(MULTIPART + 'bilibili:' + vid, str(view['title']).strip()[:500])
+
+
+def restore_multipart():
+    """Recover pre-existing multipart uploads even if the platform is unavailable."""
+    from .core import _write
+    _write("INSERT OR IGNORE INTO kv(k,v) SELECT DISTINCT ? || substr(key,1,instr(key,':p')-1), 'null' "
+           "FROM jobs WHERE key GLOB 'bilibili:*:p[0-9]*' AND CAST(substr(key,instr(key,':p')+2) AS INTEGER)>1",
+           (MULTIPART,))
+
+
+def refresh_multipart_titles():
+    from .pipeline import bili_view
+    # Rotate misses to the back so an unavailable upload cannot starve the rest.
+    for row in q("SELECT k FROM kv WHERE k GLOB 'bili-multipart:bilibili:*' AND v='null' ORDER BY rowid LIMIT 3"):
+        vid = row['k'].rsplit(':', 1)[1]
+        if re.fullmatch(r'BV[0-9A-Za-z]{10}|av[0-9]+', vid):
+            remember_multipart(vid, bili_view(vid, tries=1) or {})
+        from .core import _write
+        _write("INSERT OR REPLACE INTO kv(k,v) SELECT k,v FROM kv WHERE k=? AND v='null'", (row['k'],))
 
 
 @dataclass(frozen=True)
@@ -128,10 +154,11 @@ def attach(jobs):
         return jobs
     ids = [job['id'] for job in jobs]
     rows = q("SELECT j.id,j.key,j.owner,j.title,json_extract(j.analysis,'$.library') library,s.key sub_key,"
-             "k.v download_group FROM jobs j LEFT JOIN subs s "
+             "k.v download_group,p.v multipart FROM jobs j LEFT JOIN subs s "
              "ON j.source='sub:'||s.id AND j.owner=s.owner AND s.platform IN ('bilibili','youtube') "
-             "LEFT JOIN kv k ON k.k=?||j.id WHERE j.id IN (SELECT value FROM json_each(?)) "
-             "AND (s.id IS NOT NULL OR k.k IS NOT NULL)", (BILI_DOWNLOAD_GROUP, json.dumps(ids)))
+             "LEFT JOIN kv k ON k.k=?||j.id LEFT JOIN kv p ON j.key GLOB 'bilibili:*:p[0-9]*' "
+             "AND p.k=?||substr(j.key,1,instr(j.key,':p')-1) WHERE j.id IN (SELECT value FROM json_each(?)) "
+             "AND (s.id IS NOT NULL OR k.k IS NOT NULL OR p.k IS NOT NULL)", (BILI_DOWNLOAD_GROUP, MULTIPART, json.dumps(ids)))
     maps, matches, snapshots = {}, {}, {}
 
     def groups_for(scope):
@@ -141,6 +168,10 @@ def attach(jobs):
         return snapshots[scope]
 
     for row in rows:
+        if row['multipart'] and row['owner']:
+            parent = row['key'].rsplit(':p', 1)[0]
+            matches[row['id']] = (json.loads(row['multipart']) or 'B 站分集 · ' + parent.split(':')[1],
+                                  _native_identity(row['owner'], parent, 'multipart'))
         if row['download_group']:
             title, key = json.loads(row['download_group'])
             imported = re.fullmatch(r'bili-collection:([0-9]+):((?:season|series):[0-9]+)', key)
@@ -525,8 +556,16 @@ def move_owner(old, new):
 
 
 def loop():
+    restored = False
+    next_titles = 0
     while True:
         try:
+            if not restored:
+                restore_multipart()
+                restored = True
+            if next_titles <= time.time():
+                next_titles = time.time() + 300
+                refresh_multipart_titles()
             for row in q("SELECT id,owner,key,platform,url,checked FROM subs WHERE platform IN ('bilibili','youtube') ORDER BY id"):
                 sub = dict(row)
                 if not _valid_scope(sub['owner'], sub['key']):

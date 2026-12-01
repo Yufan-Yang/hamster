@@ -162,6 +162,8 @@ def bili_view(vid, tries=4):
             continue
         code = body.get("code")
         if code == 0 and body.get("data"):
+            from .native_series import remember_multipart
+            remember_multipart(vid, body["data"])
             _views[vid] = body["data"]
         elif code is not None and code not in BILI_BUSY:  # B站 answered: this video isn't to be had
             _views[vid] = {}

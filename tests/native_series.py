@@ -69,6 +69,23 @@ class NativeSeriesTests(unittest.TestCase):
         self.assertEqual(len({job['series_key'] for job in combined}), 1)
         self.assertEqual(self.alice.get(f'/api/series/{imported}').get_json()['total'], 2)
 
+    def test_multipart_course_restores_all_31_differently_named_parts(self):
+        vid = 'BV1ZLpM6CExX'
+        for owner, count in [('user:alice', 31), ('user:bob', 2)]:
+            for n in range(1, count+1):
+                jid = self.job(owner, f'{n}. 课程中的不同主题')
+                core.q('UPDATE jobs SET key=? WHERE id=?', (f'bilibili:{vid}:p{n}', jid))
+                if owner == 'user:alice' and n == 1:
+                    first = jid
+        standalone = self.job('user:alice', '另外一门课程')
+        core.q('UPDATE jobs SET key=? WHERE id=?', ('bilibili:BV0000000001:p1', standalone))
+        native.restore_multipart()
+        self.assertEqual(self.alice.get(f'/api/series/{first}').json['total'], 31)
+        native.remember_multipart(vid, {'pages': [{}, {}], 'title': '李宏毅课程'})
+        response = self.alice.get(f'/api/series/{first}').json
+        self.assertEqual((response['series'], response['total']), ('李宏毅课程', 31))
+        self.assertNotIn('series_key', native.attach([{'id': standalone}])[0])
+
     def test_regular_episode_link_does_not_trigger_collection_lookup(self):
         with patch.object(pipeline, 'bili_view') as view:
             result = native.bili_collection_download(

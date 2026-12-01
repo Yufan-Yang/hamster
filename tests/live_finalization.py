@@ -57,6 +57,42 @@ class LiveFinalizationTests(unittest.TestCase):
         self.assertEqual([tuple(row) for row in clips], [(0, 700, 'content')])
         self.assertEqual(core.q("SELECT topic_start FROM live_sessions WHERE key='session'", one=True)[0], 720)
 
+    def test_silent_window_visual_review_is_scoped_and_deduplicated(self):
+        from shiguang import board, live_visual
+        self.recordings(1)
+        core.q("UPDATE live_sessions SET cursor=0,topic_title=''")
+        core.q("UPDATE live_recordings SET segments='[]'")
+        self.analyze([])
+        self.assertFalse(core.q("SELECT id FROM tasks WHERE kind='live_visual'"))
+        core.q("UPDATE live_sessions SET cursor=0,topic_start=0")
+        core.q("UPDATE live_sources SET settings=?", (json.dumps({'visual_highlights': True}),))
+        self.analyze([])
+        task = core.q("SELECT * FROM tasks WHERE kind='live_visual'", one=True)
+        worker = board.claim_task('test-vision', ['live_visual'])
+        self.assertEqual(worker['id'], task['id'])
+        path = f"/api/tasks/{task['id']}/live-frames"
+        args = dict(worker='test-vision', claim_token=worker['claim_token'])
+        with patch('shiguang.web.compute_auth', return_value=None), patch.object(live_visual, 'storyboard') as frames:
+            from io import BytesIO
+            frames.side_effect = lambda *_: BytesIO(b'jpeg fixture')
+            self.assertEqual(self.client.get(path, query_string={**args,'claim_token':'stale'}).status_code, 404)
+            self.assertEqual(self.client.get(path, query_string=args).status_code, 200)
+            self.assertEqual(self.client.get(path, query_string={**args,'first':3,'last':6}).status_code, 200)
+            self.assertEqual([c.args[-1] for c in frames.call_args_list], [12, 8])
+        review = dict(verified=True, content_kind='content', before=2, after=7, proof='先演示操作，再显示完成奖励',
+                      titles=['操作后完成目标'], scores=self.ratings, confidence=.9)
+        def finish(**changes):
+            live_visual.visual_done(task, {'first':3, 'last':6, 'review':{**review, **changes}})
+        with patch.object(live, 'queue_render'):
+            for bad in ({'verified':False}, {'before':8}, {'content_kind':'advertisement'}, {'proof':''}):
+                finish(**bad)
+            self.assertFalse(core.q("SELECT id FROM live_clips"))
+            finish()
+            finish()
+        clips = core.q("SELECT owner,lane,reason FROM live_clips")
+        self.assertEqual([(r['owner'],r['lane']) for r in clips], [(self.owner,'highlight')])
+        self.assertIn(review['proof'], clips[0]['reason'])
+
     def test_recording_stops_during_curation_before_advertising_boundary(self):
         self.recordings(12)
         answers = iter([self.switch, self.approval])

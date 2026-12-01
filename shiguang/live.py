@@ -12,13 +12,14 @@ from pathlib import Path
 from flask import Response, g, jsonify, request, send_file
 from . import board, core, library, llm, tasks
 from . import live_bilibili as bili
+from . import live_visual
 from .live_curator import BOUNDARY_PROMPT, CURATOR_FIELDS, CURATOR_PROMPT, confirmed_boundaries, evaluate_highlight, finite
 from .core import MEDIA, app, q, _write
 
 
 ROOT = MEDIA / ".live-clips"
 SEGMENT_SECONDS = 60
-DEFAULTS = {"auto_highlights": True, "auto_topics": False, "score_min": 80, "min_seconds": 15,
+DEFAULTS = {"auto_highlights": True, "auto_topics": False, "visual_highlights": False, "score_min": 80, "min_seconds": 15,
             "max_seconds": 180, "topic_minutes": 20, "daily_limit": 10, "tid": 138,
             "preferences": "", "topic_unit": "auto", "calibration_enabled": True, "calibration_days": 7}
 LOGINS = {}
@@ -33,7 +34,7 @@ def settings(value=None):
         if value['topic_unit'] not in ('auto', 'story', 'topic'):
             raise ValueError('切片单位应为自动、完整故事或完整话题')
         out['topic_unit'] = value['topic_unit']
-    for key in ("auto_highlights", "auto_topics", "calibration_enabled"):
+    for key in ("auto_highlights", "auto_topics", "calibration_enabled", "visual_highlights"):
         if key in value:
             if not isinstance(value[key], bool):
                 raise ValueError("自动开关必须是 true 或 false")
@@ -308,6 +309,8 @@ def analyze(task, beat):
                             {"start": session["topic_start"], "end": cursor,
                              "title": session["topic_title"] or session["title"], "reason": "转写中断，保留此前的话题"})
             until = end if row["state"] in ("failed", "expired") else row["offset"]
+            if row["state"] == "failed":
+                live_visual.enqueue(session, config, row['offset'], end, max(cursor, row['offset']))
             q("UPDATE live_sessions SET cursor=?, topic_start=?, topic_title='',topic_summary='',topic_kind='content' WHERE key=? AND cursor=?",
               (until, until, key, cursor))
             return {"gap": True, "until": until}
@@ -331,6 +334,7 @@ def analyze(task, beat):
             gap_end = max(gap_end, row["offset"])
         previous_end = max(previous_end, row["offset"] + row["duration"])
     earliest = max(gap_end, latest - max(360, config["max_seconds"] + 60), 0)
+    live_visual.enqueue(session, config, earliest, latest, cursor)
     transcript = []
     for row in rows:
         if row["state"] == "ready" and row["offset"] < latest and row["offset"] + row["duration"] > earliest:
