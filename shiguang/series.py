@@ -94,6 +94,20 @@ def series_cover(jid):
     return response
 
 
+def visible_members(owner, jid, hidden, order='id ASC'):
+    fields = ('title', 'library', 'show', 'season', 'episode', 'episode_title', 'creator', 'published')
+    analysis = 'json_object(' + ','.join("'" + field + "',json_extract(analysis,'$." + field + "')" for field in fields) + ')'
+    rows = [job_dict(row) for row in q('SELECT id,title,source,status,created,files,thumb,' + analysis + ' analysis FROM jobs '
+                                      "WHERE owner=? AND status!='cancelled' ORDER BY " + order, (owner,)) if row['id'] not in hidden]
+    from . import native_series
+    native_series.attach(rows)
+    current = next((job for job in rows if job['id'] == jid), None)
+    subscriptions = {f"sub:{row['id']}": dict(row) for row in q('SELECT id,platform,name FROM subs WHERE owner=?', (owner,))}
+    key = series_identity(current, subscriptions) if current else ''
+    members = [job for job in rows if key and series_identity(job, subscriptions) == key]
+    return current, members, key, subscriptions
+
+
 @app.get('/api/series/<int:jid>')
 def api_series(jid):
     """Light owned siblings for the player; visibility precedes grouping and counts."""
@@ -120,19 +134,10 @@ def api_series(jid):
                            "COALESCE(json_extract(analysis,'$.title'),title,'') COLLATE NOCASE,id DESC"}[request.args.get('sort', 'added')]
     except (ValueError, KeyError):
         return jsonify(error='分集筛选参数无效'), 400
-    fields = ('title', 'library', 'show', 'season', 'episode', 'episode_title', 'creator', 'published')
-    analysis = 'json_object(' + ','.join("'" + field + "',json_extract(analysis,'$." + field + "')" for field in fields) + ')'
-    rows = [job_dict(row) for row in q('SELECT id,title,source,status,created,files,thumb,' + analysis + ' analysis FROM jobs '
-                                      "WHERE owner=? AND status!='cancelled' ORDER BY " + order, (owner,))]
-    from . import native_series
-    native_series.attach(rows)
-    current = next((job for job in rows if job['id'] == jid), None)
-    if current is None or jid in hidden:
+    current, members, key, subscriptions = visible_members(owner, jid, hidden, order)
+    if current is None:
         return jsonify(error='找不到这个视频'), 404
-    subscriptions = {f"sub:{row['id']}": dict(row) for row in q('SELECT id,platform,name FROM subs WHERE owner=?', (owner,))}
     name = series_name(current, subscriptions)
-    key = series_identity(current, subscriptions)
-    members = [job for job in rows if key and job['id'] not in hidden and series_identity(job, subscriptions) == key]
     if term:
         needle = term.casefold()
         members = [job for job in members if needle in (str(job['analysis'].get('title') or job['title'] or '') + ' ' +
@@ -150,6 +155,7 @@ def api_series(jid):
     fresh = q("SELECT id,title,analysis,source FROM jobs WHERE id=? AND owner=? AND status!='cancelled'", (jid, owner), one=True)
     fresh = {**dict(fresh), 'analysis': json.loads(fresh['analysis'] or '{}')} if fresh else None
     if fresh:
+        from . import native_series
         native_series.attach([fresh])
     remaining = q("SELECT COUNT(*) n FROM jobs WHERE owner=? AND status!='cancelled' AND id IN (SELECT value FROM json_each(?))",
                   (owner, json.dumps([job['id'] for job in members])), one=True)['n'] if members else 0

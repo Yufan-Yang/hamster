@@ -735,6 +735,7 @@ a.link {display: inline-block; max-width: 100%;}
 <link rel="stylesheet" href="/static/library_updates.css?v=20261024-v1">
 <link rel="stylesheet" href="/static/steward.css?v=20261114-v1">
 <link rel="stylesheet" href="/static/playback_assist.css?v=20261115-v1">
+<link rel="stylesheet" href="/static/learning_map.css?v=5">
 </head>
 <body>
 <div class="topbar">
@@ -879,6 +880,7 @@ a.link {display: inline-block; max-width: 100%;}
 </div>
 
 <div class="sheet-bg" id="aiActivitySheet" hidden onclick="if (event.target === this) closeAIActivity()"><div class="sheet wide-sheet" id="aiActivityBody"></div></div>
+<div class="sheet-bg" id="learningMapSheet" hidden onclick="if (event.target === this) resetLearningMap()"><div class="sheet wide-sheet" id="learningMapBody" role="dialog" aria-modal="true" aria-labelledby="learningMapTitle"></div></div>
 <div class="sheet-bg" id="stewardSheet" hidden onclick="if (event.target === this) resetSteward()"><div class="sheet wide-sheet" id="stewardBody" role="dialog" aria-modal="true" aria-labelledby="stewardTitle"></div></div>
 
 <div class="sheet-bg" id="trashSheet" hidden onclick="if (event.target === this) hide(this)">
@@ -1100,6 +1102,7 @@ let storageOwner = lsGet("shiguangOwner", "unidentified"), refreshEpoch = 0, not
 const privateKey = (key, owner = storageOwner) => `${key}:${owner}`;
 function setStorageOwner(owner) {
   if (!owner || owner === storageOwner) return;
+  if (typeof resetLearningMap === 'function') resetLearningMap();
   lsSet(privateKey('noteDraft'), $('#noteText').value);
   storageOwner = owner; lsSet('shiguangOwner', owner);
   if (typeof stopIntro === 'function') stopIntro();
@@ -1153,6 +1156,7 @@ const openSeries = new Set();
 
 // Close a sheet / the watch page with a short exit animation instead of vanishing
 function hide(el, after) {
+  if (el?.id === "learningMapSheet" && typeof resetLearningMap === 'function') { resetLearningMap(); return; }
   if (el?.id === "learningSheet") cancelLearningPlan();
   if (el?.id === "crawlSheet" && typeof suspendCrawl === 'function') suspendCrawl();
   if (el?.id === "trashSheet" && typeof suspendTrash === 'function') suspendTrash();
@@ -1255,6 +1259,7 @@ function seriesCard(g) {
   return `<details class="series" data-series="${esc(g.key)}"${openSeries.has(g.key) ? " open" : ""} ontoggle="toggleSeries(this)">
     <summary>${esc(g.name)}${first.thumb ? `<img class="series-cover" src="/thumb/${first.id}" alt="" loading="lazy">` : ""}
       <span class="meta">${g.jobs.length} 个视频${done ? ` · 已看完 ${done} 个` : ""} · 展开 / 收起</span></summary>
+    ${jobs.some(j => j.status === "done") ? `<button class="series-learning-map" onclick="openLearningMap(${jobs.find(j => j.status === 'done').id}, 'series')">合集学习导图</button>` : ''}
     <div class="grid series-grid">${jobs.map(j => card(j)).join("")}</div>
   </details>`;
 }
@@ -2304,6 +2309,7 @@ async function openWatch(id, part = 0, t = 0) {
     <div id="introPanel" class="actions" hidden></div>
     <div class="actions">
       ${j.privacy_editable !== false ? `<button onclick="openPersonalCollections([${id}])">加入稍后看或合集</button>` : ''}
+      ${m && !m.audio && j.status === "done" ? `<button onclick="openLearningMap(${id}, 'video', ${part})">学习导图</button>` : ""}
       ${m && airplayAvailable() ? `<button onclick="showAirPlay()">AirPlay</button>` : ""}
       ${m ? `<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button>` : ""}
       ${m && j.status === "done" ? `<button onclick="openShares(${id})">分享</button>` : ""}
@@ -2816,6 +2822,7 @@ function updatePrivacySelectionVisibility() {
   document.querySelectorAll('[data-privacy-action]').forEach(button => { button.hidden = !state.user || !privacyToken; });
 }
 function resetPrivateViews() {
+  if (typeof resetLearningMap === 'function') resetLearningMap();
   if (typeof stopRecap === 'function') stopRecap();
   if (typeof resetLibraryUpdates === 'function') resetLibraryUpdates();
   ++privateViewEpoch; ++refreshEpoch; refreshController?.abort(); workspaceLoading = false;
@@ -4764,5 +4771,6 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script src="/static/steward.js?v=20261115-v3"></script>
 <script src="/static/intro.js?v=20261024-v2"></script>
 <script src="/static/player_series.js?v=20261024-v3"></script>
+<script src="/static/learning_map.js?v=3"></script>
 </body>
 </html>
