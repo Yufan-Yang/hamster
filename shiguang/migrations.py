@@ -374,6 +374,8 @@ def run(db):
         if n > done:
             step(db)
             db.execute(f"PRAGMA user_version = {n}")
+    # This additive change can ship independently of the numbered migrations.
+    add(db, 'watch', 'resume_dismissal', 'TEXT')
     db.commit()
 
 

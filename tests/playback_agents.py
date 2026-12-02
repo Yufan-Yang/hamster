@@ -32,6 +32,54 @@ class PlaybackTests(unittest.TestCase):
         core.kv_set(steward.POLICY_PREFIX+owner,{**steward.DEFAULT_POLICY,'automatic':True})
         return jid,files
 
+    def test_dismiss_preserves_watch_and_recap_across_clients(self):
+        jid, _ = self.seed(part=1)
+        recap.prepare(self.row(jid))
+        path = f'/api/watch/{jid}'
+        query = 'SELECT part,pos,dur,done,updated FROM watch WHERE owner=? AND job_id=?'
+        before = tuple(core.q(query, (self.owner, jid), one=True))
+        newest, _ = self.seed()
+        device = 'd' * 32
+        core.q('INSERT INTO devices(id,user,ip,seen) VALUES(?,?,?,?)', (device, 'alice', '127.0.0.1', time.time()))
+        second_device = core.app.test_client()
+        second_device.set_cookie(web.DEVICE_COOKIE, device)
+        with second_device.session_transaction() as session:
+            session['user'] = 'alice'
+
+        def details(client):
+            return client.get(f'/api/jobs?only=1&ids={jid}').json['jobs'][0]['watch']
+
+        def shelf(client):
+            jobs = client.get('/api/jobs?grouped=1&limit=1').json['jobs']
+            return {job['id'] for job in jobs}
+
+        self.assertIn(jid, shelf(second_device))
+        self.assertIn(newest, shelf(second_device))
+        self.assertEqual(self.bob.post(f'{path}/dismiss').status_code, 404)
+        self.assertEqual(self.alice.post(f'{path}/dismiss', headers={'X-Storage-Owner': 'user:bob'}).status_code, 409)
+        dismissal = self.alice.post(f'{path}/dismiss').json['resume_dismissal']
+        self.assertEqual(tuple(core.q(query, (self.owner, jid), one=True)), before)
+        self.assertTrue(core.q('SELECT id FROM resume_recaps WHERE job_id=?', (jid,), one=True))
+        self.assertEqual(details(second_device)['resume_dismissal'], dismissal)
+        self.assertNotIn(jid, shelf(second_device))
+
+        # A page opened before the rollout still sends DELETE when its × is pressed.
+        new_dismissal = second_device.delete(path).json['resume_dismissal']
+        self.assertNotEqual(new_dismissal, dismissal)
+        for stale_save in ({'secs': 5}, {'secs': 5, 'resume_dismissal': dismissal},
+                           {'secs': 0, 'resume_dismissal': new_dismissal}):
+            result = self.alice.post(path, json={'part': 1, 'pos': 310, 'dur': 600, **stale_save})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(details(second_device)['resume_dismissal'], new_dismissal)
+        self.assertEqual(details(second_device)['pos'], 310)
+        self.assertNotIn(jid, shelf(second_device))
+
+        result = self.alice.post(path, json={'part': 1, 'pos': 315, 'dur': 600,
+                                           'secs': 5, 'resume_dismissal': new_dismissal})
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn('resume_dismissal', details(second_device))
+        self.assertIn(jid, shelf(second_device))
+
     def work(self):
         task=board.claim_task('recap-test',['resume_recap']);self.assertIsNotNone(task)
         state=board.run_claimed(task,'recap-test')
@@ -155,7 +203,7 @@ class PlaybackTests(unittest.TestCase):
                 jid,files=self.seed();record=recap.prepare(self.row(jid),manual=True)
                 def changed(*args,**kwargs):
                     if change=='subtitle':files[0].with_suffix('.zh.srt').write_text('changed source')
-                    elif change=='clear':self.alice.delete(f'/api/watch/{jid}')
+                    elif change=='clear':self.alice.delete(f'/api/watch/{jid}/history')
                     elif change=='owner':core.q('UPDATE jobs SET owner=? WHERE id=?',('user:bob',jid))
                     elif change=='rewind':core.q('UPDATE watch SET pos=0 WHERE job_id=?',(jid,))
                     else:core.q('UPDATE watch SET part=1 WHERE job_id=?',(jid,))
@@ -191,7 +239,7 @@ class PlaybackTests(unittest.TestCase):
     def test_limits_include_failures_manual_requests_and_cleared_artifacts(self):
         for i in range(recap.AUTO_DAILY):
             jid,_=self.seed();self.assertEqual(recap.prepare(self.row(jid))['state'],'pending')
-            self.alice.delete(f'/api/watch/{jid}')
+            self.alice.delete(f'/api/watch/{jid}/history')
         jid,_=self.seed();self.assertEqual(recap.prepare(self.row(jid))['state'],'budget')
         self.assertEqual(recap.prepare(self.row(jid),manual=True)['state'],'pending')
         self.assertEqual(recap._usage(self.owner)['total'],4)

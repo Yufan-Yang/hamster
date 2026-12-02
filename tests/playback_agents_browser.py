@@ -122,16 +122,34 @@ try:
             def revoke():
                 hidden=core.q('SELECT id FROM resume_recaps WHERE job_id=?',(private,),one=True)[0]
                 assert context.request.get(URL+f'/api/recap/{private}?id={hidden}').status==404
-                page.evaluate(f'clearWatch({public})')
-                page.wait_for_function("recapView===null")
-                assert page.locator('#resumeRecap').inner_html()==''
+                assert context.request.delete(URL+f'/api/watch/{public}/history').ok
                 assert not core.q('SELECT id FROM resume_recaps WHERE job_id=?',(public,),one=True)
                 page.evaluate('resetPrivateViews()')
                 assert page.locator('#resumeRecap').inner_html()==''
-            record('private artifacts are inaccessible and clearing progress removes the displayed recall',revoke)
+            record('private artifacts are inaccessible and explicit history deletion clears the recap',revoke)
+
+            def dismiss_and_resume():
+                video = seed(owner, 'Keep my progress')
+                page.reload(wait_until='networkidle')
+                card = page.locator('#controw .card', has_text='Keep my progress')
+                card.get_by_role('button', name='从继续观看移除').click()
+                card.wait_for(state='detached')
+                library_card = page.locator('#grid .card', has_text='Keep my progress')
+                assert library_card.locator('.watched').is_visible()
+                assert page.evaluate('watching === null')
+                page.reload(wait_until='networkidle')
+                assert not card.count()
+                library_card.click()
+                page.wait_for_function("$('#watchBody video')?.currentTime >= 180")
+                page.wait_for_function("$('#watchBody video')?.currentTime >= 181")
+                page.evaluate("$('#watchBody video').pause()")
+                page.wait_for_function(
+                    "async id => !(await (await fetch('/api/jobs?only=1&ids='+id)).json()).jobs[0].watch.resume_dismissal",
+                    arg=video)
+            record('× hides only the shelf card and reopening resumes from the saved position',dismiss_and_resume)
             assert not errors,errors
         finally:browser.close()
 finally:
     stop.set();server.shutdown()
-    report={'results':results,'page_errors':errors,'model_calls':len(calls),'passed':len(results)==3 and not errors}
+    report={'results':results,'page_errors':errors,'model_calls':len(calls),'passed':len(results)==4 and not errors}
     (OUT/'report.json').write_text(json.dumps(report,indent=2));print('Browser report:',OUT,flush=True)

@@ -244,7 +244,7 @@ check("save position", lambda: post(f"/api/watch/{some_job['id']}", {"part": 0, 
 
 
 def clear_position():
-    r = c.delete(f"/api/watch/{some_job['id']}")
+    r = c.delete(f"/api/watch/{some_job['id']}/history")
     assert r.status_code == 200 and r.get_json()["ok"], r.data
     assert not G.q("SELECT 1 FROM watch WHERE owner=? AND job_id=?", (f"user:{user}", some_job["id"]), one=True)
 

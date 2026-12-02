@@ -1179,7 +1179,7 @@ def jobs():
             finished = list({r["id"]: r for r in finished}.values())
         shown = {r["id"] for r in rows + finished}
         # videos you're in the middle of are always there, also when they're further back than the first page
-        resume = [r["job_id"] for r in q("SELECT job_id FROM watch WHERE owner=? AND done=0 AND pos >= 5 "
+        resume = [r["job_id"] for r in q("SELECT job_id FROM watch WHERE owner=? AND done=0 AND pos >= 5 AND resume_dismissal IS NULL "
                                          "ORDER BY updated DESC LIMIT 12", (g.owner,)) if r["job_id"] not in shown]
         extra = q(f"SELECT {cols} FROM jobs WHERE {scope} AND id IN ({','.join('?' * len(resume))})", (*scope_args, *resume)) if resume else []
         out = [job_dict(r) for r in sorted(rows + finished + extra, key=lambda r: r["id"], reverse=True)]
@@ -1213,6 +1213,8 @@ def jobs():
         w = watched.get(d["id"])
         if w:
             d["watch"] = {"part": w["part"], "pos": w["pos"], "dur": w["dur"], "done": bool(w["done"]), "at": w["updated"]}
+            if w["resume_dismissal"]:
+                d["watch"]["resume_dismissal"] = w["resume_dismissal"]
         if d["status"] == "linked" and d.get("ref"):  # show the original download's progress
             src = linked_sources.get(d["ref"])
             if src:
@@ -2298,15 +2300,19 @@ def save_watch(jid):
     except (TypeError, ValueError):
         return jsonify(error="bad position"), 400
     done = bool(body.get("ended")) or core.watched_to_end(pos, dur)
+    dismissal = body.get("resume_dismissal")
+    # Only playback that started after this dismissal may put the video back.
+    resumed = dismissal if dur > 0 and secs > 0 and isinstance(dismissal, str) and len(dismissal) == 32 else None
     prev = q("SELECT done, pos, dur FROM watch WHERE owner=? AND job_id=?", (g.owner, jid), one=True)
     if dur > 0:  # how long it was really played since the last save (每周总结)
         weekly.record(g.owner, "video", jid, secs, ((prev["pos"] or 0) / prev["dur"]) if prev and prev["dur"] else 0,
                       1.0 if done and body.get("ended") else min(1.0, pos / dur))
     q("INSERT INTO watch (owner, job_id, part, pos, dur, done, updated) VALUES (?,?,?,?,?,?,?) "
       "ON CONFLICT(owner, job_id) DO UPDATE SET part=excluded.part, pos=excluded.pos, dur=excluded.dur, "
-      "done=excluded.done, updated=excluded.updated",
+      "done=excluded.done, updated=excluded.updated, "
+      "resume_dismissal=CASE WHEN watch.resume_dismissal=? THEN NULL ELSE watch.resume_dismissal END",
       # once seen to the end it stays 已看完, even when it's watched again
-      (g.owner, jid, part, pos, dur, int(done or bool(prev and prev["done"])), time.time()))
+      (g.owner, jid, part, pos, dur, int(done or bool(prev and prev["done"])), time.time(), resumed))
     if done or prev and prev['done']:
         q("UPDATE source_inbox SET state='read',updated=? WHERE owner=? AND state='unread' AND id IN "
           "(SELECT item_id FROM source_inbox_links WHERE (content_kind='job' AND content_id=?) OR "
@@ -2315,7 +2321,17 @@ def save_watch(jid):
     return jsonify(ok=True, done=done)
 
 
-@app.delete("/api/watch/<int:jid>")
+@app.post("/api/watch/<int:jid>/dismiss")
+@app.delete("/api/watch/<int:jid>")  # older open pages used DELETE for the same × button
+def dismiss_watch(jid):
+    if not visible(jid):
+        return jsonify(error="not found"), 404
+    dismissal = secrets.token_hex(16)
+    q("UPDATE watch SET resume_dismissal=? WHERE owner=? AND job_id=?", (dismissal, g.owner, jid))
+    return jsonify(ok=True, resume_dismissal=dismissal)
+
+
+@app.delete("/api/watch/<int:jid>/history")
 def clear_watch(jid):
     """Forget this account's playback position without touching the video or activity totals."""
     if not visible(jid):

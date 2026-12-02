@@ -1386,9 +1386,9 @@ function card(j, clearableWatch = false) {
   if (w && w.done) over += `<span class="badge tr">已看完</span>`;
   else if (typeof libraryUpdateFor === 'function' && libraryUpdateFor(j.id)) over += `<span class="badge tr">新内容</span>`;
   else if (w && w.dur && w.pos >= 5) over += `<div class="watched"><div style="width:${Math.min(100, w.pos / w.dur * 100).toFixed(1)}%"></div></div>`;
-  const clear = clearableWatch ? `<button class="clear-watch" title="清除观看记录" aria-label="清除观看记录" onclick="event.stopPropagation(); clearWatch(${j.id})">×</button>` : "";
+  const dismiss = clearableWatch ? `<button type="button" class="clear-watch" title="从继续观看移除" aria-label="从继续观看移除" onclick="event.stopPropagation(); dismissWatch(${j.id})">×</button>` : "";
   return `<div class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
-    ${clear}
+    ${dismiss}
     ${picking}<div class="cover">${cover}${badge}${parts}${over}</div>
     <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
   </div>`;
@@ -1458,7 +1458,7 @@ function render() {
   if (!query || videoSort !== "added") jobs.sort(videoSorts[videoSort] || videoSorts.added);
   shown = jobs;
   const resume = chip === "all" && !query && !selecting
-    ? state.jobs.filter(j => j.watch && !j.watch.done && j.watch.pos >= 5 && j.status === "done").sort((a, b) => b.watch.at - a.watch.at).slice(0, 8) : [];
+    ? state.jobs.filter(j => j.watch && !j.watch.done && !j.watch.resume_dismissal && j.watch.pos >= 5 && j.status === "done").sort((a, b) => b.watch.at - a.watch.at).slice(0, 8) : [];
   $("#continue").hidden = !resume.length;
   const contHtml = resume.map(j => card(j, true)).join("");
   if ($("#controw").dataset.html !== contHtml) { $("#controw").innerHTML = contHtml; $("#controw").dataset.html = contHtml; }
@@ -2265,7 +2265,7 @@ async function openWatch(id, part = 0, t = 0) {
   const w = j.watch, resumed = arguments.length < 2 && w && !w.done && w.pos >= 5 && (j.media || [])[w.part];
   if (resumed) { part = w.part; t = w.pos; toast(`从 ${dur(w.pos)} 接着播放`); }
   if (arguments.length < 2 && casting && casting.id === id) { part = casting.part; t = casting.position; }
-  watching = {id, part};
+  const playback = watching = {id, part, secs: 0, resumeDismissal: w?.resume_dismissal};
   const a = j.analysis || {}, media = j.media || [], m = media[part];
   let stage;
   if (m) {
@@ -2353,7 +2353,7 @@ async function openWatch(id, part = 0, t = 0) {
     el.addEventListener("timeupdate", () => {
       // time really spent watching (not seeking), for 每周总结
       const t = el.currentTime;
-      if (lastT !== null && t > lastT && t - lastT < 3 && !el.paused) watchSecs += (t - lastT) / (el.playbackRate || 1);
+      if (lastT !== null && t > lastT && t - lastT < 3 && !el.paused) playback.secs += (t - lastT) / (el.playbackRate || 1);
       lastT = t;
       if (Date.now() - last > 10000) { last = Date.now(); saveWatch(); }
     });
@@ -2456,28 +2456,36 @@ async function loadSimilar(id) {
     `<div><a href="#" onclick="openJob(${x.job}); return false">${esc(x.title)}</a><br><span class="sub">${how(x)}</span></div>`).join("")}</div>`;
 }
 // where playback is, for 继续观看 on every device (also sent when the page is left)
-let watchSecs = 0;
 function saveWatch(ended) {
   if (casting) { saveCastWatch(casting); return; }
   const el = $("#watchBody video, #watchBody audio");
   if (!el || !watching || !isFinite(el.duration) || (!ended && el.currentTime < 5)) return;
-  const pos = ended ? el.duration : el.currentTime, secs = Math.round(watchSecs);
-  watchSecs -= secs;
-  fetch(`/api/watch/${watching.id}`, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true,
-    body: JSON.stringify({part: watching.part, pos, dur: el.duration, ended: !!ended, secs, storage_owner: storageOwner})}).catch(() => {});
-  const j = state.jobs.find(x => x.id === watching.id);
-  if (j) j.watch = {part: watching.part, pos, dur: el.duration, at: Date.now() / 1000,
-                    done: !!ended || !!(j.watch && j.watch.done) || pos >= el.duration - Math.min(30, el.duration * .05)};
+  const secs = Math.round(watching.secs);
+  watching.secs -= secs;
+  savePlaybackProgress(watching, ended ? el.duration : el.currentTime, el.duration, !!ended, secs);
 }
-async function clearWatch(id) {
+function savePlaybackProgress(playback, pos, dur, ended, secs) {
+  const {id, part, resumeDismissal} = playback;
+  fetch(`/api/watch/${id}`, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true,
+    body: JSON.stringify({part, pos, dur, ended, secs, storage_owner: storageOwner, resume_dismissal: resumeDismissal})}).catch(() => {});
+  const j = state.jobs.find(x => x.id === id);
+  if (!j) return;
+  const dismissal = j.watch?.resume_dismissal;
+  j.watch = {part, pos, dur, at: Date.now() / 1000,
+    done: ended || !!j.watch?.done || pos >= dur - Math.min(30, dur * .05),
+    resume_dismissal: dur > 0 && secs > 0 && dismissal === resumeDismissal ? undefined : dismissal};
+}
+async function dismissWatch(id) {
+  const owner = storageOwner;
   try {
-    const r = await fetch(`/api/watch/${id}`, {method: "DELETE"});
+    const r = await fetch(`/api/watch/${id}/dismiss`, {method: "POST", headers: {"X-Storage-Owner": encodeURIComponent(owner)}});
     if (!r.ok) throw new Error();
-    if (watching?.id===id && typeof stopRecap==='function') stopRecap();
+    const result = await r.json();
+    if (owner !== storageOwner) return;
     const j = state.jobs.find(x => x.id === id);
-    if (j) delete j.watch;
+    if (j?.watch) j.watch.resume_dismissal = result.resume_dismissal;
     render();
-  } catch (e) { toast("清除观看记录失败"); }
+  } catch (e) { if (owner === storageOwner) toast("移除失败，请重试"); }
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveWatch(); });
 
@@ -2621,11 +2629,7 @@ function renderCastNotice() {
 function saveCastWatch(c) {
   if (!c.ready || !c.duration || c.position < 5) return;
   const secs = Math.floor(c.secs || 0); c.secs = (c.secs || 0) - secs;
-  fetch(`/api/watch/${c.id}`, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true,
-    body: JSON.stringify({part: c.part, pos: c.position, dur: c.duration, ended: false, secs, storage_owner: storageOwner})}).catch(() => {});
-  const j = state.jobs.find(x => x.id === c.id);
-  if (j) j.watch = {part: c.part, pos: c.position, dur: c.duration, at: Date.now() / 1000,
-    done: !!(j.watch && j.watch.done) || c.position >= c.duration - Math.min(30, c.duration * .05)};
+  savePlaybackProgress(c, c.position, c.duration, false, secs);
   c.savedAt = Date.now();
 }
 async function startCast(id, part, device, position = null) {
@@ -2634,6 +2638,7 @@ async function startCast(id, part, device, position = null) {
   if (position === null) position = old && old.id === id && old.part === part ? old.position : el && isFinite(el.currentTime) ? el.currentTime : 0;
   saveWatch();
   const c = casting = {id, part, device, name: old && old.device === device ? old.name : '电视', position, pending: true, revision: 0};
+  c.resumeDismissal = old?.id === id && old.part === part ? old.resumeDismissal : watching?.id === id ? watching.resumeDismissal : undefined;
   clearTimeout(castVolumeTimer);
   if (el) { el.pause(); el.autoplay = false; el.controls = false; }
   showCastControls(device, c.name);
