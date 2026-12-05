@@ -49,14 +49,15 @@ def record(name, function):
         raise
 
 
-def model(system, user, fields, max_tokens, usage, purpose='', job_id=None, think=True):
+def model(system, user, fields, max_tokens, usage, purpose='', job_id=None, think=True, *, validate=None):
     calls.append(purpose)
     if purpose == 'media-steward':
         return {'order': [item['key'] for item in reversed(json.loads(user)['candidates'])]}
     if purpose == 'summarize':
-        return {'summary': '片段介绍室内布光的基本步骤。', 'key_points': ['先确定主光方向'],
-                'tags': ['摄影'], 'chapters': [{'t': 0, 'title': '布光准备'}, {'t': 12, 'title': '调整主光'}],
-                'point_times': [0]}
+        answer = {'summary': '片段介绍室内布光的基本步骤。', 'key_points': ['先确定主光方向'],
+                  'tags': ['摄影'], 'chapters': [{'t': 0, 'title': '布光准备'}], 'point_times': [0]}
+        assert validate is not None and validate(answer)
+        return answer
     raise AssertionError('Unexpected model purpose: ' + purpose)
 
 

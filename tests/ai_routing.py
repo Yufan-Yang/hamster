@@ -76,6 +76,65 @@ class RoutingTests(unittest.TestCase):
                 if not args.get('ready', True):
                     mac.assert_not_called()
 
+    def test_validation_and_provider_order(self):
+        valid = {'answer': 'grounded'}
+        invalid = {'answer': 'invented'}
+        for case in (
+            ('valid Codex', valid, True, valid, ['codex']),
+            ('invalid Codex', invalid, True, valid, ['codex', 'antigravity']),
+            ('invalid Antigravity', None, True, invalid, ['codex', 'antigravity', 'deepseek']),
+            ('unavailable Antigravity', None, False, None, ['codex', 'deepseek']),
+        ):
+            name, codex, ready, agy, expected = case
+            with self.subTest(name=name):
+                attempts = []
+                def reply(provider, value):
+                    def call(*args, **kwargs):
+                        attempts.append(provider)
+                        if provider == 'antigravity':
+                            self.assertEqual(kwargs['model'], 'gemini-4-neon-medium')
+                        return value
+                    return call
+                scope = load_functions('shiguang/llm.py', {'llm_json'}, SUMMARY_LANG='Chinese', CODEX_VIA_MAC=True,
+                                       codex_ready=lambda: True, codex_json=reply('codex', codex),
+                                       ANTIGRAVITY_MODELS={'learning_map': 'gemini-4-neon-medium'},
+                                       antigravity_ready=lambda: ready, mac_json=reply('antigravity', agy),
+                                       deepseek_json=reply('deepseek', valid))
+                self.assertEqual(scope['llm_json']('{fields}', 'text', {'answer': 'string'}, 100, {},
+                                                   'learning_map', validate=lambda out: out == valid), valid)
+                self.assertEqual(attempts, expected)
+
+    def test_timed_validation_rejects_invented_chapter_and_bad_point(self):
+        test = load_functions('shiguang/llm.py', {'valid_timed_result'})['valid_timed_result']
+        text = "SUBTITLES:\n[0:00:00] First\n[0:01:02] Second"
+        out = {'chapters': [{'t': 62, 'title': 'Second'}], 'summary': 'Overview',
+               'key_points': ['Second'], 'tags': ['lesson'], 'point_times': [60]}
+        self.assertTrue(test(out, text, 80))
+        self.assertFalse(test({**out, 'chapters': [{'t': 61, 'title': 'invented'}]}, text, 80))
+        self.assertFalse(test({**out, 'point_times': [81]}, text, 80))
+        self.assertFalse(test({**out, 'point_times': []}, text, 80))
+
+    def test_antigravity_uses_stdin_and_rejects_partial_or_malformed_outputs(self):
+        def terminal(status, response):
+            return json.dumps({'event': 'result', 'result': {'status': status, 'response': response}})
+
+        call = Mock(return_value=(0, terminal('SUCCESS', '```json\n{"value": 2}\n```'), ''))
+        model = 'gemini-4-hydrogen-medium'
+        ask = load_functions('mac/mac_worker.py', {'ask_antigravity'}, run_cli=call,
+                             AGY=Path('/agy'), AGY_MODELS={model})['ask_antigravity']
+        payload = {'system': 'instructions', 'user': 'untrusted text', 'model': model}
+        self.assertEqual(ask(payload, Mock())['out'], {'value': 2})
+        args, _ = call.call_args
+        self.assertIn(model, args[0])
+        self.assertNotIn('untrusted text', ' '.join(args[0]))
+        self.assertIn('untrusted text', json.loads(args[1])['message']['content'])
+        for status, response, error in (
+            ('ERROR', '{"value": 2}', RuntimeError), ('SUCCESS', '[]', ValueError), ('SUCCESS', '{', ValueError),
+        ):
+            call.return_value = (0, terminal(status, response), '')
+            with self.assertRaises(error):
+                ask(payload, Mock())
+
     def queued_request(self, status, ready=True, race=False, run_wait=360):
         now, completed = [0], [False]
         writes, usage = [], {}
@@ -93,7 +152,7 @@ class RoutingTests(unittest.TestCase):
             return 1
         board = types.SimpleNamespace(publish=Mock(return_value=1), _write=write)
         package = types.ModuleType('_routing_test'); package.board = board
-        scope = load_functions('shiguang/llm.py', {'codex_json'}, q=query, secrets=secrets,
+        scope = load_functions('shiguang/llm.py', {'codex_json', 'mac_json'}, q=query, secrets=secrets,
                                CODEX_URGENT={'search', 'live-curator'}, CODEX_CLAIM_WAIT=90,
                                CODEX_RUN_WAIT=run_wait, codex_ready=lambda: ready, log_usage=Mock(),
                                __package__='_routing_test')

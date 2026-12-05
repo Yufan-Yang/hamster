@@ -182,6 +182,7 @@ USAGE_NAMES = {("llm", "classify"): "AI 分类（看标题和简介）", ("llm",
                ("llm", "digest"): "AI 追更周报", ("llm", "chapters"): "AI 章节", ("llm", "search"): "AI 理解搜索", ("llm", "ask"): "AI 问拾光", ("llm", "notes"): "AI 整理随记",
                ("llm", "failure"): "AI 解释下载失败", ("llm", "tags"): "AI 合并同义标签",
                ("llm", "learning-plan"): "AI 智能学习清单", ("llm", "live-copy"): "AI 直播文案建议",
+               ("llm", "learning_map"): "AI 视频思维导图", ("llm", "learning_map_review"): "AI 导图覆盖复核",
                ("whisper", "job"): "语音转文字 · 新下载（抽样 6 分钟）", ("whisper", "note"): "语音转文字 · 随记",
                ("whisper", "idle"): "语音转文字 · 闲时生成字幕（Pi）",
                ("whisper", "mac"): "语音转文字 · 完整字幕（Mac）", ("encode", "plex"): "转码（Plex / 手机能播）",
@@ -192,6 +193,8 @@ USAGE_NAMES = {("llm", "classify"): "AI 分类（看标题和简介）", ("llm",
 USAGE_NAMES.update({("claude", p): n.replace("AI ", "Claude · ", 1) for (k, p), n in list(USAGE_NAMES.items()) if k == "llm"})
 # Codex on the Mac (the ChatGPT subscription: no price per call).
 USAGE_NAMES.update({("codex", p): n.replace("AI ", "Codex · ", 1) for (k, p), n in list(USAGE_NAMES.items()) if k == "llm"})
+USAGE_NAMES.update({("antigravity", p): n.replace("AI ", "Antigravity · ", 1)
+                    for (k, p), n in list(USAGE_NAMES.items()) if k == "llm"})
 
 
 @app.get("/api/usage")

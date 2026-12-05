@@ -1,4 +1,4 @@
-"""The LLM: Codex through the Mac mini first, DeepSeek as the backup; classification, summaries, tags, pricing."""
+"""LLM routing, classification, summaries, tags and pricing."""
 import fcntl
 import functools
 import json
@@ -113,12 +113,18 @@ def record_balance():
             kv_set("balance_logged", time.time())
 
 
-# ---- Codex through the Mac mini; DeepSeek when unavailable or unsuccessful.
+# ---- Codex, then Antigravity for supported tasks, then DeepSeek.
 # Keep the old enable/wait environment settings as fallbacks for existing installs.
 CODEX_VIA_MAC = os.environ.get("CODEX_VIA_MAC", os.environ.get("CLAUDE_VIA_MAC", "1")) != "0"
 CODEX_URGENT = {"search", "ask", "live-curator", "learning-plan", "live-copy"}
 CODEX_CLAIM_WAIT = int(os.environ.get("CODEX_CLAIM_WAIT", os.environ.get("CLAUDE_CLAIM_WAIT", "90")))
 CODEX_RUN_WAIT = 360  # the Mac CLI times out after 300 seconds
+ANTIGRAVITY_MODELS = {
+    "chapters": "gemini-4-hydrogen-medium",
+    "summarize": "gemini-4-hydrogen-medium",
+    "learning_map": "gemini-4-neon-medium",
+    "learning_map_review": "gemini-4-neon-medium",
+}
 
 
 def codex_ready():
@@ -130,43 +136,61 @@ def codex_ready():
 
 
 def codex_json(system, user, fields, purpose, job_id, usage, think):
-    """The request answered by Codex on the Mac, or None (it wasn't taken in time, or failed): DeepSeek then."""
+    return mac_json(system, user, fields, purpose, job_id, usage, think)
+
+
+def antigravity_ready():
+    return any("llm_antigravity" in json.loads(r["caps"]) and not r["paused"]
+               for r in q("SELECT caps, paused FROM workers WHERE seen > ?", (time.time() - 90,)))
+
+
+def mac_json(system, user, fields, purpose, job_id, usage, think, *, model=None):
+    """Request one engine over the Mac queue, independently of the other engine's worker and quota."""
     from . import board
+    kind = "llm_antigravity" if model else "llm"
+    engine = "antigravity" if model else "codex"
+    label = "Antigravity" if model else "Codex"
+    ready = antigravity_ready if model else codex_ready
+    if model:
+        claim_wait, run_wait = 35, 85 if model == ANTIGRAVITY_MODELS["chapters"] else 265
+    else:
+        claim_wait, run_wait = CODEX_CLAIM_WAIT, CODEX_RUN_WAIT
+    activity = usage.get('_route_activity')
+
+    def failure(code, message, **metadata):
+        usage['fallback_reason'] = f'{label} {message}'
+        if activity is not None:
+            activity.update(fallback_code=f'antigravity_{code}' if model else code, **metadata)
+        return None
+
     now = time.time()
-    q("DELETE FROM tasks WHERE kind='llm' AND state != 'running' AND created < ?", (now - 3600,))  # askers that died
+    q("DELETE FROM tasks WHERE kind=? AND state != 'running' AND created < ?", (kind, now - 3600))
     payload = {"system": system, "user": user, "fields": list(fields), "purpose": purpose, "title": purpose,
                "effort": "medium" if think else "low"}
-    tid = board.publish("llm", f"llm:{purpose}:{secrets.token_hex(6)}",
+    if model:
+        payload["model"] = model
+    tid = board.publish(kind, f"{kind}:{purpose}:{secrets.token_hex(6)}",
                         90 if purpose in CODEX_URGENT else 60 if purpose == "classify" else 50, payload=payload)
     # Interactive requests already have queue priority. Let a busy Codex worker
     # finish its current turn instead of paying for a fallback after 20 seconds.
-    claim_wait = CODEX_CLAIM_WAIT
     run_started = None
-    activity = usage.get('_route_activity')
     try:
         checked = now
         while True:
             row = q("SELECT state, result, error, progress FROM tasks WHERE id=?", (tid,), one=True)
             if not row:
-                usage['fallback_reason'] = 'Codex task disappeared'
-                if activity is not None:
-                    activity['fallback_code'] = 'task_missing'
-                return None
+                return failure('task_missing', 'task disappeared')
             if row["state"] == "done":
                 res = json.loads(row["result"] or "{}")
                 out = res.get("out")
-                if res.get("engine") != "codex" or not isinstance(out, dict):
-                    usage['fallback_reason'] = 'Codex returned an invalid result'
-                    if activity is not None:
-                        activity['fallback_code'] = 'invalid_result'
-                    return None
+                if res.get("engine") != engine or not isinstance(out, dict) or model and res.get("model") != model:
+                    return failure('invalid_result', 'returned an invalid result')
                 if activity is not None:
                     meta = res.get('_activity') or {}
-                    activity.update(engine='codex', model=res.get('model'), retries=meta.get('retries'),
+                    activity.update(engine=engine, model=res.get('model'), retries=meta.get('retries', 0),
                                     run_seconds=meta.get('run_seconds', res.get('seconds')))
                 usage["calls"] = usage.get("calls", 0) + 1
                 usage["tokens"] = usage.get("tokens", 0) + int(res.get("tokens_in") or 0) + int(res.get("tokens_out") or 0)
-                engine = "codex"
                 usage[engine] = usage.get(engine, 0) + 1
                 log_usage(engine, purpose, job_id, amount=1, tokens_in=int(res.get("tokens_in") or 0),
                           tokens_out=int(res.get("tokens_out") or 0), seconds=float(res.get("seconds") or 0),
@@ -175,6 +199,9 @@ def codex_json(system, user, fields, purpose, job_id, usage, think):
                 return {k: None if isinstance(out.get(k), str) and out[k].strip().lower() in ("null", "none") else out.get(k)
                         for k in fields}
             if row["state"] == "failed":
+                if model:
+                    code = 'invalid_result' if row['error'] == 'invalid_result' else 'execution_failed'
+                    return failure(code, 'task failed')
                 usage['fallback_reason'] = 'Codex task failed: ' + str(row['error'] or '')[:200]
                 if activity is not None:
                     # New workers send typed, bounded metadata. Old workers remain
@@ -193,21 +220,15 @@ def codex_json(system, user, fields, purpose, job_id, usage, think):
             if row["state"] == "running" and run_started is None:
                 run_started = time.time()
                 if activity is not None:
-                    activity.update(engine='codex', queue_seconds=run_started - now)
+                    activity.update(engine=engine, queue_seconds=run_started - now)
             late = time.time() - now
-            if row["state"] == "queued" and (late > claim_wait or (time.time() - checked > 15 and not codex_ready())):
+            if row["state"] == "queued" and (late > claim_wait or (time.time() - checked > 15 and not ready())):
                 if board._write("UPDATE tasks SET state='failed', error='not taken in time' WHERE id=? AND state='queued'", (tid,)):
-                    usage['fallback_reason'] = f'Codex queue wait ended after {int(late)}s'
-                    if activity is not None:
-                        activity.update(fallback_code='queue_timeout', queue_seconds=late)
-                    return None
+                    return failure('queue_timeout', f'queue wait ended after {int(late)}s', queue_seconds=late)
                 continue  # taken just now
-            if run_started is not None and time.time() - run_started > CODEX_RUN_WAIT:
+            if run_started is not None and time.time() - run_started > run_wait:
                 if board._write("UPDATE tasks SET state='failed', error='took too long' WHERE id=? AND state IN ('queued','running')", (tid,)):
-                    usage['fallback_reason'] = f'Codex execution exceeded {CODEX_RUN_WAIT}s'
-                    if activity is not None:
-                        activity.update(fallback_code='run_timeout', run_seconds=time.time() - run_started)
-                    return None
+                    return failure('run_timeout', f'execution exceeded {run_wait}s', run_seconds=time.time() - run_started)
                 continue  # completed while the deadline was being checked
             if time.time() - checked > 15:
                 checked = time.time()
@@ -216,8 +237,8 @@ def codex_json(system, user, fields, purpose, job_id, usage, think):
         q("DELETE FROM tasks WHERE id=?", (tid,))
 
 
-def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, think=True):
-    """One request with a JSON answer: Codex on the Mac first, then DeepSeek.
+def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, think=True, *, validate=None):
+    """One request with a JSON answer: Codex, Antigravity for eligible calls, then DeepSeek.
     max_tokens includes the model's reasoning tokens; only tokens actually used are billed.
     think=False: no reasoning at all, for mechanical work (translating lines, matching tags) where it only costs:
     thinking took ~5,000 of the ~6,000 output tokens of a 60-line subtitle batch."""
@@ -235,9 +256,13 @@ def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, t
             try:
                 out = codex_json(system, user, fields, purpose, job_id, usage, think)
                 if out is not None:
+                    if validate is None or validate(out):
+                        if activity is not None:
+                            activity['status'] = 'done'
+                        return out
+                    usage['fallback_reason'] = 'Codex result did not pass validation'
                     if activity is not None:
-                        activity['status'] = 'done'
-                    return out
+                        activity['fallback_code'] = 'invalid_result'
             except Exception as exc:
                 usage['fallback_reason'] = 'Codex routing error: ' + type(exc).__name__
                 if activity is not None:
@@ -249,8 +274,29 @@ def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, t
                 activity['fallback_code'] = 'disabled' if not CODEX_VIA_MAC else 'worker_unavailable'
         if activity is not None and not activity.get('fallback_code'):
             activity['fallback_code'] = 'no_answer'
+        model = ANTIGRAVITY_MODELS.get(purpose) if validate is not None else None
+        if model:
+            try:
+                if antigravity_ready():
+                    print(f"AI fallback purpose={purpose}: {usage.get('fallback_reason', 'Codex did not answer')} -> {model}", flush=True)
+                    out = mac_json(system, user, fields, purpose, job_id, usage, think, model=model)
+                    if out is not None and validate(out):
+                        if activity is not None:
+                            activity['status'] = 'done'
+                        return out
+                    if out is not None:
+                        usage['fallback_reason'] = 'Antigravity result did not pass validation'
+                        if activity is not None:
+                            activity['fallback_code'] = 'antigravity_invalid_result'
+            except Exception:
+                usage['fallback_reason'] = 'Antigravity routing error'
+                if activity is not None:
+                    activity['fallback_code'] = 'antigravity_routing_error'
+                traceback.print_exc()
         print(f"AI fallback purpose={purpose}: {usage.get('fallback_reason', 'Codex did not answer')} -> DeepSeek", flush=True)
         out = deepseek_json(system, user, fields, max_tokens, usage, purpose, job_id, think)
+        if validate is not None and not validate(out):
+            raise ValueError("DeepSeek result did not pass validation")
         if activity is not None:
             activity['status'] = 'done'
         return out
@@ -268,7 +314,7 @@ def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, t
 
 def deepseek_json(system, user, fields, max_tokens, usage, purpose, job_id, think):
     if not LLM_API_KEY:
-        raise RuntimeError("Codex on the Mac didn't answer and there's no DeepSeek key")
+        raise RuntimeError("No DeepSeek key configured")
     thinking = ({"reasoning_effort": LLM_EFFORT} if LLM_EFFORT else {}) if think else \
         ({"thinking": {"type": "disabled"}} if "deepseek" in LLM_BASE_URL else {})
     activity = usage.get('_route_activity')
@@ -566,6 +612,29 @@ Write in {lang}, even when the video is in another language. Reply with one JSON
 {fields}"""
 
 
+def valid_timed_result(out, transcript, end, *, points_key="point_times", point_count=None):
+    """Check usable subtitle anchors and list cardinality before accepting a model's output."""
+    anchors = {int(h) * 3600 + int(m) * 60 + int(s)
+               for h, m, s in re.findall(r"^\[(\d+):(\d{2}):(\d{2})\]", transcript, re.M)}
+    chapters, times = out.get("chapters"), out.get(points_key)
+    if not isinstance(chapters, list) or not chapters or not isinstance(times, list):
+        return False
+    if any(not isinstance(c, dict) or type(c.get("t")) not in (int, float) or c["t"] not in anchors
+           or not isinstance(c.get("title"), str) or not c["title"].strip() for c in chapters):
+        return False
+    if len({c["t"] for c in chapters}) != len(chapters):
+        return False
+    if point_count is None:
+        if not isinstance(out.get("summary"), str) or not out["summary"].strip():
+            return False
+        for key in ("key_points", "tags"):
+            if not isinstance(out.get(key), list) or not out[key] or not all(
+                    isinstance(item, str) and item.strip() for item in out[key]):
+                return False
+        point_count = len(out["key_points"])
+    return len(times) == point_count and all(t is None or type(t) in (int, float) and 0 <= t <= end for t in times)
+
+
 def summarize_timed(job_id, a, transcript, end):
     """The summary from timed_transcript() text (`end`: its last line's time), with the chapters of part 0 and where
     each key point is said in the same call. True when the chapters came back too."""
@@ -575,7 +644,7 @@ def summarize_timed(job_id, a, transcript, end):
                                fields=json.dumps(fields, ensure_ascii=False, indent=1))
     try:
         out = llm_json(TRANSCRIPT_SYSTEM, f"{transcript}\n\n{task}", fields, 8000, a.setdefault("usage", {}),
-                       "summarize", job_id)
+                       "summarize", job_id, validate=lambda answer: valid_timed_result(answer, transcript, end))
         apply_summary(a, out)
     except Exception as e:
         a["note"] = f"AI summary failed: {e}"

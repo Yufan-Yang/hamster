@@ -15,7 +15,7 @@ slowly. Files put in `~/拾光投递` become 随记 of the account in `config.js
 | Homebrew `iperf3` (only used to measure the Wi-Fi) | `/usr/local/Homebrew` | <1 MB |
 | Worker folder: Python venv (mlx-whisper, numpy, requests, opencc, onnxruntime, pillow, pyobjc Vision/Cocoa), `mac_worker.py`, `task` (one-line commands: `~/shiguang-compute/task publish transcribe job:446:0 --force`, `task board`), `token`, `config.json` (drop folder account), `models/clip/vision.onnx` (the Pi's image model, 88 MB), `worker.log`, `outbox.jsonl` (tasks waiting for the Pi, only while it's unreachable), optional `game-apps.txt` (more apps that count as games), `bench/` (two test sound clips) | `~/shiguang-compute` | ~1.3 GB |
 | Drop folder: files put here become 随记, then move to `已投递` | `~/拾光投递` | your files |
-| AI requests: two Codex claim loops use `codex exec` with the ChatGPT subscription, in an empty `codex-cwd/`. Two extra loops join while 6+ requests wait. Missing CLI, exhausted quota, timeout or errors fall back to DeepSeek on the Pi. Claude is no longer invoked. Local Whisper, CLIP and Vision work stays unchanged. | `~/shiguang-compute/codex-cwd`, `config.json` | – |
+| AI requests: two Codex claim loops use `codex exec` with the ChatGPT subscription, in an empty `codex-cwd/`. Two extra loops join while 6+ requests wait. The Pi handles fallbacks. | `~/shiguang-compute/codex-cwd`, `config.json` | – |
 | Codex CLI: logged in with the ChatGPT subscription. The self-healer also uses Codex read-only to propose a patch; the host validates its destinations and applies it before the existing test/deploy flow. | `/usr/local/Homebrew/bin/codex`, `~/.codex` | – |
 | Whisper large-v3-turbo model (MLX) | `~/.cache/huggingface/hub/models--mlx-community--whisper-large-v3-turbo` (+ its files in `blobs/`) | ~1.5 GB |
 | Login item that keeps the worker running (`launchd`, Nice 10, restarts if it stops) | `~/Library/LaunchAgents/site.shiguang.compute.plist` | – |
@@ -29,7 +29,7 @@ On the Pi, for the Mac: `COMPUTE_TOKEN=` in `/etc/grabber.env` (same value as `~
 
 ## AI network path
 
-`config.json` is read before each Codex invocation. A missing, null, or blank `proxy` means use the
+`config.json` is read before each model invocation. A missing, null, or blank `proxy` means use the
 normal network route (the home's transparent proxy); inherited HTTP/HTTPS/ALL proxy variables are stripped
 from the child environment. A nonempty `proxy` sets both uppercase and lowercase HTTP/HTTPS variables,
 so a stale lowercase variable cannot override it. Other variables, including `NO_PROXY`, are preserved.
@@ -38,6 +38,15 @@ Requests to the Pi already ignore environment proxies (`http.trust_env = False`)
 The worker is launched by launchd, so changing `.zshrc` does not reconfigure it. Config changes affect the
 next AI invocation without a restart; Python code changes take effect when the worker restarts. Allow current
 tasks to finish before restarting. Existing CLI children retain the environment they started with.
+
+## Antigravity fallback
+
+Put the authenticated Google Antigravity CLI at `~/shiguang-compute/bin/agy`, or set
+`ANTIGRAVITY_BIN` in the LaunchAgent environment. Restart the worker to register its separate
+`llm_antigravity` capability. The Pi tries Codex first, then Hydrogen Medium for subtitle chapter
+extraction and timed summaries, or Neon Medium for single-video maps spanning at least 20 minutes
+of subtitles and their coverage review. Those requests have server-side output validation.
+DeepSeek stays the last fallback. AI activity records the provider, model and fallback reason.
 
 ## Undo
 

@@ -22,7 +22,7 @@ HEAL = os.environ.get("HEAL", "1") != "0"
 HEAL_PER_DAY = int(os.environ.get("HEAL_PER_DAY", "6"))
 HEAL_TRIES = 2
 # not bugs to heal: AI requests fall back to DeepSeek on purpose, only a Mac signs shortcuts, and healing itself
-SKIP_KINDS = {"llm", "shortcut", "heal", "repair_agent"}
+SKIP_KINDS = {"llm", "llm_antigravity", "shortcut", "heal", "repair_agent"}
 AGENT_KINDS = {'download_stall', 'collection_queue', 'release_acceptance'}
 
 def signature(kind, error, trace, context=None):

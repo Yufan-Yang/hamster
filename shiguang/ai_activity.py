@@ -23,6 +23,7 @@ PURPOSES = {
     'failure': '失败说明', 'other': '其他 AI 调用',
     'media-steward': '媒体管家排程',
     'resume-recap': '续看字幕回顾',
+    'learning_map': '视频思维导图', 'learning_map_review': '导图覆盖复核',
 }
 FALLBACKS = {
     'disabled': 'Codex 路由未启用', 'worker_unavailable': '没有可用的 Codex 工人（离线或暂停）',
@@ -32,6 +33,12 @@ FALLBACKS = {
     'transient_failure': 'Codex 网络或短期限流重试后仍失败',
     'execution_failed': 'Codex 执行失败，未报告具体分类',
     'routing_error': 'Codex 调度异常', 'no_answer': 'Codex 未返回可用结果',
+    'antigravity_queue_timeout': 'Codex 回退后，Antigravity 未及时领取',
+    'antigravity_run_timeout': 'Codex 回退后，Antigravity 执行超时',
+    'antigravity_task_missing': 'Codex 回退后，Antigravity 任务记录已不存在',
+    'antigravity_invalid_result': 'Codex 回退后，Antigravity 结果未通过校验',
+    'antigravity_execution_failed': 'Codex 回退后，Antigravity 执行失败',
+    'antigravity_routing_error': 'Codex 回退后，Antigravity 调度异常',
 }
 _context = contextvars.ContextVar('ai_activity_context', default=None)
 
@@ -111,7 +118,7 @@ def finish(receipt):
                 db.execute('INSERT INTO ai_activity(ts,owner,private,job_id,purpose,engine,model,status,fallback_code,'
                            'queue_seconds,run_seconds,total_seconds,retries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
                            (receipt['ts'], receipt['owner'], int(receipt['private']), receipt['job_id'], receipt['purpose'],
-                            receipt.get('engine') if receipt.get('engine') in ('codex', 'deepseek', 'api') else None,
+                            receipt.get('engine') if receipt.get('engine') in ('codex', 'antigravity', 'deepseek', 'api') else None,
                             model, 'done' if receipt.get('status') == 'done' else 'failed',
                             code if code in FALLBACKS else None, _seconds(receipt.get('queue_seconds')),
                             _seconds(receipt.get('run_seconds')), _seconds(time.monotonic() - receipt['_started']), retry))

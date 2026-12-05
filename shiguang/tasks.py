@@ -429,7 +429,8 @@ def pi_chapters(task, beat):
     points = (a.get("key_points") or []) if n == 0 else []
     user = f"{text}\n\n{CHAPTERS_TASK}" + "\n".join(f"{i + 1}. {p}" for i, p in enumerate(points))
     out = llm.llm_json(llm.TRANSCRIPT_SYSTEM, user, {"chapters": "array", "points": "array"}, 4000, {}, "chapters", jid,
-                       think=False)
+                       think=False, validate=lambda answer: llm.valid_timed_result(
+                           answer, text, end, points_key="points", point_count=len(points)))
     chapters, times = llm.clean_chapters(out.get("chapters"), out.get("points"), end)
     if not chapters and lines >= 40:  # enough to talk about but nothing came back (happened once): ask again later
         raise RuntimeError("no chapters in the answer")
@@ -720,9 +721,10 @@ def pi_shortcut(task, beat):
     raise ValueError("only a Mac signs shortcuts")
 
 
+@board.task("llm_antigravity", "AI（Mac 上的 Antigravity）", "mac")
 @board.task("llm", "AI（Mac 上的 Codex）", "mac")
 def pi_llm(task, beat):
-    """A request for Codex (llm.codex_json): only the Mac's claim loop does these; the asker falls back to DeepSeek."""
+    """Only the Mac's corresponding claim loop answers these."""
     raise ValueError("only the Mac answers these")
 
 

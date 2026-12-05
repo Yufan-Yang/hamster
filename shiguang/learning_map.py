@@ -10,7 +10,7 @@ from pathlib import Path
 from flask import g, jsonify, request, send_file
 from requests import RequestException
 
-from . import board, core, library, llm, series, web
+from . import ai_activity, board, core, library, llm, series, web
 from .core import VIDEO_EXT, app, job_dict, q
 
 
@@ -18,6 +18,7 @@ KIND = 'learning_map'
 MAX_VIDEOS = 200
 MAX_NODES = 24
 FULL_TRANSCRIPT_LIMIT = 45000
+LONG_LESSON_MIN_SECONDS = 20 * 60
 FRAME_SLOTS = threading.BoundedSemaphore(2)
 FIELDS = {'overview': '整课主线',
           'branches': [{'label': '知识主题', 'points': [{'evidence': 1, 'title': '能独立理解的知识结论',
@@ -249,7 +250,12 @@ def organize(raw, evidence):
     return groups
 
 
-def fill_coverage(groups, evidence, windows, usage):
+def valid_coverage(raw, evidence):
+    branches = raw.get('branches')
+    return isinstance(branches, list) and (not branches or bool(organize(raw, evidence)))
+
+
+def fill_coverage(groups, evidence, windows, usage, *, long_lesson=False):
     allowance = MAX_NODES - sum(len(branch['points']) for branch in groups)
     if allowance <= 0:
         return
@@ -257,7 +263,9 @@ def fill_coverage(groups, evidence, windows, usage):
         {key: point.get(key, '') for key in ('title', 'summary', 'example', 'boundary')} for point in branch['points']]}
         for branch in groups]
     review_input = {'allowance': allowance, 'existing': known, 'windows': windows}
-    raw = llm.llm_json(REVIEW_SYSTEM, json.dumps(review_input, ensure_ascii=False), FIELDS, 5500, usage, KIND, think=False)
+    raw = llm.llm_json(REVIEW_SYSTEM, json.dumps(review_input, ensure_ascii=False), FIELDS, 5500, usage,
+                       'learning_map_review', think=False,
+                       validate=(lambda answer: valid_coverage(answer, evidence)) if long_lesson else None)
     old = {branch['label']: branch['points'] for branch in groups}
     max_branches = min(8, len(groups) + 2)
     existing = {(p['job'], p['part'], p['t']) for branch in groups for p in branch['points']}
@@ -297,11 +305,15 @@ def generate(task, beat):
     groups = []
     overview = ''
     full_context = bool(evidence) and all(item['full_context'] for item in evidence)
+    long_lesson = len(ids) == 1 and bool(evidence) and evidence[-1]['t'] - evidence[0]['t'] >= LONG_LESSON_MIN_SECONDS
     if evidence and visible_at_work(p['owner'], ids, p['private']):
         windows = [{k: item[k] for k in ('id', 'video', 't', 'text')} for item in evidence]
         try:
             prompt = {'coverage': '整段字幕' if full_context else '抽样字幕', 'windows': windows}
-            answer = llm.llm_json(SYSTEM, json.dumps(prompt, ensure_ascii=False), FIELDS, 8500, {}, KIND, think=False)
+            with ai_activity.context(p['owner'], p['private']):
+                answer = llm.llm_json(SYSTEM, json.dumps(prompt, ensure_ascii=False), FIELDS, 8500, {}, KIND,
+                                      ids[0] if len(ids) == 1 else None, think=False,
+                                      validate=(lambda raw: bool(organize(raw, evidence))) if long_lesson else None)
             groups = organize(answer, evidence)
             if groups:
                 overview = compact(answer.get('overview'), 550)
@@ -310,7 +322,8 @@ def generate(task, beat):
         if groups and full_context and len(windows) >= 12 and visible_at_work(p['owner'], ids, p['private']):
             beat({'pct': 68, 'phase': 'coverage'})
             try:
-                fill_coverage(groups, evidence, windows, {})
+                with ai_activity.context(p['owner'], p['private']):
+                    fill_coverage(groups, evidence, windows, {}, long_lesson=long_lesson)
             except (ValueError, RuntimeError, RequestException):
                 pass
     if not groups and evidence:

@@ -58,7 +58,7 @@ function aiActivitySeconds(value) {
   return value == null || !Number.isFinite(Number(value)) ? '未观测' : Number(value).toFixed(1) + ' 秒';
 }
 function renderAIActivity() {
-  const v = aiActivityView, engineName = {codex: 'Codex', deepseek: 'DeepSeek', api: '备用 API'};
+  const v = aiActivityView, engineName = {codex: 'Codex', antigravity: 'Antigravity', deepseek: 'DeepSeek', api: '备用 API'};
   $('#aiActivityBody').innerHTML = `<div class="ai-activity-heading"><h2>AI 运行明细</h2><button type="button" class="link" onclick="closeAIActivity()">关闭</button></div>
     <p class="hint">仅记录运行信息，不保存提问或回答。保留最近 30 天、全站最多 20,000 条；隐藏任务沿用隐私权限。系统任务与个人任务分开查看。</p>
     <div class="ai-activity-filters"><label>时间<select aria-label="AI 记录时间" onchange="changeAIActivity('days',this.value)">${[1,7,30].map(days => `<option value="${days}"${days === v.days ? ' selected' : ''}>最近 ${days} 天</option>`).join('')}</select></label>
