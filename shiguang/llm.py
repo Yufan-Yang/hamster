@@ -40,6 +40,11 @@ CLASSIFY_FIELDS = {
     "needs_transcript": "true only if what is said matters and the metadata doesn't already tell it "
                         "(talks, tutorials, news, interviews, vlogs, documentaries); "
                         "false for movies, TV episodes, music, music videos, short clips, gaming/sports footage",
+    "learning_map_needed": "boolean or null: true for structured reusable knowledge (courses, tutorials, mechanisms, "
+                           "substantive interviews, historical explanations, instructional gaming); false for pure "
+                           "entertainment, gameplay, performance, brief news or unstructured chat; null if uncertain",
+    "learning_map_confidence": "high | medium | low; use low when metadata cannot establish the video's learning value",
+    "learning_map_reason": "one short sentence in Chinese explaining its knowledge structure or why a map is unnecessary",
 }
 CLASSIFY_SYSTEM = """You file downloaded media into a Plex library.
 Libraries:
@@ -55,6 +60,9 @@ Write `brief` first, then make `tags` match it: what kind of content the brief s
 a music video, a tutorial...) must also be a tag, in the library's spelling, since the library is browsed and filtered
 by tags. Check the tags against the brief before replying.
 Describe adult content plainly and factually like any other content; don't leave fields empty because of it.
+Decide learning-map value from substance, not its folder or duration alone. A gaming tutorial or news explanation
+can have reusable structure; a title containing 'tutorial' does not prove it. Prefer at least three related,
+explainable ideas, mechanisms, comparisons or steps. Preserve uncertainty for later subtitle review.
 Reply with one JSON object with exactly these keys:
 {fields}"""
 
@@ -475,6 +483,11 @@ def classify(job_id, name, meta, guess):
     for k in ("year", "season", "episode"):
         a[k] = as_int(a[k])
     a["needs_transcript"] = a["needs_transcript"] is True or str(a["needs_transcript"]).lower() == "true"
+    if type(a.get('learning_map_needed')) is not bool or a.get('learning_map_confidence') not in ('high', 'medium'):
+        a['learning_map_needed'] = None
+    a['learning_map_reason'] = str(a.get('learning_map_reason') or '')[:160]
+    if a['learning_map_needed'] is True and a['library'] == 'Videos' and a['folder'] != 'Music Videos':
+        a['needs_transcript'] = True
     a["summary"], a["key_points"] = str(a.pop("brief") or ""), []
     a["usage"] = usage
     return a

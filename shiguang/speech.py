@@ -151,5 +151,7 @@ def save_result(task, result, path):
     library._cues.cache_clear()
     core.ring('jobs')
     library.plex_refresh()
+    from . import learning_map
+    learning_map.schedule(jid, part, priority - 5)
     board.drop_parent_result(task, {'language': 'zh', 'lines': len(cues), 'pipeline': result['pipeline']})
     return {'lines': len(cues), 'language': 'zh', 'speakers': len(result['speakers'])}

@@ -407,6 +407,8 @@ def import_subtitles(task, beat):
                          [(p['job'], p['part'], t, line) for t, line in cues])
         if p['part'] == 0:
             conn.execute('UPDATE jobs SET transcript=?,updated=? WHERE id=?', (text, time.time(), p['job']))
+    from . import learning_map
+    learning_map.schedule(p['job'], p['part'], task['priority'] - 5)
     return {'lines': len(cues), 'subtitle_source': stamp}
 
 

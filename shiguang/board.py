@@ -193,6 +193,8 @@ def publish_job_work(jid, priority, force=False):
             publish("frames", f"job:{jid}:{n}", priority - 1, force=force)
     if row["thumb"] and Path(row["thumb"]).exists():
         publish("cover", f"job:{jid}", priority, force=force)
+    from . import learning_map
+    learning_map.schedule(jid, priority=priority - 5)
 
 
 _seen_written = {}

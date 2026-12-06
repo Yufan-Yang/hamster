@@ -107,6 +107,8 @@ def pi_save_subs(task, beat):
             board.publish("similar", f"job:{jid}", task["priority"] - 3, parent=task["id"], force=True)
         if not summary and (not same or str(n) not in (a.get("chapters") or {})):
             board.publish("chapters", task["target"], task["priority"] - 1, parent=task["id"], force=True, not_before=when)
+    from . import learning_map
+    learning_map.schedule(jid, n, task['priority'] - 5)
     board.drop_parent_result(task, {"language": lang, "lines": len(segs), "audio_seconds": res.get("audio_seconds")})
     return {"lines": len(segs), "language": lang, **({"unchanged": True} if segs and same else {})}
 
@@ -184,6 +186,8 @@ def pi_summarize(task, beat):
     vids = [f for f in json.loads(row["files"] or "[]") if Path(f).suffix.lower() in VIDEO_EXT | AUDIO_EXT]
     if vids:
         threading.Thread(target=library.plex_set_metadata, args=([(vids[0], a)],), daemon=True).start()
+    from . import learning_map
+    learning_map.schedule(jid, priority=task['priority'] - 5)
     return {"summary": bool(a.get("key_points"))}
 
 
@@ -458,6 +462,8 @@ def pi_index_subs(task, beat):
         q("INSERT INTO seg (kind, ref, part, t, src, text) VALUES ('job',?,?,?,'字幕',?)", (jid, n, t, text))
     maybe_translate(task, path, subs)
     board.publish("chapters", task["target"], task["priority"] - 1, parent=task["id"], force=True)
+    from . import learning_map
+    learning_map.schedule(jid, n, task['priority'] - 5)
     return {"lines": len(cues), "file": Path(subs[0]).name}
 
 
