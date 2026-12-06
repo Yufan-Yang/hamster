@@ -73,6 +73,8 @@ CHAPTER_FIELDS = {
                    "directly, or null",
 }
 SUMMARY_SYSTEM = """You summarise a video for its owner from its transcript.
+When speaker labels are present, distinguish each speaker's views; never infer real names or attribute
+unknown/overlapping lines to a confirmed speaker.
 Write in {lang}, even when the video is in another language.
 Reply with one JSON object with exactly these keys:
 {fields}"""
@@ -599,6 +601,8 @@ def merge_tags_if_new():
 # same place (this system prompt, then the subtitles, then the task), so the second call finds that opening in
 # DeepSeek's cache and pays 1/50 for it.
 TRANSCRIPT_SYSTEM = """You work on one video for its owner, who reads Simplified Chinese. The user message gives the
+speaker-labeled lines when available: keep different speakers' positions separate, do not infer identities,
+and do not attribute unknown/overlapping speech to a confirmed speaker. The message gives the
 video's subtitles first, in blocks that start with their time [h:mm:ss], then the task. Reply with one JSON object,
 as the task says."""
 TRANSCRIPT_LIMIT = 80_000  # characters: well inside DeepSeek's context window

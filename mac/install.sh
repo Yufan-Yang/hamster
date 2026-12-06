@@ -6,6 +6,7 @@ DIR="${1:-$HOME/shiguang-compute}"
 mkdir -p "$DIR"
 cp "$(dirname "$0")/mac_worker.py" "$DIR/"
 cp "$(dirname "$0")/qwen4.py" "$DIR/"
+cp "$(dirname "$0")/speech_engine.py" "$DIR/"
 [ -d "$DIR/.venv" ] || uv venv -q --python 3.12 "$DIR/.venv"
 uv pip install -q --python "$DIR/.venv/bin/python" mlx-whisper numpy requests opencc-python-reimplemented \
     onnxruntime pillow pyobjc-framework-Vision pyobjc-framework-Cocoa

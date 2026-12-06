@@ -947,8 +947,20 @@ def list_columns():
     finished video's transcript was a good part of the list's time)."""
     if not _list_columns:
         _list_columns.append(", ".join(r["name"] for r in q("PRAGMA table_info(jobs)")
-                                       if r["name"] not in ("transcript", "segments")))
+                                       if r["name"] not in ("transcript", "segments", "speech")))
     return _list_columns[0]
+
+
+@app.get('/api/speech/<int:jid>/<int:part>')
+def speech_record(jid, part):
+    if not visible(jid) or jid in hidden_ids():
+        return jsonify(error='not found'), 404
+    row = q('SELECT speech FROM jobs WHERE id=?', (jid,), one=True)
+    track = (json.loads(row['speech'] or '{}') if row else {}).get(str(part))
+    if not track:
+        return jsonify(error='not found'), 404
+    # Rollback copies stay server-side and never enter list/detail responses.
+    return jsonify(storage_owner=g.owner, speech=track['body'])
 
 
 @app.get("/api/jobs")

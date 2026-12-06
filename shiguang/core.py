@@ -405,6 +405,7 @@ def job_dict(row):
     d["analysis"] = json.loads(d["analysis"] or "{}")
     d.pop("transcript", None)  # only used for search; can be long
     d.pop("segments", None)
+    d.pop("speech", None)
     return d
 
 

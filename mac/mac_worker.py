@@ -244,11 +244,80 @@ def do_transcribe(task):
             for chunk in r.iter_content(1 << 20):
                 f.write(chunk)
         f.flush()
+        speech_config = HERE / 'speech.json'
+        if task['kind'] == 'transcribe' and task['payload'].get('language') == 'zh' and speech_config.is_file():
+            config = json.loads(speech_config.read_text())
+            if config.get('enabled') and task['payload'].get('speech_stamp'):
+                with LOCAL_MODEL_LOCK:
+                    unload()
+                    return transcribe_video(task, f.name, config)
         audio = decode(f.name)
     started = time.time()
     lang, segs = transcribe(audio, task["payload"].get("language"))
     return {"language": lang, "segments": segs, "audio_seconds": round(len(audio) / 16000, 1),
             "seconds": round(time.time() - started, 1)}
+
+
+def transcribe_video(task, path, config):
+    """Isolated MLX environment; consume output without pipe deadlocks, keep leases, stop for gaming."""
+    payload = task['payload']
+    request = {'audio': path, 'settings': config['settings'], 'metadata': payload.get('speech_context') or {},
+               'job': payload['job'], 'part': payload['part'], 'source_stamp': payload['speech_stamp']}
+    env = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', TOKENIZERS_PARALLELISM='false')
+    name = whoami()
+    started = time.monotonic()
+    deadline = started + max(900, float(payload.get('duration') or 0) * .5 + 300)
+    with tempfile.TemporaryFile() as output:
+        proc = subprocess.Popen([config['python'], str(HERE / 'speech_engine.py')], stdin=subprocess.PIPE,
+                                stdout=output, stderr=subprocess.PIPE, env=env)
+        progress = {'at': started, 'value': {}}
+        def read_progress():
+            for line in proc.stderr:
+                progress['at'] = time.monotonic()
+                try:
+                    value = json.loads(line)
+                    if isinstance(value, dict) and value.get('phase'):
+                        progress['value'] = {k: value[k] for k in ('phase', 'completed', 'total', 'seconds') if k in value}
+                        if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', str(value.get('error', ''))):
+                            progress['value']['error'] = value['error']
+                except (ValueError, UnicodeDecodeError):
+                    pass
+        thread = threading.Thread(target=read_progress, daemon=True)
+        thread.start()
+        try:
+            proc.stdin.write(json.dumps(request).encode())
+            proc.stdin.close()
+            last_beat = 0
+            while proc.poll() is None:
+                now = time.monotonic()
+                if gaming():
+                    raise Busy('speech paused for gaming')
+                if now > deadline or now - progress['at'] > 300:
+                    raise TimeoutError('speech processing deadline')
+                if now - last_beat >= 15:
+                    task_heartbeat(task, worker=name, progress={'speech': progress['value']})
+                    last_beat = now
+                time.sleep(1)
+            if proc.returncode:
+                failure = progress['value'].get('error', 'runtime')
+                raise RuntimeError(f'speech engine failed ({failure}); existing subtitles were kept')
+            output.seek(0)
+            result = json.load(output)
+            if result.get('schema') != 2 or result.get('language') != 'zh':
+                raise ValueError('invalid video speech result')
+            result['source_stamp'] = payload['speech_stamp']
+            return result
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+            thread.join(timeout=2)
+            proc.stderr.close()
+            proc.stdin.close()
 
 
 _clip, _clip_lock = None, threading.Lock()

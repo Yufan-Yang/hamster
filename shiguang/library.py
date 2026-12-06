@@ -393,16 +393,7 @@ def plex_set_metadata(items):
 @functools.lru_cache(maxsize=256)
 def _cues(path, mtime):
     """(start seconds, text) of each cue of an .srt / .vtt file."""
-    out = []
-    text = Path(path).read_text(errors="ignore").replace("\r", "")
-    for block in re.split(r"\n\s*\n", text):
-        m = re.search(r"(?:(\d+):)?(\d\d):(\d\d)[.,](\d+)\s*-->", block)
-        if m:
-            t = int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + float("0." + m.group(4))
-            line = re.sub(r"<[^>]+>", "", block[m.end():].split("\n", 1)[-1]).replace("\n", " ").strip()
-            if line and (not out or out[-1][1] != line):
-                out.append((round(t, 1), line))
-    return out
+    return [(round(start, 1), text) for start, _, text in srt_cues(path)]
 
 
 def sub_lang(path, stem):
@@ -431,8 +422,8 @@ def srt_cues(path, text=None):
         line = re.sub(r"<[^>]+>", "", block[m.end():].split("\n", 1)[-1]).replace("\n", " ").strip()
         if not line:
             continue
-        if out and out[-1][2] == line:
-            out[-1][1] = b
+        if out and out[-1][2] == line and a <= out[-1][1] and b >= out[-1][0]:
+            out[-1][1] = max(out[-1][1], b)
             continue
         if out and out[-1][1] > a:
             out[-1][1] = a

@@ -1,0 +1,7 @@
+# Dedicated subprocess environment; never upgrade the existing Whisper worker venv.
+mlx-audio[stt]==0.6.9
+mlx==0.32.5
+mlx-metal==0.32.5
+numpy==2.5.5
+transformers==5.26.0
+opencc-python-reimplemented==0.1.7

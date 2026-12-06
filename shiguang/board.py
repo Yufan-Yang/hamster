@@ -150,6 +150,10 @@ def task_payload(kind, target):
         if n >= len(media):
             raise ValueError(f"job {row['id']} has no file {n}")
         out.update(part=n, duration=library.duration_of(media[n]["path"]) or 0, language=whisper_lang(a.get("language")))
+        if kind == 'transcribe':
+            from .speech import stamp
+            out.update(speech_stamp=stamp(media[n]['path']), speech_context={
+                'title': out['title'], 'creator': a.get('creator'), 'tags': a.get('tags') or []})
     return out
 
 

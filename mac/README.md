@@ -101,3 +101,28 @@ ssh pi@192.168.3.200 "sudo sed -i '/COMPUTE_TOKEN/d; /Mac mini compute worker/d'
 
 Without the token the Pi refuses `/api/tasks/*` and goes back to doing everything itself (speech-to-text in
 idle time with whisper small). Subtitles the Mac already made stay (`.srt` next to the videos).
+
+### 中文视频的逐字对齐与说话人
+
+`speech_engine.py` 在单独的 Python 3.12 环境运行，使用 `requirements-speech.txt` 的固定版本。
+不要把这些依赖安装到现有 Whisper worker 的 `.venv`。用 `uv venv --python 3.12 ~/shiguang-compute/speech-venv`，
+再用 `uv pip install --python ~/shiguang-compute/speech-venv/bin/python -r mac/requirements-speech.txt` 安装。
+
+仅当 worker 目录存在 `speech.json` 且 `enabled: true` 时，中文视频转写启用新流程；
+其它语言、直播、随记沿用现有转写。配置包含 `python`（独立环境解释器）和 `settings`：
+`asr`、`aligner`、`diarizer`、`vad` 是模型本地目录，`cache` 是私有缓存目录，
+`batch_size` 为 1–4，`ffmpeg` 是解码器路径。模型使用固定 Hugging Face revision，放在持久目录中，
+不在运行时联网下载：
+
+| 模型 | revision |
+| --- | --- |
+| mlx-community/Qwen3-ASR-1.7B-8bit | a8379a2e2f9e313c9292cdf1af4055ab56d50d55 |
+| mlx-community/Qwen3-ForcedAligner-0.6B-8bit | 0e1a68e91d815300c7c9754b2a7639378b23db15 |
+| mlx-community/diar_streaming_sortformer_4spk-v2.1-fp16 | e23e6404bd9859e93edbf94a740eb1c7fc58f12e |
+| mlx-community/silero-vad | 7bc17f22d3c0451bd3a6cd71e759b009271ff49a |
+
+转写、对齐和说话人模型顺序加载，和 Whisper／Qwen4 共享 worker 的模型锁。
+长视频保留原始音频时钟，音乐和静音不压缩；上下文窗口具有互不重叠的字幕归属区间。
+不足以确认的声音标为 Unknown，重叠发言标为 Overlap，不猜测真人身份。
+数据和字幕只在源文件未变化、质量校验通过后一起保存；结构化结果保存在 jobs.speech，
+旧字幕备份随同保存，普通列表不会读取完整转写。异常结果保留旧字幕；停用时设 enabled 为 false 并重启 worker。

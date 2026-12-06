@@ -365,6 +365,7 @@ STEPS = [
     (37, _media_care),
     (38, _playback_agents),
     (39, _personal_collections),
+    (40, lambda db: add(db, 'jobs', 'speech', "TEXT DEFAULT '{}'")),
 ]
 
 

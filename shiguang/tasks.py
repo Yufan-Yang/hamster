@@ -50,7 +50,7 @@ def after_transcribe(task, result):
     p = json.loads(task["payload"])
     amount, seconds = float(result.get("audio_seconds") or 0), float(result.get("seconds") or 0)
     guarded_payload = ({key: value for key, value in p.items() if key != '_claim_token'}
-                       if p.get('_steward_stamp') is not None else None)
+                       if p.get('_steward_stamp') is not None or result.get('schema') == 2 else None)
     board.publish("save_subs", task["target"], task["priority"], parent=task["id"], force=True, payload=guarded_payload)
     # Follow-ups are replayable. Count this completed transcription once even if a replay
     # happens after its save task was already published.
@@ -68,6 +68,10 @@ def pi_save_subs(task, beat):
     """The subtitles a transcribe task worked out: .srt next to the video (player, Plex), lines into the search
     index, the transcript; then the summary that waited for them."""
     res = board.parent_result(task)
+    if res.get('schema') == 2:
+        from .speech import save_result
+        path, _ = board.task_media(task)
+        return save_result(task, res, path)
     segs = [[float(a), float(b), str(t).strip()] for a, b, t in res.get("segments") or [] if str(t).strip()]
     lang = re.sub(r"[^a-z-]", "", str(res.get("language") or "und"))[:8] or "und"
     path, _ = board.task_media(task)
