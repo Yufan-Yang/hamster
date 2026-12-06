@@ -158,7 +158,7 @@ def find(query, mode, scope, args, order, columns, limit=100, offset=0):
         return _find(db, query, mode, scope, args, order, columns, limit, offset)
 
 
-def _find(db, query, mode, scope, args, order, columns, limit, offset):
+def _matching_ids(db, query, mode, scope, args):
     def q(sql, args=(), one=False):
         return _read(db, sql, args, one)
     visible = q(f"SELECT id,ref,status FROM jobs WHERE {scope}", args)
@@ -191,6 +191,14 @@ def _find(db, query, mode, scope, args, order, columns, limit, offset):
                     'AND ' + predicate, (sources, *segment_args))
         for row in matched:
             ids.update(by_source.get(row['ref'], ()))
+    return ids, by_source, universal
+
+
+def _find(db, query, mode, scope, args, order, columns, limit, offset):
+    def q(sql, args=(), one=False):
+        return _read(db, sql, args, one)
+    ids, by_source, universal = _matching_ids(db, query, mode, scope, args)
+    predicate, segment_args = _segment_predicate(query, mode, db)
     total = len(ids)
     rows = q(f'SELECT {columns} FROM jobs WHERE {scope} AND id IN (SELECT value FROM json_each(?)) '
              f'ORDER BY {order} LIMIT ? OFFSET ?', (*args, json.dumps(list(ids)), limit, offset)) if ids else []
@@ -242,6 +250,117 @@ def _find(db, query, mode, scope, args, order, columns, limit, offset):
                 search.match_fields(item, {'transcript': ''}) if query.lower() in text.lower()), ('', ''))
         out.append(item)
     return out, {'search_total': total, 'search_offset': offset, 'search_limit': limit}, offset + len(out) < total
+
+
+def semantic_find(query, scope, args, order, columns, owner, limit=100, offset=0):
+    """Exact recall is a floor, including subtitles; models may add, never erase it."""
+    from . import board
+    crawl_search._prepare([], query, 'ai', owner)
+    required, excluded = crawl_search._concepts(query)
+    rows = q(f'SELECT {columns} FROM jobs WHERE {scope} ORDER BY {order}', args)
+    by_id = {row['id']: job_dict(row) for row in rows}
+    if not query:
+        items = list(by_id.values())[offset:offset + limit]
+        return items, {'search_total': len(by_id), 'search_offset': offset, 'search_limit': limit}, offset + len(items) < len(by_id), '', None
+    terms = [query]
+    for group in required + excluded:
+        terms.extend(group['terms'][:8])
+    terms = list(dict.fromkeys(term for term in terms if 1 <= len(term) <= 256))[:18]
+    matching, snippets = {term: set() for term in terms}, {}
+    with _reader() as db:
+        visible = _read(db, f'SELECT id,ref,status FROM jobs WHERE {scope}', args)
+        sources = {}
+        for row in visible:
+            if row['status'] in ('done', 'linked'):
+                sources.setdefault(row['ref'] or row['id'], []).append(row['id'])
+        # One pass through large transcript/segment tables for all equivalents.
+        predicates, values = [], []
+        for term in terms:
+            prefilter, index_args = _index(term, 'job', db)
+            match = ' OR '.join(column + " LIKE ? ESCAPE '\\'" for column in
+                                ('title', 'url', 'analysis', 'files', 'transcript'))
+            predicates.append(f'(({prefilter}) AND ({match}))')
+            values.extend((*index_args, *(_literal(term),) * 5))
+        flags = ','.join(f'CASE WHEN {predicate} THEN 1 ELSE 0 END m{i}' for i, predicate in enumerate(predicates))
+        for row in _read(db, f'SELECT id,{flags} FROM jobs WHERE {scope}', (*values, *args)):
+            for i, term in enumerate(terms):
+                if row[f'm{i}']:
+                    matching[term].add(row['id'])
+        predicates, values = [], []
+        for term in terms:
+            predicate, params = _segment_predicate(term, 'exact', db)
+            predicates.append('(' + predicate + ')')
+            values.extend(params)
+        if sources:
+            hits = _read(db, "SELECT ref,part,t,src,text FROM seg WHERE kind='job' "
+                         "AND ref IN (SELECT value FROM json_each(?)) AND (" + ' OR '.join(predicates) + ') ORDER BY t,id',
+                         (json.dumps(list(sources)), *values))
+            counts = {}
+            for hit in hits:
+                for term in terms:
+                    if term.lower() not in (hit['text'] or '').lower():
+                        continue
+                    matching[term].update(sources.get(hit['ref'], ()))
+                    count_key = hit['ref'], term
+                    if counts.get(count_key, 0) >= 2:
+                        continue
+                    counts[count_key] = counts.get(count_key, 0) + 1
+                    valid = _valid_hit(hit, term, 'exact')
+                    if valid:
+                        for jid in sources.get(hit['ref'], ()):
+                            if len(snippets.setdefault(jid, [])) < 6 and valid not in snippets[jid]:
+                                snippets[jid].append(valid)
+    literal = matching.get(query, set())
+    records = []
+    for jid, item in by_id.items():
+        analysis = item.get('analysis') or {}
+        description = [f"{hit['src']} {hit['t']}: {hit['text']}" for hit in snippets.get(jid, [])]
+        for field in ('description', 'summary', 'tags', 'key_points', 'creator', 'show', 'episode_title'):
+            value = analysis.get(field)
+            if isinstance(value, str):
+                description.append(value)
+            elif isinstance(value, list):
+                description.extend(x for x in value if isinstance(x, str))
+        records.append({'id': jid, 'title': ' '.join(str(x) for x in (item.get('title'), analysis.get('title')) if x),
+                        'description': '\n'.join(description), 'url': item.get('url') or ''})
+    prepared = crawl_search._prepare(records, query, 'ai', owner)
+    local = crawl_search._local_rank(prepared, required, excluded, query)
+    short = len(query) <= 16 and len(required) <= 1 and not excluded and not re.search(r'\s|如何|为什么|怎么', query)
+    scores = {records[i]['id']: (score, '本地同义主题匹配') for i, score in local}
+    interpretation = '语义检索：保留全部原文匹配，包含字幕，并补充相关主题。'
+    notice = None
+    extras = [records[i]['id'] for i, _ in local]
+    equivalent_hits = {jid for term in terms for jid in matching[term]}
+    if short and (literal or extras or equivalent_hits):
+        # Equivalents can occur in a subtitle even when every title is unrelated.
+        extras.extend(jid for term in terms for jid in matching[term])
+        interpretation = '语义检索：原文与近义主题匹配，覆盖字幕、标题、简介和标签。'
+    else:
+        with board.inference_budget(8):
+            found = crawl_search.search_items(records, query, 'ai', owner)
+        extras = [item['id'] for item in found['items']] + extras
+        for item in found['items']:
+            scores[item['id']] = (item.get('score', 75), item.get('match_reason', '语义相关'))
+        notice = found.get('notice')
+        interpretation = '片库同时匹配字幕并保留原文结果。' + found.get('interpretation', interpretation)
+    ordered = [jid for jid in by_id if jid in literal]
+    ordered.extend(jid for jid in dict.fromkeys(extras) if jid in by_id and jid not in literal)
+    page = ordered[offset:offset + limit]
+    literal_page = [jid for jid in page if jid in literal]
+    enriched = {}
+    if literal_page:
+        selected, _, _ = find(query, 'exact', scope + ' AND id IN (SELECT value FROM json_each(?))',
+                              (*args, json.dumps(literal_page)), order, columns, len(literal_page))
+        enriched = {item['id']: item for item in selected}
+    out = []
+    for jid in page:
+        item = enriched.get(jid) or by_id[jid]
+        if jid not in enriched and snippets.get(jid):
+            item['hits'] = snippets[jid]
+            item['match_where'], item['match'] = snippets[jid][0]['src'], snippets[jid][0]['text']
+        item['score'], item['match_reason'] = (100, '原文命中，保留精准搜索结果') if jid in literal else scores.get(jid, (70, '近义主题命中'))
+        out.append(item)
+    return out, {'search_total': len(ordered), 'search_offset': offset, 'search_limit': limit}, offset + len(page) < len(ordered), interpretation, notice
 
 
 def collected_page(query, mode, owner, visible, hidden, limit, offset, *, directory=False, reveal=False):

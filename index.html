@@ -2339,6 +2339,7 @@ async function openWatch(id, part = 0, t = 0) {
   if (typeof startRecap === 'function') startRecap(j,part,resumed);
   const el = $("#watchBody video, #watchBody audio");
   if (el) {
+    el.addEventListener('error', () => fallbackBrowserVideo(el, m, t));
     for (const track of el.textTracks) track.mode = "disabled";
     el.addEventListener("play", () => { if (casting) el.pause(); });
     // the volume you set carries over to the next video (this browser; iPhones have only the hardware buttons)
@@ -2536,12 +2537,22 @@ function setupMediaSession(j) {
     artwork: j.thumb ? [{src: `/thumb/${j.id}`, sizes: "640x360", type: "image/jpeg"}] : []});
 }
 const SUB_NAMES = {"zh": "中文", "en": "English", "en-orig": "English（自动）", "ja": "日本語", "ko": "한국어", "yue": "粤语"};
+function browserVideoSource(m) {
+  return m.hls_src && document.createElement('video').canPlayType('application/vnd.apple.mpegurl') ? m.hls_src : m.src;
+}
+function fallbackBrowserVideo(el, m, t = 0) {
+  if (!m?.hls_src || !(el.getAttribute('src') || '').startsWith(m.hls_src)) return false;
+  const position = el.currentTime || t;
+  el.src = m.src + (position ? `#t=${position}` : '');
+  el.play().catch(() => {});
+  return true;
+}
 function videoTag(j, m, t = 0) {
   // Subtitles, including bilingual tracks, are available but off until selected.
   const bi = m.bilingual ? `<track kind="subtitles" src="${m.bilingual}" label="双语" srclang="zh">` : "";
   const tracks = bi + m.subs.map((label, k) =>
     `<track kind="subtitles" src="${m.subsrc[k]}" label="${esc(SUB_NAMES[label] || label)}" srclang="${esc(label.split("-")[0])}">`).join("");
-  return `<video ${casting ? 'preload="none"' : 'controls autoplay preload="metadata"'} playsinline x-webkit-airplay="allow" ${j.thumb ? `poster="/thumb/${j.id}"` : ""} src="${m.src}${t ? "#t=" + t.toFixed(1) : ""}">${tracks}</video>`;
+  return `<video ${casting ? 'preload="none"' : 'controls autoplay preload="metadata"'} playsinline x-webkit-airplay="allow" ${j.thumb ? `poster="/thumb/${j.id}"` : ""} src="${browserVideoSource(m)}${t ? "#t=" + t.toFixed(1) : ""}">${tracks}</video>`;
 }
 function airplayAvailable() {
   const p = window.HTMLMediaElement && HTMLMediaElement.prototype;
@@ -4765,7 +4776,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 </script>
 <script src="/static/live.js?v=20261202-visual"></script>
 <script src="/static/trash.js?v=20261118-v1"></script>
-<script src="/static/main_search.js?v=20261024-v3"></script>
+<script src="/static/main_search.js?v=20261207-v4"></script>
 <script src="/static/saved_search.js?v=20261024-v2"></script>
 <script src="/static/sources.js?v=20261118-v1"></script>
 <script src="/static/personal_collections.js?v=20261118-v1"></script>
@@ -4776,6 +4787,6 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script src="/static/steward.js?v=20261115-v3"></script>
 <script src="/static/intro.js?v=20261024-v2"></script>
 <script src="/static/player_series.js?v=20261024-v3"></script>
-<script src="/static/learning_map.js?v=3"></script>
+<script src="/static/learning_map.js?v=4"></script>
 </body>
 </html>

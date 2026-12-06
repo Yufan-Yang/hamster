@@ -77,7 +77,7 @@ class PrivacyModeTests(unittest.TestCase):
             received.append((owner, {row['id'] for row in items}))
             return {'items': items, 'interpretation': 'Privacy fixture'}
         with patch.object(crawl_search, 'search_items', side_effect=search):
-            self.listing(headers=headers, mode='ai', q='Shared')
+            self.listing(headers=headers, mode='ai', q='Shared 内容')
         self.assertEqual(received, [('user:alice', {private})])
         self.assertNotIn(foreign, received[0][1])
 

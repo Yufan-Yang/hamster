@@ -192,6 +192,7 @@ def _norm(text):
 
 
 _SYNONYMS = (
+    ("沙漠", "荒漠", "desert", "deserts"),
     ("汽车", "轿车", "小汽车", "car", "cars", "automobile", "automobiles"),
     ("维修", "修理", "repair", "repairs", "repairing", "fix", "fixing"),
     ("教程", "教学", "课程", "入门", "指南", "tutorial", "tutorials", "guide", "lesson", "lessons", "course", "how-to"),

@@ -212,7 +212,7 @@ def identify():
         if request.path == "/api/account":
             return jsonify(user=None, devices=[])
         # (a 分享 link is for someone without an account: /s/ and /api/s/ check the link themselves)
-        if request.path not in PUBLIC_PATHS and not request.path.startswith(("/static/", "/play/", "/castplay/", "/subs/", "/thumb/",
+        if request.path not in PUBLIC_PATHS and not request.path.startswith(("/static/", "/play/", "/hls/", "/castplay/", "/subs/", "/thumb/",
                                                                              "/s/", "/api/s/")):
             return jsonify(error="login required", login_required=True), 401
     g.device_label = device_label(request.headers.get("User-Agent"))
@@ -1005,7 +1005,7 @@ def jobs():
         scope += ' AND id NOT IN (SELECT value FROM json_each(?))'
         scope_args = (*scope_args, json.dumps(sorted(hidden)))
     if request.args.get('only') == '1' and request.args.get('ids'):
-        ids = [int(x) for x in request.args['ids'].split(',') if x.isdigit()][:50]
+        ids = [int(x) for x in request.args['ids'].split(',') if x.isdigit()][:500]
         scope += " AND id IN (" + ','.join('?' for _ in ids) + ")" if ids else " AND 0"
         scope_args = (*scope_args, *ids)
     scope += " AND status != 'cancelled'"  # cancelled jobs are hidden
@@ -1065,7 +1065,14 @@ def jobs():
             return jsonify(error=str(exc)), 400
         search_interpretation = ('精准搜索：按原文匹配，包含字幕。' if search_mode == 'exact' else
                                  '通配搜索：* 匹配任意长度，? 匹配单个字符；包含字幕。')
-    elif search_mode and search_mode != 'exact':
+    elif search_mode == 'ai':
+        limit = max(1, min(limit, 500))
+        try:
+            out, search_page, more, search_interpretation, search_notice = library_search.semantic_find(
+                term, scope, scope_args, order, list_columns(), g.owner, limit, search_offset)
+        except (ValueError, TypeError) as exc:
+            return jsonify(error=str(exc)), 400
+    elif search_mode == 'regex':
         from .crawl_search import search_items
         hidden = hidden_ids()
         rows = q(f"SELECT {list_columns()} FROM jobs WHERE {scope} ORDER BY {order}", scope_args)
@@ -2421,6 +2428,27 @@ def subs_bilingual(jid, n):
             said = " ".join(x for s, e, x in en[j:j + 4] if min(b, e) - max(a, s) > (e - s) / 2)
         out += [f"{ts(a)} --> {ts(b)}", t] + ([said] if said else []) + [""]
     return Response("\n".join(out), mimetype="text/vtt")
+
+
+@app.get("/hls/<int:jid>/<int:n>/<key>/<asset>")
+def play_hls(jid, n, key, asset):
+    from . import playback_cache
+    if asset not in ('index.m3u8', 'media.mp4') or not re.fullmatch(r'[0-9a-f]{64}', key):
+        return '', 404
+    media = library.job_media(jid, n)
+    if not media:
+        return '', 404
+    if playback_cache.ready(media['path']) != key:
+        return '', 409
+    directory = playback_cache.cache_root() / key
+    os.utime(directory, None)
+    if asset == 'media.mp4':
+        return send_file(directory / asset, mimetype='video/mp4', conditional=True)
+    # iOS's media process may omit page cookies; every range URL carries permission.
+    token = request.args.get('t') if library.token_ok(jid, n) else library.media_token(jid, n)
+    uri = f'/hls/{jid}/{n}/{key}/media.mp4?t={token}'
+    playlist = (directory / asset).read_text().replace('media.mp4', uri)
+    return Response(playlist, mimetype='application/vnd.apple.mpegurl', headers={'Cache-Control': 'private, no-store'})
 
 
 @app.get("/play/<int:jid>/<int:n>")

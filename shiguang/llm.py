@@ -170,6 +170,10 @@ def mac_json(system, user, fields, purpose, job_id, usage, think, *, model=None)
     else:
         ready = codex_ready
         claim_wait, run_wait = CODEX_CLAIM_WAIT, CODEX_RUN_WAIT
+    remaining_budget = getattr(board, 'inference_remaining', lambda: None)
+    remaining = remaining_budget()
+    if remaining is not None:
+        claim_wait, run_wait = min(claim_wait, 1), min(run_wait, remaining)
     activity = usage.get('_route_activity')
 
     def failure(code, message, **metadata):
@@ -192,6 +196,7 @@ def mac_json(system, user, fields, purpose, job_id, usage, think, *, model=None)
     try:
         checked = now
         while True:
+            remaining_budget()
             row = q("SELECT state, result, error, progress FROM tasks WHERE id=?", (tid,), one=True)
             if not row:
                 return failure('task_missing', 'task disappeared')
@@ -248,7 +253,8 @@ def mac_json(system, user, fields, purpose, job_id, usage, think, *, model=None)
                 continue  # completed while the deadline was being checked
             if time.time() - checked > 15:
                 checked = time.time()
-            time.sleep(2)
+            left = remaining_budget()
+            time.sleep(min(2, left) if left is not None else 2)
     finally:
         q("DELETE FROM tasks WHERE id=?", (tid,))
 
@@ -342,6 +348,8 @@ def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, t
 
 
 def deepseek_json(system, user, fields, max_tokens, usage, purpose, job_id, think):
+    from . import board
+    remaining = board.inference_remaining()
     if not LLM_API_KEY:
         raise RuntimeError("No DeepSeek key configured")
     thinking = ({"reasoning_effort": LLM_EFFORT} if LLM_EFFORT else {}) if think else \
@@ -353,7 +361,7 @@ def deepseek_json(system, user, fields, max_tokens, usage, purpose, job_id, thin
                         run_seconds=None,
                         retries=0 if activity.get('retries') is None and activity.get('fallback_code') in ('disabled', 'worker_unavailable') else activity.get('retries'))
     try:
-        r = requests.post(f"{LLM_BASE_URL}/chat/completions", timeout=180,
+        r = requests.post(f"{LLM_BASE_URL}/chat/completions", timeout=min(180, remaining) if remaining is not None else 180,
                           headers={"Authorization": f"Bearer {LLM_API_KEY}"},
                           json={"model": LLM_MODEL, "max_tokens": max_tokens, **thinking,
                                 "response_format": {"type": "json_object"},

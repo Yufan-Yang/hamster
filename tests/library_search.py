@@ -5,12 +5,13 @@ import threading
 from pathlib import Path
 import sys
 import time
+import types
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import crawl_home_search as fixtures  # noqa: E402
-from shiguang import core, crawl, library_search, search_index, web  # noqa: E402
+from shiguang import board, core, crawl, library_search, llm, search_index, web  # noqa: E402
 
 
 class LibrarySearchTests(unittest.TestCase):
@@ -18,6 +19,74 @@ class LibrarySearchTests(unittest.TestCase):
     client = fixtures.HomeSearchTests.client
     collection = fixtures.HomeSearchTests.collection
     job = fixtures.HomeSearchTests.job
+
+    def test_interactive_budget_is_shared_restored_and_stops_expired_fallback(self):
+        clock = [0.0]
+        fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], time=lambda: clock[0],
+                                          sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+        with patch.object(board, 'time', fake_time), patch.object(llm, 'time', fake_time):
+            self.assertIsNone(board.inference_remaining())
+            with board.inference_budget(8):
+                with board.inference_budget(50):
+                    self.assertEqual(board.inference_remaining(), 8)
+                with patch.object(llm, 'codex_ready', return_value=True):
+                    result = llm.mac_json('sys', 'query', {'answer':'string'}, 'search', None, {}, False)
+                self.assertIsNone(result)
+                self.assertLessEqual(clock[0], 2)
+                self.assertEqual(core.q("SELECT COUNT(*) n FROM tasks WHERE kind='llm'", one=True)['n'], 0)
+                clock[0] = 9
+                with patch.object(llm.requests, 'post') as network:
+                    with self.assertRaises(TimeoutError):
+                        llm.deepseek_json('sys', 'query', {}, 100, {}, 'search', None, False)
+                    network.assert_not_called()
+            self.assertIsNone(board.inference_remaining())
+
+    def test_semantic_desert_retains_all_literal_subtitle_results_without_model_wait(self):
+        jid = self.job('user:alice', '2年冬3-6：终于找到了声呐浮标的用途')
+        self.segment(jid, '在沙漠钓鱼时可以试声呐浮标', at=373)
+        foreign = self.job('user:bob', '沙漠秘密')
+        self.segment(foreign, '在沙漠里面')
+        self.ready()
+        with patch.object(library_search.crawl_search, 'search_items') as model:
+            exact = self.alice.get('/api/jobs?q=沙漠&mode=exact&compact=1').json
+            semantic = self.alice.get('/api/jobs?q=沙漠&mode=ai&compact=1').json
+        model.assert_not_called()
+        self.assertTrue({x['id'] for x in exact['jobs']} <= {x['id'] for x in semantic['jobs']})
+        hit = next(x for x in semantic['jobs'] if x['id'] == jid)['hits'][0]
+        self.assertEqual(hit['t'], 373)
+        self.assertEqual(hit['src'], '字幕')
+        self.assertNotIn(foreign, [x['id'] for x in semantic['jobs']])
+
+    def test_semantic_model_cannot_delete_literal_matches_and_receives_subtitle_context(self):
+        jid = self.job('user:alice', '声呐浮标教程')
+        self.segment(jid, '沙漠 钓鱼的操作步骤', at=373)
+        self.ready()
+        with patch.object(library_search.crawl_search, 'search_items', return_value={'items': []}) as model:
+            data = self.alice.get('/api/jobs?q=沙漠 钓鱼&mode=ai').json
+        self.assertIn(jid, [x['id'] for x in data['jobs']])
+        self.assertIn('沙漠 钓鱼', model.call_args.args[0][0]['description'])
+
+    def test_semantic_results_include_subtitle_synonyms_and_paginate(self):
+        ids = [self.job('user:alice', f'教程{i}') for i in range(4)]
+        for jid in ids:
+            self.segment(jid, '荒漠中的路线与沙漠中的钓鱼')
+        self.ready()
+        first = self.alice.get('/api/jobs?q=沙漠&mode=ai&limit=2').json
+        second = self.alice.get('/api/jobs?q=沙漠&mode=ai&limit=2&offset=2').json
+        self.assertEqual(first['search_total'], 4)
+        self.assertEqual(len(first['jobs']), 2)
+        self.assertEqual(len(second['jobs']), 2)
+        self.assertEqual({x['id'] for x in first['jobs']+second['jobs']}, set(ids))
+
+    def test_semantic_search_preserves_privacy_partition(self):
+        visible = self.job('user:alice', '公开教程')
+        private = self.job('user:alice', '私密教程')
+        for jid in (visible, private):
+            self.segment(jid, '沙漠原文')
+        core.q('INSERT INTO privacy(owner,tags,ids) VALUES(?,?,?)', ('user:alice','[]',json.dumps([private])))
+        self.ready()
+        result = self.alice.get('/api/jobs?q=沙漠&mode=ai').json
+        self.assertEqual([x['id'] for x in result['jobs']], [visible])
     item = fixtures.HomeSearchTests.item
 
     def get(self, query, mode='exact', **values):

@@ -142,6 +142,33 @@ const jobs=(items=[])=>({storage_owner:'user:one',jobs:items,privacy:{revealed:f
     console.log('PASS library AI runs on explicit submit only, then polling revalidates visible owned IDs without AI');
   }
   {
+    const h=harness();h.$('#search').value='沙漠';h.$('#mainSearchMode').value='ai';
+    const first=h.context.submitMainSearch(event);
+    h.calls[0].resolve(response({...jobs(Array.from({length:100},(_,i)=>({id:i+1}))),search_total:155,search_limit:100,search_offset:0,more:true}));await first;
+    const poll=h.context.refresh();
+    assert.equal(new URLSearchParams(h.calls[1].url.split('?')[1]).get('ids').split(',').length,100);
+    h.calls[1].resolve(response({...jobs(Array.from({length:100},(_,i)=>({id:i+1}))),search_total:100,search_limit:100,search_offset:0}));await poll;
+    assert.equal(h.value('mainLibraryPage.total'),155);
+    const next=h.context.pageMainLibrary(1),params=new URLSearchParams(h.calls[2].url.split('?')[1]);
+    assert.equal(params.get('mode'),'ai');assert.equal(params.get('offset'),'100');assert.equal(params.get('only'),null);
+    h.calls[2].resolve(response({...jobs([{id:155}]),search_total:155,search_limit:100,search_offset:100}));await next;
+    assert.equal(h.context.state.jobs[0].id,155);assert.match(h.$('#mainLibraryPage').textContent,/2 \/ 2/);
+    console.log('PASS AI pagination retains total across 100-ID permission refresh and searches the second page');
+  }
+  {
+    const h=harness();h.$('#search').value='沙漠';h.$('#mainSearchMode').value='ai';
+    const first=h.context.submitMainSearch(event);
+    h.calls[0].resolve(response({...jobs([{id:1}]),search_total:201,search_limit:100,search_offset:0,more:true}));await first;
+    const next=h.context.pageMainLibrary(1);
+    h.calls[1].resolve(response({...jobs(),search_total:90,search_limit:100,search_offset:100}));await new Promise(setImmediate);
+    assert.equal(h.calls.length,3);
+    const params=new URLSearchParams(h.calls[2].url.split('?')[1]);
+    assert.equal(params.get('mode'),'ai');assert.equal(params.get('offset'),'0');assert.equal(params.get('only'),null);
+    h.calls[2].resolve(response({...jobs([{id:2}]),search_total:90,search_limit:100,search_offset:0}));await next;
+    assert.equal(h.context.state.jobs[0].id,2);
+    console.log('PASS deleted AI pages reload the nearest valid result page instead of validating an empty snapshot');
+  }
+  {
     const h=harness();h.context.query='private';h.$('#search').value='private';
     const pending=h.context.refresh(),body=deferred();
     h.calls[0].resolve({ok:true,text:()=>body.promise});await new Promise(setImmediate);

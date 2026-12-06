@@ -159,6 +159,7 @@ function renderLearningMap(view) {
     syncLearningMap(view);
   });
   view.video.addEventListener('error', () => {
+    if (learningMapCurrent(view) && fallbackBrowserVideo(view.video, view.playback?.media, view.target?.t)) return;
     if (learningMapCurrent(view) && view.video?.getAttribute('src')) learningPlaybackMessage('这个视频暂时无法播放。可以重试点击节点。');
   });
   const resume = view.resume;
@@ -273,7 +274,7 @@ async function openLearningPin(view, node, autoplay = true, initialTime) {
     $('#lmPins').replaceChildren();
     view.video.innerHTML = data.media.subs.map((label, index) =>
       `<track kind="subtitles" src="${esc(data.media.subsrc[index])}" label="${esc(SUB_NAMES[label] || label)}" srclang="${esc(label.split('-')[0])}">`).join('');
-    view.video.src = data.media.src + (t ? `#t=${t}` : '');
+    view.video.src = browserVideoSource(data.media) + (t ? `#t=${t}` : '');
     syncLearningMap(view);
   } catch (error) {
     if (learningMapCurrent(view) && !request.signal.aborted) learningPlaybackMessage(error.message);

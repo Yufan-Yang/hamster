@@ -566,13 +566,26 @@ def token_ok(jid, n):
 
 def media_info(job, days=7):
     jid = job["id"]
-    return [{"name": Path(m["path"]).stem, "audio": Path(m["path"]).suffix.lower() in AUDIO_EXT,
+    out = [{"name": Path(m["path"]).stem, "audio": Path(m["path"]).suffix.lower() in AUDIO_EXT,
              "duration": duration_of(m["path"]), "vcodec": vcodec_of(m["path"]),
              "src": f"/play/{jid}/{i}?t={media_token(jid, i, days)}",
              "subsrc": [f"/subs/{jid}/{i}/{k}?t={media_token(jid, i, days)}" for k in range(len(m["subs"]))],
              "subs": [Path(x).name[len(Path(m["path"]).stem) + 1:].rsplit(".", 1)[0] or "字幕" for x in m["subs"]],
              "bilingual": f"/subs/{jid}/{i}/bi?t={media_token(jid, i, days)}" if bilingual_pair(m) else None}
             for i, m in enumerate(playable(job))]
+    from . import playback_cache
+    for i, m in enumerate(playable(job)):
+        if Path(m['path']).suffix.lower() not in ('.mp4', '.m4v', '.mov'):
+            continue
+        try:
+            key = playback_cache.ready(m['path'])
+            if key:
+                out[i]['hls_src'] = f'/hls/{jid}/{i}/{key}/index.m3u8?t={media_token(jid, i, days)}'
+            else:
+                playback_cache.schedule(jid, part=i)
+        except (OSError, ValueError):
+            pass  # A disappearing cache must not prevent opening the original video.
+    return out
 
 
 def card_media(jobs):

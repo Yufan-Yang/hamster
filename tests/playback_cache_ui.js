@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const html = fs.readFileSync('index.html', 'utf8');
+const source = html.slice(html.indexOf('function browserVideoSource('), html.indexOf('function videoTag('));
+const context = vm.createContext({document: {createElement: () => ({canPlayType: () => 'maybe'})}});
+vm.runInContext(source, context);
+const media = {src:'/play/1/0?t=original',hls_src:'/hls/1/0/key/index.m3u8?t=signed'};
+assert.equal(context.browserVideoSource(media), media.hls_src);
+context.document.createElement = () => ({canPlayType: () => ''});
+assert.equal(context.browserVideoSource(media), media.src);
+let attempts = 0;
+const player = {currentTime:373, getAttribute: () => player.src, src:media.hls_src, play: () => {attempts++;return Promise.resolve();}};
+assert.equal(context.fallbackBrowserVideo(player,media),true);
+assert.equal(player.src,media.src+'#t=373');
+assert.equal(context.fallbackBrowserVideo(player,media),false);
+assert.equal(attempts,1);
+console.log('PASS native HLS selection, original-source fallback and preserved seek time without retry loops');

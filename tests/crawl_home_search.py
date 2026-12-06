@@ -199,8 +199,8 @@ class HomeSearchTests(unittest.TestCase):
             return {'matches': [{'id': row['id'], 'score': 90, 'reason': 'The title contains lesson'} for row in payload['candidates']]}
 
         with patch.object(crawl_search, '_llm_json', side_effect=model) as llm:
-            first = self.response(self.alice, '/api/jobs', q='lesson', mode='ai')
-            second = self.response(self.alice, '/api/jobs', q='lesson', mode='ai')
+            first = self.response(self.alice, '/api/jobs', q='public lesson', mode='ai')
+            second = self.response(self.alice, '/api/jobs', q='public lesson', mode='ai')
             self.assertEqual(llm.call_count, 2)
             self.assertEqual([row['id'] for row in first['jobs']], [visible])
             self.assertEqual([row['id'] for row in second['jobs']], [visible])
@@ -300,8 +300,8 @@ class HomeSearchTests(unittest.TestCase):
             return {'items': items, 'interpretation': 'Scoped AI fixture'}
 
         with patch.object(crawl_search, 'search_items', side_effect=search):
-            self.response(self.alice, '/api/jobs', q='lesson', mode='ai')
-            self.response(self.bob, '/api/jobs', q='lesson', mode='ai')
+            self.response(self.alice, '/api/jobs', q='lesson 内容', mode='ai')
+            self.response(self.bob, '/api/jobs', q='lesson 内容', mode='ai')
         self.assertEqual(seen, [('user:alice', {plain, visible}), ('user:bob', set())])
         web.privacy_tokens['library-root-reveal'] = {'owner': 'user:alice', 'expires': time.time() + 60, 'reveal': True}
         unlocked = self.alice.get('/api/jobs?mode=exact&q=lesson', headers={'X-Privacy-Token': 'library-root-reveal'})

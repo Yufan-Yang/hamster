@@ -94,7 +94,7 @@ function mainLibraryRequest(explicit) {
   const request = {key, mode, q: query, owner: storageOwner, epoch: mainSearchEpoch, validate: false, snapshot: null, params: {q: query, mode}};
   if (['all', 'active', 'failed'].includes(chip)) request.params.state = chip;
   if (chip === 'device') { request.params.state = 'device'; request.params.device = deviceFilter || ''; }
-  if (['exact', 'wildcard', 'regex'].includes(mode)) {
+  if (['exact', 'wildcard', 'regex', 'ai'].includes(mode)) {
     const pageKey = key + '\n' + chip + '\n' + videoSort + '\n' + (typeof deviceFilter === 'undefined' ? '' : deviceFilter || '') + '\n' + visualSearch;
     if (mainLibraryPage.key !== pageKey) mainLibraryPage = {key: pageKey, offset: 0, limit: 100, total: null};
     request.pageKey = pageKey;
@@ -119,7 +119,7 @@ function applyMainLibraryResult(next, request) {
     next.search_interpretation = saved?.interpretation || ''; next.notice = saved ? 'AI 结果保留上次搜索顺序；点击搜索更新新内容。' : '点击搜索运行 AI 语义检索。';
   }
   if (request.mode === 'ai') mainLibrarySnapshot = {key: request.key, jobs: next.jobs || [], interpretation: next.search_interpretation || ''};
-  if (request.pageKey && request.pageKey === mainLibraryPage.key) {
+  if (!request.validate && request.pageKey && request.pageKey === mainLibraryPage.key) {
     const total = next.search_total, offset = next.search_offset, limit = next.search_limit;
     if (Number.isSafeInteger(total) && total >= 0 && Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit > 0)
       mainLibraryPage = {key: request.pageKey, total, offset, limit};
@@ -128,15 +128,15 @@ function applyMainLibraryResult(next, request) {
   return next;
 }
 async function pageMainLibrary(direction) {
-  if (workspaceLoading || !mainSearchAvailable() || !query || !['exact', 'wildcard', 'regex'].includes(mainSearchMode()) || mainLibraryPage.total == null) return;
+  if (workspaceLoading || !mainSearchAvailable() || !query || !['exact', 'wildcard', 'regex', 'ai'].includes(mainSearchMode()) || mainLibraryPage.total == null) return;
   const previous = mainLibraryPage.offset, offset = Math.max(0, previous + direction * mainLibraryPage.limit);
   if (offset === previous || offset >= mainLibraryPage.total) return;
   const token = mainSearchToken(); mainLibraryPage.offset = offset;
-  await refresh(); // Only the visible library page changes; AI searches are not rerun.
+  await refresh({explicitSearch: mainSearchMode() === 'ai'}); // Model results reuse the scoped corpus cache.
   if (currentMainSearch(token) && workspaceError) mainLibraryPage.offset = previous;
   if (currentMainSearch(token) && !workspaceError && mainLibraryPage.total != null && mainLibraryPage.offset >= mainLibraryPage.total && mainLibraryPage.offset > 0) {
     mainLibraryPage.offset = Math.max(0, Math.floor((Math.max(1, mainLibraryPage.total) - 1) / mainLibraryPage.limit) * mainLibraryPage.limit);
-    await refresh();
+    await refresh({explicitSearch: mainSearchMode() === 'ai'});
   }
   renderMainSearch();
 }
@@ -156,7 +156,7 @@ function renderMainSearch() {
   const visible = mainSearchAvailable() && !!query;
   $('#mainLibraryHeading').hidden = !visible;
   $('#mainLibraryNote').hidden = !visible;
-  const paged = visible && ['exact', 'wildcard', 'regex'].includes(mainSearchMode()) && mainLibraryPage.total != null;
+  const paged = visible && ['exact', 'wildcard', 'regex', 'ai'].includes(mainSearchMode()) && mainLibraryPage.total != null;
   $('#mainLibraryPages').hidden = !paged || mainLibraryPage.total <= mainLibraryPage.limit;
   $('#mainLibraryPrev').disabled = workspaceLoading || !paged || mainLibraryPage.offset <= 0;
   $('#mainLibraryNext').disabled = workspaceLoading || !paged || mainLibraryPage.offset + mainLibraryPage.limit >= mainLibraryPage.total;

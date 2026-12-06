@@ -56,6 +56,27 @@ PI_WORKERS = {"light": "pi", "ai": "pi-ai", "ai-quick": "pi-ai-2", "cpu": "pi-cp
 _execution = threading.local()
 
 
+@contextlib.contextmanager
+def inference_budget(seconds):
+    previous = getattr(_execution, 'inference_deadline', None)
+    end = time.monotonic() + seconds
+    _execution.inference_deadline = min(previous, end) if previous is not None else end
+    try:
+        yield
+    finally:
+        _execution.inference_deadline = previous
+
+
+def inference_remaining():
+    end = getattr(_execution, 'inference_deadline', None)
+    if end is None:
+        return None
+    remaining = end - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError('interactive inference budget exhausted')
+    return remaining
+
+
 class LostLease(Exception):
     """This local attempt no longer owns the task; its results must not be committed."""
 
@@ -195,6 +216,8 @@ def publish_job_work(jid, priority, force=False):
         publish("cover", f"job:{jid}", priority, force=force)
     from . import learning_map
     learning_map.schedule(jid, priority=priority - 5)
+    from . import playback_cache
+    playback_cache.schedule(jid, priority=priority - 1)
 
 
 _seen_written = {}
