@@ -721,6 +721,7 @@ def pi_shortcut(task, beat):
     raise ValueError("only a Mac signs shortcuts")
 
 
+@board.task("llm_qwen4", "AI（Mac 上的 Qwen4）", "mac")
 @board.task("llm_antigravity", "AI（Mac 上的 Antigravity）", "mac")
 @board.task("llm", "AI（Mac 上的 Codex）", "mac")
 def pi_llm(task, beat):

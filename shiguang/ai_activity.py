@@ -26,6 +26,14 @@ PURPOSES = {
     'learning_map': '视频思维导图', 'learning_map_review': '导图覆盖复核',
 }
 FALLBACKS = {
+    'qwen4_queue_timeout': 'Qwen4 未及时领取',
+    'qwen4_run_timeout': 'Qwen4 执行超时',
+    'qwen4_task_missing': 'Qwen4 任务记录已不存在',
+    'qwen4_invalid_result': 'Qwen4 原文证据或时间校验失败',
+    'qwen4_execution_failed': 'Qwen4 执行失败',
+    'qwen4_routing_error': 'Qwen4 调度异常',
+    'qwen4_context_limit': '输入超出本地 Qwen4 上下文范围',
+    'qwen4_resource_busy': '本地 Qwen4 内存不足或语音转写占用中',
     'disabled': 'Codex 路由未启用', 'worker_unavailable': '没有可用的 Codex 工人（离线或暂停）',
     'queue_timeout': 'Codex 排队结束，未及时领取', 'run_timeout': 'Codex 执行超过等待上限',
     'task_missing': 'Codex 任务记录已不存在', 'invalid_result': 'Codex 返回格式无效',
@@ -118,7 +126,7 @@ def finish(receipt):
                 db.execute('INSERT INTO ai_activity(ts,owner,private,job_id,purpose,engine,model,status,fallback_code,'
                            'queue_seconds,run_seconds,total_seconds,retries) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
                            (receipt['ts'], receipt['owner'], int(receipt['private']), receipt['job_id'], receipt['purpose'],
-                            receipt.get('engine') if receipt.get('engine') in ('codex', 'antigravity', 'deepseek', 'api') else None,
+                            receipt.get('engine') if receipt.get('engine') in ('codex', 'antigravity', 'qwen4', 'deepseek', 'api') else None,
                             model, 'done' if receipt.get('status') == 'done' else 'failed',
                             code if code in FALLBACKS else None, _seconds(receipt.get('queue_seconds')),
                             _seconds(receipt.get('run_seconds')), _seconds(time.monotonic() - receipt['_started']), retry))

@@ -195,6 +195,8 @@ USAGE_NAMES.update({("claude", p): n.replace("AI ", "Claude · ", 1) for (k, p),
 USAGE_NAMES.update({("codex", p): n.replace("AI ", "Codex · ", 1) for (k, p), n in list(USAGE_NAMES.items()) if k == "llm"})
 USAGE_NAMES.update({("antigravity", p): n.replace("AI ", "Antigravity · ", 1)
                     for (k, p), n in list(USAGE_NAMES.items()) if k == "llm"})
+USAGE_NAMES.update({("qwen4", p): n.replace("AI ", "Qwen4 · ", 1)
+                    for (k, p), n in list(USAGE_NAMES.items()) if k == "llm"})
 
 
 @app.get("/api/usage")

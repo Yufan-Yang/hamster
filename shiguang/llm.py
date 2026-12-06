@@ -147,20 +147,25 @@ def antigravity_ready():
 def mac_json(system, user, fields, purpose, job_id, usage, think, *, model=None):
     """Request one engine over the Mac queue, independently of the other engine's worker and quota."""
     from . import board
-    kind = "llm_antigravity" if model else "llm"
-    engine = "antigravity" if model else "codex"
-    label = "Antigravity" if model else "Codex"
-    ready = antigravity_ready if model else codex_ready
-    if model:
+    local = model == 'qwen4'
+    kind = 'llm_qwen4' if local else "llm_antigravity" if model else "llm"
+    engine = 'qwen4' if local else "antigravity" if model else "codex"
+    label = 'Qwen4' if local else "Antigravity" if model else "Codex"
+    if local:
+        from .qwen import ready
+        claim_wait, run_wait = 12, 155
+    elif model:
+        ready = antigravity_ready
         claim_wait, run_wait = 35, 85 if model == ANTIGRAVITY_MODELS["chapters"] else 265
     else:
+        ready = codex_ready
         claim_wait, run_wait = CODEX_CLAIM_WAIT, CODEX_RUN_WAIT
     activity = usage.get('_route_activity')
 
     def failure(code, message, **metadata):
         usage['fallback_reason'] = f'{label} {message}'
         if activity is not None:
-            activity.update(fallback_code=f'antigravity_{code}' if model else code, **metadata)
+            activity.update(fallback_code=f'{engine}_{code}' if model else code, **metadata)
         return None
 
     now = time.time()
@@ -200,7 +205,8 @@ def mac_json(system, user, fields, purpose, job_id, usage, think, *, model=None)
                         for k in fields}
             if row["state"] == "failed":
                 if model:
-                    code = 'invalid_result' if row['error'] == 'invalid_result' else 'execution_failed'
+                    code = row['error'] if local and row['error'] in ('resource_busy', 'context_limit', 'run_timeout') else \
+                        'invalid_result' if row['error'] == 'invalid_result' else 'execution_failed'
                     return failure(code, 'task failed')
                 usage['fallback_reason'] = 'Codex task failed: ' + str(row['error'] or '')[:200]
                 if activity is not None:
@@ -292,6 +298,19 @@ def llm_json(system, user, fields, max_tokens, usage, purpose="", job_id=None, t
                 usage['fallback_reason'] = 'Antigravity routing error'
                 if activity is not None:
                     activity['fallback_code'] = 'antigravity_routing_error'
+                traceback.print_exc()
+        if validate is not None and purpose in ('summarize', 'chapters'):
+            try:
+                from .qwen import attempt
+                out = attempt(system, user, fields, purpose, job_id, usage, validate)
+                if out is not None:
+                    if activity is not None:
+                        activity['status'] = 'done'
+                    return out
+            except Exception:
+                usage['fallback_reason'] = 'Qwen4 routing error'
+                if activity is not None:
+                    activity['fallback_code'] = 'qwen4_routing_error'
                 traceback.print_exc()
         print(f"AI fallback purpose={purpose}: {usage.get('fallback_reason', 'Codex did not answer')} -> DeepSeek", flush=True)
         out = deepseek_json(system, user, fields, max_tokens, usage, purpose, job_id, think)

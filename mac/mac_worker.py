@@ -80,6 +80,7 @@ JUNK = ("字幕由", "Amara.org", "请不吝点赞", "订阅 转发", "打赏支
 http = requests.Session()
 http.headers["X-Compute-Token"] = TOKEN
 http.trust_env = False  # the Pi is on the LAN: never through a proxy from the environment
+LOCAL_MODEL_LOCK = threading.Lock()  # Whisper and Qwen4 must not occupy 16 GB together.
 
 
 def log(*args):
@@ -202,6 +203,11 @@ def decode(path):
 
 
 def transcribe(audio, lang=None):
+    with LOCAL_MODEL_LOCK:
+        return transcribe_audio(audio, lang)
+
+
+def transcribe_audio(audio, lang=None):
     import mlx_whisper
     common = dict(path_or_hf_repo=WHISPER, temperature=0.0, condition_on_previous_text=False, verbose=None)
     # The language: the Pi's (from the video's metadata) when it knows, else a vote over five 30 s windows across
@@ -659,6 +665,43 @@ def antigravity_loop():
                 call(f"/api/tasks/{tid}/fail", worker=name, claim_token=token, retry=False,
                      error="invalid_result" if isinstance(exc, ValueError) else "execution_failed")
         except requests.RequestException:
+            time.sleep(5)
+
+
+def qwen_loop():
+    import qwen4
+    name = me.name = f'{NAME}-qwen4'
+    while True:
+        try:
+            settings = qwen4.config(HERE)
+            if not settings:
+                return
+            if gaming():
+                call('/api/tasks/claim', worker=name, caps=['llm_qwen4'], paused='游戏中')
+                time.sleep(15)
+                continue
+            task = call('/api/tasks/claim', worker=name, caps=['llm_qwen4'], wait=25)['task']
+            if not task:
+                continue
+            tid, token = task['id'], task['claim_token']
+            try:
+                if not LOCAL_MODEL_LOCK.acquire(timeout=1):
+                    raise qwen4.Unavailable('resource_busy')
+                try:
+                    unload()
+                    result = qwen4.answer(task['payload'], lambda: task_heartbeat(task, worker=name), settings)
+                finally:
+                    LOCAL_MODEL_LOCK.release()
+                call(f'/api/tasks/{tid}/done', worker=name, claim_token=token, result=result)
+                log('qwen4', tid, task['payload'].get('purpose'), result['seconds'])
+            except (KeyError, TypeError, OSError, ValueError, RuntimeError) as exc:
+                log('qwen4', tid, type(exc).__name__)
+                code = getattr(exc, 'code', None)
+                if code not in ('resource_busy', 'context_limit'):
+                    code = 'run_timeout' if isinstance(exc, TimeoutError) else 'invalid_result' if isinstance(exc, ValueError) else 'execution_failed'
+                call(f'/api/tasks/{tid}/fail', worker=name, claim_token=token, retry=False,
+                     error=code)
+        except (requests.RequestException, OSError, ValueError):
             time.sleep(5)
 
 
@@ -1265,6 +1308,8 @@ def run():
         threading.Thread(target=codex_loop, args=(n, n > AI_LOOPS), daemon=True).start()
     if os.access(AGY, os.X_OK):
         threading.Thread(target=antigravity_loop, daemon=True).start()
+    if (HERE / 'qwen4.json').is_file():
+        threading.Thread(target=qwen_loop, daemon=True).start()
     last_work, loaded, paused_for_game = time.time(), False, False
     while True:
         if gaming():  # playing: leave the Mac alone; tell the Pi we're only paused, so it doesn't start on our tasks

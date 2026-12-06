@@ -48,6 +48,28 @@ extraction and timed summaries, or Neon Medium for single-video maps spanning at
 of subtitles and their coverage review. Those requests have server-side output validation.
 DeepSeek stays the last fallback. AI activity records the provider, model and fallback reason.
 
+## Qwen4 local fallback
+
+The opt-in local route is Codex → Antigravity → Qwen4 → DeepSeek. Qwen4 only receives short,
+timed `summarize` / `chapters` requests with an existing caller validator. It returns extractive
+passages, and the Pi verifies every summary passage, point, tag and chapter title against the
+subtitle blocks. Chapter and point times are reconstructed from uniquely matching evidence quotes;
+ambiguous points remain null, and ambiguous chapter evidence is rejected. Model-supplied arithmetic
+and general chat are outside this rollout. Long/context-overflow, invalid, busy, offline and timed-out
+requests keep the cloud fallback. This is an extractive fallback, not a factual-verification model.
+
+Use a verified llama.cpp build supporting the `qwen4` tokenizer and lazy PLE reads (tested b13024).
+The Atomic-managed b12722 build does not load this model. Keep the model and runtime outside purgeable
+caches. Configure `~/shiguang-compute/qwen4.json` with `enabled`, absolute `binary` and `model` paths,
+then run `mac/install.sh`. Set `QWEN4_ENABLED=1` in the Pi service environment to enable routing.
+The Mac advertises `llm_qwen4` separately; no inbound Mac LAN port is exposed.
+
+Each request uses one CPU slot, a 2048-token context, at most 512 output tokens and a 145-second
+deadline. The local server is authenticated, loopback-only, started on demand and reaped in `finally`.
+Whisper and Qwen4 share a lock. On macOS, a request is skipped below 60% reported memory availability;
+inference aborts below 10%. There is no always-resident 35B model. AI activity and resource usage show
+Qwen4 separately. Disable the Pi flag for immediate rollback; disabling the Mac config stops its claim loop.
+
 ## Undo
 
 ```sh

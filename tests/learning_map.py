@@ -1,6 +1,5 @@
 """Video map coverage for references, saved notes, screenshots and live privacy."""
 import json
-from pathlib import Path
 import subprocess
 import time
 import unittest

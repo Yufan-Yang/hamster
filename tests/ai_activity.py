@@ -22,6 +22,15 @@ class ActivityTests(unittest.TestCase):
     collection = fixtures.HomeSearchTests.collection
     job = fixtures.HomeSearchTests.job
 
+    def test_local_qwen_receipt_preserves_provider_and_typed_fallback(self):
+        with activity.context('user:alice', False):
+            receipt = activity.begin('summarize')
+        receipt.update(status='done', engine='qwen4', model='qwen4', fallback_code='qwen4_resource_busy')
+        activity.finish(receipt)
+        row = core.q('SELECT * FROM ai_activity ORDER BY id DESC LIMIT 1', one=True)
+        self.assertEqual(row['engine'], 'qwen4')
+        self.assertEqual(row['fallback_code'], 'qwen4_resource_busy')
+
     def record(self, owner='user:alice', private=False, **values):
         with activity.context(owner, private):
             receipt = activity.begin('search')

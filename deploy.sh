@@ -9,6 +9,7 @@ trap 'rm -rf "$TMP"' 0 HUP INT TERM
 
 echo "== offline routing and deployment checks"
 python3 tests/ai_routing.py
+python3 tests/qwen4.py
 python3 tests/vpn_routing.py
 python3 tests/deployment.py
 python3 tests/deployment_rollback.py
