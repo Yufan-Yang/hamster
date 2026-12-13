@@ -1,0 +1,30 @@
+{
+  "observed_at": "2026-12-13T17:36:18.302475+00:00",
+  "revision": "9b36de24da585089852b614f0add0329f8dbc5db",
+  "deployment_exit_code": 0,
+  "consecutive_health_checks": 3,
+  "health_checks": [
+    "source_hashes",
+    "page",
+    "task_api",
+    "fresh_pi_cpu"
+  ],
+  "services": {
+    "grabber": "active",
+    "grabber-worker": "active"
+  },
+  "parts_complete_after_restart": 15,
+  "shared_cookie_file_valid_after_restart": true,
+  "cookie_count": 38,
+  "live_share_link_key": "bilibili:BV1HHyFzPESv:p1",
+  "tests": {
+    "pi_bili_share_parts": 5,
+    "pi_cookie_store": 6,
+    "pi_download_fallback": 40,
+    "pi_database_copy_smoke": "all good",
+    "local_download_fallback": {
+      "passed": 39,
+      "skipped": 1
+    }
+  }
+}

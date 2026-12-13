@@ -16,6 +16,12 @@
 
 本机 5 项短链/分P检查通过，涵盖两个域名、15P 展开、重复添加、保留已下载 P1 与进度、数量限制及相似域名拒绝解析。
 
-使用与树莓派相同的 yt-dlp 版本验证 6 项 Cookie 检查：真实 CookieJar 写入不修改共享文件、4 个并行上下文各自保存、旧上下文不覆盖新登录、异常清理、独立浏览器 Cookie 生命周期保持、无效文件提示。原有下载回归本机 40 项中 39 项通过、1 项因平台支持情况跳过，树莓派结果另记。
+使用与树莓派相同的 yt-dlp 版本验证 6 项 Cookie 检查：真实 CookieJar 写入不修改共享文件、4 个并行上下文各自保存、旧上下文不覆盖新登录、异常清理、独立浏览器 Cookie 生命周期保持、无效文件提示。原有下载回归本机 40 项中 39 项通过、1 项因平台支持情况跳过，树莓派正式发布中 40 项全部通过。
 
-[现有任务修复记录](validation/media-file-center/bili-share-20261214/repair.json)。正式发布结果及 15P 下载完成情况将在实际核验后补记，未完成下载不会标为完成。
+[现有任务修复记录](validation/media-file-center/bili-share-20261214/repair.json)。[实际下载完成记录](validation/media-file-center/bili-share-20261214/completion.json)逐项核对任务 2625–2639：15P 均为 done，每项视频文件实际存在；原 P1 文件和观看记录保留。共享 Cookie 文件也已通过解析检查。
+
+树莓派真实网络解析分享短链得到 `bilibili:BV1HHyFzPESv:p1`，与原站视频一致。
+
+2026-12-14 已正式发布代码版本 `9b36de24da585089852b614f0add0329f8dbc5db`，发布命令退出码 0。树莓派新增短链/分P 5 项及 Cookie 6 项检查通过；原有前后端、浏览器和下载回归通过，真实数据库副本 smoke 最终为 `all good`。切换后连续 3 次检查通过：源文件哈希、首页、任务接口和重启后新工作心跳；网页与下载服务均为 active。重启后再次确认 15P 全部完成、视频文件存在，共享 Cookie 文件仍可正常解析。
+
+[线上健康检查](validation/media-file-center/bili-share-20261214/production-health.json) · [发布验收摘要](validation/media-file-center/bili-share-20261214/release-summary.json)。本文仅记录本次问题的验收，不代表升级计划其他未完成指标已达标。
