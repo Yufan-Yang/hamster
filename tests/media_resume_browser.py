@@ -61,6 +61,7 @@ def run(quality=False):
                       return v && !v.seeking && v.readyState>=2 && v.currentTime>0;
                     }''')
                     video = page.locator('#watchBody video')
+                    if quality:page.locator('#playbackSettings > summary').click()
                     actual = video.evaluate('v=>v.currentTime')
                     print(json.dumps(dict(width=page.viewport_size['width'],target=expected,actual=actual,error=abs(actual-expected))),flush=True)
                     assert abs(actual-expected)<=3

@@ -165,7 +165,7 @@ function libraryQueryCard(item,table=false){
   const pick=typeof librarySelectionControl==='function'?librarySelectionControl(item):'';
   const open=`<button type="button" class="lq-open card-open" onclick="openWatch(${Number(item.id)})" aria-label="播放 ${title}">${table?title:'播放'}</button>`;
   if(table)return `<tr data-lq-id="${Number(item.id)}" data-job="${Number(item.id)}"><td>${pick}${open}${reason}</td><td>${esc(item.author || '未知')}</td><td>${esc(duration)}</td><td>${esc(size)}</td><td>${item.added===null?'未知':esc(new Date(item.added*1000).toLocaleDateString())}</td><td>${esc(watch)} · ${item.subtitles?'有字幕':'无字幕'}</td></tr>`;
-  return `<article class="lq-card" data-lq-id="${Number(item.id)}" data-job="${Number(item.id)}"><div class="lq-cover"><button class="lq-cover-open" type="button" onclick="openWatch(${Number(item.id)})" aria-label="播放 ${title}">${cover}</button></div><div class="lq-card-info">${pick}<h3>${title}</h3><p>${esc(item.author || '作者未知')}</p><p>${esc(duration)} · ${esc(size)}</p><p>${esc(watch)} · ${item.subtitles?'有字幕':'无字幕'}</p>${open}${reason}</div></article>`;
+  return `<article class="lq-card" data-lq-id="${Number(item.id)}" data-job="${Number(item.id)}"><div class="lq-cover"><button class="lq-cover-open" type="button" onclick="openWatch(${Number(item.id)})" aria-label="播放 ${title}">${cover}</button></div><div class="lq-card-info">${pick}<h3>${title}</h3><p>${esc(item.author || '作者未知')}</p><p>${esc(duration)} · ${esc(size)}</p><p>${esc(watch)} · ${item.subtitles?'有字幕':'无字幕'}</p>${reason}</div></article>`;
 }
 function renderLibraryQueryPages(){
   const v=libraryQueryView;if(!activeLibraryQuery())return;

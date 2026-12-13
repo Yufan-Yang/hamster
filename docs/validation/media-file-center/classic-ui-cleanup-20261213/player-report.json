@@ -1,0 +1,31 @@
+{
+  "widths": [
+    {
+      "width": 1440,
+      "default_actions": 4,
+      "keyboard_cover_and_return": true,
+      "native_controls": true,
+      "settings_and_more": true,
+      "file_location": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "default_actions": 4,
+      "keyboard_cover_and_return": true,
+      "native_controls": true,
+      "settings_and_more": true,
+      "file_location": true,
+      "overflow": false
+    }
+  ],
+  "passed": true,
+  "page_errors": [],
+  "source_sha256": {
+    "index.html": "f1d679f5d23be5755925d25db624435cec1dc26821902af3fee7eda29d1cedde",
+    "static/library_views.js": "230d6afb17bf6f595b8e35345f4b7abd8e6ba4f22c0cba5ab9aca371e156c286",
+    "static/playback_health.js": "ef360656826d4adc0f04bc7b1d1ad78f1c866ca1d108002b58db56b03df9ad70",
+    "static/video_preview.js": "a8e64ecb7f22219aed4aaee360a8625d57853068d1cfc7a999b994b4b297591c",
+    "static/sw.js": "99b5fc996c3588c9be2ef2d8f19b76e4f364799a52e42982f767f777bd62490e"
+  }
+}

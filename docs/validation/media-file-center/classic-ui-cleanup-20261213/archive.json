@@ -1,0 +1,14 @@
+{
+  "recorded_at": "2026-12-13T06:15:41.323193+00:00",
+  "scope": "Completed, untracked raw acceptance runs only; tracked evidence and active UI runs retained",
+  "archived_files": 2527,
+  "removed_verified_duplicates": 2527,
+  "changed_files_kept": [],
+  "original_bytes": 94286905,
+  "archive_bytes": 23161808,
+  "archive_path": "/Users/yangyufan/.codex/archives/grabber-validation/20261213-141539/completed-validation.tar.gz",
+  "archive_sha256": "2b7e4cbdf076a6ef6c71cbd5dc4d5c1bab9c2596522f76abab7c26e0eb11e99c",
+  "manifest_path": "/Users/yangyufan/.codex/archives/grabber-validation/20261213-141539/manifest.json",
+  "manifest_sha256": "38dfb702cb17d082175ab6fbd9113b7a3334db5e21f60cb724a7ddcb42c1a06f",
+  "verification": "Every archived file SHA-256 verified before removing its unchanged workspace duplicate"
+}

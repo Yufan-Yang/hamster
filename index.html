@@ -220,6 +220,22 @@
   .parts { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 0; }
   .parts button { border: 2px solid var(--ink); background: var(--panel); padding: 2px 10px; }
   .parts button.on { background: var(--ink); color: var(--bg); }
+
+  .card .cover-open { display:block; width:100%; padding:0; border:0; text-align:inherit; color:inherit; font:inherit; cursor:pointer; box-shadow:none; border-radius:0; }
+  .card .cover-open:focus-visible { outline:3px solid var(--blue); outline-offset:-3px; }
+  .watch-toolbar { display:flex; align-items:flex-start; flex-wrap:wrap; gap:10px; margin:16px 0; }
+  .watch-toolbar > .btn,.watch-tools > summary { min-height:44px; box-sizing:border-box; }
+  .watch-tools { max-width:100%; }
+  .watch-tools > summary { cursor:pointer; padding:10px 12px; color:var(--blue); }
+  .watch-tools[open] { flex:1 1 100%; order:2; }
+  .watch-tools[open] > summary { border-bottom:1px solid var(--soft); }
+  .watch-menu-body { padding:12px 0; }
+  .watch-menu-body section { margin:0 0 16px; }
+  .watch-menu-body h3 { margin:0 0 8px; font-size:14px; color:var(--muted); font-weight:normal; }
+  .watch-menu-body button,.watch-menu-body .btn { min-height:44px; padding:8px 12px; margin:0 8px 8px 0; }
+  .watch-menu-body .watch-danger { color:var(--accent); }
+  .watch-menu-body select { max-width:100%; min-height:44px; margin:0 8px 8px 0; }
+  #playbackHealth:empty { display:none; }
   .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
   .actions button { height: 32px; padding: 0 12px; border: 2px solid var(--ink); background: var(--panel); box-shadow: 3px 3px 0 var(--ink); }
   .actions button:active { transform: translate(3px, 3px); box-shadow: none; }
@@ -1477,8 +1493,8 @@ function card(j, clearableWatch = false) {
   const dismiss = clearableWatch ? `<button type="button" class="clear-watch" title="从继续观看移除" aria-label="从继续观看移除" onclick="event.stopPropagation(); dismissWatch(${j.id})">×</button>` : "";
   return `<div data-job="${Number(j.id)}" class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
     ${dismiss}
-    ${picking}<div class="cover">${cover}${badge}${parts}${over}</div>
-    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><button type="button" class="card-open" aria-label="${selecting ? '选择' : j.status==='done' ? '播放' : '查看'} ${esc(titleOf(j))}" onclick="event.stopPropagation();${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ''})`}">${selecting ? '选择' : j.status==='done' ? '播放' : '查看'}</button><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
+    ${picking}<button type="button" class="cover cover-open" aria-label="${selecting ? '选择' : j.status==='done' ? '播放' : '查看'} ${esc(titleOf(j))}" onclick="event.stopPropagation();${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ''})`}">${cover}${badge}${parts}${over}</button>
+    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
   </div>`;
 }
 
@@ -2804,17 +2820,17 @@ async function openWatch(id, part = 0, t = 0) {
   }
   const src = j.url.startsWith("torrent-file:") ? "种子文件" : j.url.startsWith("magnet:") ? "磁力链接"
     : `<a href="${esc(j.url)}" target="_blank" rel="noopener">原链接</a>`;
-  const meta = [category(j) ? esc(catName(category(j))) : null, esc(ago(j.created)), m && m.duration ? dur(m.duration) : null, src,
-                phone(j) ? esc(phone(j)) : null, j.owner_label ? "@" + esc(j.owner_label) : null,
+  const meta = [category(j) ? esc(catName(category(j))) : null, esc(ago(j.created)), m && m.duration ? dur(m.duration) : null, src].filter(Boolean);
+  const extraMeta = [phone(j) ? esc(phone(j)) : null, j.owner_label ? "@" + esc(j.owner_label) : null,
                 a.usage && a.usage.calls ? `AI ${a.usage.calls} 次 / ${a.usage.tokens} tokens${a.usage.cost != null ? " / " + yuan(a.usage.cost) : ""}` : null].filter(Boolean);
   const parts = media.length > 1 ? `<div class="parts">${media.map((x, i) =>
     `<button class="${i === part ? "on" : ""}" onclick="openWatch(${id},${i})">${i + 1}. ${esc(x.name.slice(-24))}</button>`).join("")}</div>` : "";
   const active = ACTIVE.includes(j.status);
   const file = (j.files || [])[0];
   // Description collapsed to two lines, like YouTube; click to expand
-  const desc = a.summary || (a.key_points || []).length || (a.tags || []).length ? `
+  const desc = a.summary || (a.key_points || []).length || a.note ? `
     <div class="desc" id="desc" onclick="this.classList.add('open')">
-      <div class="sum">${hl(a.summary || "")}</div>
+      <div class="sum">${hl(a.summary || a.note || "内容要点")}</div>
       <div class="more">
         ${(a.key_points || []).length ? `<ul id="points">${a.key_points.map(p => `<li>${hl(p)}</li>`).join("")}</ul>` : ""}
         ${file ? `<div class="meta" style="margin-top:10px">位置：${esc(file.replace("/mnt/media/", ""))}</div>` : ""}
@@ -2826,26 +2842,30 @@ async function openWatch(id, part = 0, t = 0) {
   $("#watchBody").innerHTML = `<div id="watchLayout" class="watch-layout"><div class="watch-main">${stage}
     <div class="wtitle">${hl(episodeOf(j) || titleOf(j))}</div>
     ${episodeOf(j) ? `<div class="wsub">${hl(titleOf(j))}</div>` : ""}
-    ${(a.tags || []).length ? `<div class="tags">${a.tags.map(t => `<span onclick="searchFor(${esc(JSON.stringify("#" + t))})">#${hl(t)}</span>`).join("")}</div>` : ""}
     <div class="wmeta">${meta.map(x => `<span>${x}</span>`).join("")}</div>
     ${parts}
     <div id="introPanel" class="actions" hidden></div>
-    <div class="actions">
-      ${j.privacy_editable !== false ? `<button onclick="openPersonalCollections([${id}])">加入稍后看或合集</button>` : ''}
-      ${m && !m.audio && j.status === "done" ? `<button onclick="openLearningMap(${id}, 'video', ${part})">学习导图</button>` : ""}
-      ${m && airplayAvailable() ? `<button onclick="showAirPlay()">AirPlay</button>` : ""}
-      ${m ? `<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button>` : ""}
-      ${m && j.status === "done" ? `<button onclick="openShares(${id})">分享</button>` : ""}
-      ${m && state.features?.files && !playback.private_view ? `<button onclick="openFiles(${id},${part})">管理原文件</button>` : ""}
-      ${m?.original_src ? `<a class="btn plain" href="${esc(m.original_src)}" download>下载原文件</a>` : ""}
-      ${active || waitingDownloadRetry(j) ? `<button onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
-      ${["failed", "cancelled"].includes(j.status) ? `<button onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
-      ${state.user && j.privacy_editable ? `<button data-privacy-action${privacyToken ? '' : ' hidden'} onclick="changePrivacySelection([${id}], ${!j.manual_hidden})">${j.manual_hidden ? '移出隐藏清单' : '加入隐藏清单'}</button>` : ''}
-      ${!active ? `<button onclick="askRemove([${id}])">移入回收站…</button>` : ""}
+    <div class="watch-toolbar">
+      ${j.privacy_editable !== false ? `<button class="btn plain" onclick="openPersonalCollections([${id}])">收藏</button>` : ''}
+      ${m && j.status === "done" ? `<button class="btn plain" onclick="openShares(${id})">分享</button>` : ""}
+      ${active || waitingDownloadRetry(j) ? `<button class="btn plain" onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
+      ${["failed", "cancelled"].includes(j.status) ? `<button class="btn plain" onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
+      ${m ? `<details id="playbackSettings" class="watch-tools"><summary>播放设置</summary><div class="watch-menu-body">
+        <div id="playbackVersions"></div><div id="videoPreview"></div><div id="playbackDiagnostics"></div>
+      </div></details>` : ''}
+      <details id="watchMore" class="watch-tools"><summary>更多</summary><div class="watch-menu-body">
+        ${m && !m.audio && j.status === "done" ? `<section><h3>学习</h3><button onclick="openLearningMap(${id}, 'video', ${part})">学习导图</button></section>` : ""}
+        ${m ? `<section><h3>投屏</h3>${airplayAvailable() ? '<button onclick="showAirPlay()">AirPlay</button>' : ''}<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button></section>` : ''}
+        <section><h3>文件管理</h3>
+          ${m && state.features?.files && !playback.private_view ? `<button onclick="openFiles(${id},${part})">管理原文件</button>` : ""}
+          ${m?.original_src ? `<a class="btn plain" href="${esc(m.original_src)}" download>下载原文件</a>` : ""}
+          ${state.user && j.privacy_editable ? `<button data-privacy-action${privacyToken ? '' : ' hidden'} onclick="changePrivacySelection([${id}], ${!j.manual_hidden})">${j.manual_hidden ? '移出隐藏清单' : '加入隐藏清单'}</button>` : ''}
+          ${!active ? `<button class="watch-danger" onclick="askRemove([${id}])">移入回收站…</button>` : ""}
+        </section>
+        ${(a.tags || []).length || extraMeta.length ? `<section><h3>视频信息</h3>${(a.tags || []).length ? `<div class="tags">${a.tags.map(t => `<span onclick="searchFor(${esc(JSON.stringify("#" + t))})">#${hl(t)}</span>`).join("")}</div>` : ''}<p class="sub">${extraMeta.join(' · ')}</p></section>` : ''}
+      </div></details>
     </div>
-    <div id="videoPreview"></div>
     <div id="playbackHealth"></div>
-    <div id="playbackVersions"></div>
     <div id="remuxStatus" role="status" hidden></div>
     <div id="castBox"></div>
     <div id="shareBox"></div>
@@ -2944,11 +2964,12 @@ async function loadPointTimes(id) {
     `<button onclick="seekTo(${id}, ${part}, ${c.t})"><b class="at">${dur(c.t) || '0:00'}</b>${esc(c.title)}</button>${subs ? subs[k].join('') : ''}`).join('')}` : '';
   const invalid=(Array.isArray(r.unavailable?.[String(part)]) ? r.unavailable[String(part)] : []).filter(c=>typeof c?.title==='string');
   const quality=Number(r.quality?.rejected) || 0;
+  const timeline=section('网站标记',mk)+section('看的人最多',peaks)+section(moved.size ? '章节和要点' : '章节',ch,under)
+    +invalid.map(c=>`<span class="timeline-unavailable">${esc(c.title)} · 无可用跳转</span>`).join('');
   const box=$('#chapters');
   if (box) box.innerHTML=(quality ? `<p class="hint timeline-quality">${quality} 个标记时间无效，已保留文字并关闭跳转。</p>` : '')
     +(heat && len ? heatStrip(id,heat,mk,len) : '')
-    +`<div class="hits">${section('网站标记',mk)}${section('看的人最多',peaks)}${section(moved.size ? '章节和要点' : '章节',ch,under)}
-    ${invalid.map(c=>`<span class="timeline-unavailable">${esc(c.title)} · 无可用跳转</span>`).join('')}</div>`;
+    +(timeline ? `<div class="hits">${timeline}</div>` : '');
   if (!ul) return;
   lis.forEach((li,i)=>moved.has(i) && li.remove());
   if (!ul.children.length) ul.remove();
@@ -3338,7 +3359,7 @@ function closeWatch() {
   hide($("#watch"), () => {
     $("#watchBody").innerHTML = "";
     if (back && back.owner===storageOwner && back.privacy===privateViewEpoch && back.chip===chip && back.query===query && back.sort===videoSort) {
-      const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-job="'+back.id+'"] .card-open');
+      const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-job="'+back.id+'"] .cover-open');
       focus?.focus({preventScroll:true}); window.scrollTo(0,back.y);
     }
   });
@@ -5409,8 +5430,8 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/library_updates.js?v=20261213-classic"></script>
 <script defer src="/static/ai_activity.js?v=20261024-v2"></script>
 <script defer src="/static/health_monitor.js?v=20261115-v1"></script>
-<script defer src="/static/video_preview.js?v=1"></script>
-<script defer src="/static/playback_health.js?v=1"></script>
+<script defer src="/static/video_preview.js?v=20261213-clean"></script>
+<script defer src="/static/playback_health.js?v=20261213-clean"></script>
 <script defer src="/static/playback_assist.js?v=20261115-v1"></script>
 <script defer src="/static/steward.js?v=20261115-v3"></script>
 <script defer src="/static/intro.js?v=20261024-v2"></script>
@@ -5419,7 +5440,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <link rel="stylesheet" href="/static/file_browser.css?v=1">
 <script defer src="/static/file_browser.js?v=20261213-classic"></script>
 <script defer src="/static/content_search.js?v=1"></script>
-<script defer src="/static/library_views.js?v=20261213-classic"></script>
+<script defer src="/static/library_views.js?v=20261213-clean"></script>
 <script defer src="/static/private_assets.js?v=20261213-v1"></script>
 <script defer src="/static/library_selection.js?v=20261213-v3"></script>
 </body>

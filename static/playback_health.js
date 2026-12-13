@@ -3,7 +3,9 @@ function observePlayback(el, media, playback, startAt) {
   const panel = document.getElementById("playbackHealth");
   if (!panel || casting) return;
   panel.innerHTML = '<div role="status"></div><details><summary>播放诊断</summary><div class="sub"></div></details>';
-  const notice = panel.querySelector('[role=status]'), detail = panel.querySelector('.sub');
+  const diagnostics = panel.querySelector('details');
+  document.getElementById('playbackDiagnostics')?.append(diagnostics);
+  const notice = panel.querySelector('[role=status]'), detail = diagnostics.querySelector('.sub');
   const controller = new AbortController(), signal = controller.signal;
   const current = () => !signal.aborted && watching === playback && el.isConnected && !casting;
   const on = (name, fn) => el.addEventListener(name, () => { if (current()) fn(); }, {signal});

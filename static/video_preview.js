@@ -5,7 +5,11 @@ function setupVideoPreview(el, media, playback) {
   api.pathname += "/preview";
   const current = () => watching === playback && panel.isConnected && el.isConnected;
   const trigger = document.createElement("button");
-  trigger.textContent = "预览进度";
+  trigger.textContent = "画面预览";
+  const hint = document.createElement("p");
+  hint.className = "sub";
+  hint.textContent = "按缩略图查看位置，拖动后松开即可跳转。";
+  panel.append(hint);
   panel.append(trigger);
   const message = document.createElement("span");
   message.setAttribute("role","status");

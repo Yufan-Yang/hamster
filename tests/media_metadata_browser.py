@@ -100,11 +100,12 @@ with tempfile.TemporaryDirectory(prefix='metadata-browser-') as folder:
                 assert abs(info['duration']-3)<.2 and 'path' not in info
                 assert page.evaluate('__metadataVideo===document.querySelector("#watchBody video") && !__metadataVideo.paused && !__metadataVideo.error')
                 report['checks']['background_populates_rich_cache_without_replacing_player']=True
+                page.locator('#playbackSettings > summary').click()
                 if args.preview:
                     from shiguang import board
                     page.evaluate('__metadataVideo.pause()')
                     with page.expect_response(lambda r:r.request.method=='POST' and '/preview?' in r.url):
-                        page.get_by_role('button',name='预览进度').click()
+                        page.get_by_role('button',name='画面预览').click()
                     preview=board.claim_task('qa-preview',['video_preview'])
                     assert preview
                     board.run_claimed(preview,'qa-preview')
@@ -146,6 +147,7 @@ with tempfile.TemporaryDirectory(prefix='metadata-browser-') as folder:
                 from mac import compat_video
                 from unittest.mock import patch
                 page.evaluate("""()=>{const v=document.querySelector('#watchBody video');v.pause();v.currentTime=1.4;v.playbackRate=1.5;}""")
+                if page.locator('#playbackSettings').get_attribute('open') is None:page.locator('#playbackSettings > summary').click()
                 page.get_by_label('兼容版本音轨',exact=True).select_option('1')
                 page.get_by_label('字幕语言',exact=True).select_option(index=3)
                 page.wait_for_function("""()=>Array.from(document.querySelector('#watchBody video').textTracks).some(t=>t.mode==='showing' && t.cues?.[0]?.text==='QA zh')""",timeout=8000)

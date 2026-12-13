@@ -66,7 +66,7 @@ def run(output):
     report['library_filters']='passed'
     page.goto(base);page.wait_for_function('workspaceLoaded && !workspaceLoading')
     page.evaluate('async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener("controllerchange",r,{once:true}))}')
-    cached=page.evaluate('async()=>{const c=await caches.open("shiguang-shell-v26-classic");return (await c.keys()).map(r=>new URL(r.url).pathname)}')
+    cached=page.evaluate('async()=>{const c=await caches.open("shiguang-shell-v27-classic");return (await c.keys()).map(r=>new URL(r.url).pathname)}')
     shell=json.loads(re.search(r'const SHELL = (\[.*?\]);',(Path(__file__).resolve().parents[1]/'static/sw.js').read_text())[1])
     assert set(cached)==set(shell),(len(cached),len(shell))
     ctx.set_offline(True);page.reload(wait_until='load')

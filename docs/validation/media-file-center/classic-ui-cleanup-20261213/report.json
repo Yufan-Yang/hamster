@@ -1,0 +1,34 @@
+{
+  "widths": [
+    {
+      "width": 1440,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    }
+  ],
+  "old_links_and_saved_preferences": "passed",
+  "library_filters": "passed",
+  "passed": true,
+  "offline_resources": 45,
+  "page_errors": [],
+  "source_sha256": {
+    "index.html": "f1d679f5d23be5755925d25db624435cec1dc26821902af3fee7eda29d1cedde",
+    "static/library_views.js": "230d6afb17bf6f595b8e35345f4b7abd8e6ba4f22c0cba5ab9aca371e156c286",
+    "static/playback_health.js": "ef360656826d4adc0f04bc7b1d1ad78f1c866ca1d108002b58db56b03df9ad70",
+    "static/video_preview.js": "a8e64ecb7f22219aed4aaee360a8625d57853068d1cfc7a999b994b4b297591c",
+    "static/sw.js": "99b5fc996c3588c9be2ef2d8f19b76e4f364799a52e42982f767f777bd62490e"
+  }
+}
