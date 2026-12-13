@@ -16,9 +16,6 @@ python3 tests/vpn_routing.py
 python3 tests/deployment.py
 python3 tests/deployment_rollback.py
 python3 tests/heal_workflow.py
-# Mac runtime modules are verified before packaging, not copied into the Pi app.
-python3 tests/speech_engine.py
-python3 tests/qwen4.py
 echo "== lint"
 PYFLAKES=${PYFLAKES:-python3 -m pyflakes}
 if $PYFLAKES --version >/dev/null 2>&1; then

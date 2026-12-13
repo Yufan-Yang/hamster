@@ -1506,10 +1506,10 @@ def subs_list():
                     # `everything` stays set after a failed full backfill so it
                     # can resume later. It does not mean a request is still in
                     # flight; treating it as one hid the useful error message.
-                    "checked": r["checked"], "error": r["error"], "pending": r["checked"] is None,
+                    "checked": r["checked"], "error": r["error"], "pending": not r["paused"] and r["checked"] is None, "paused": bool(r["paused"]),
                     "filter": json.loads(r["filter"]) if r["filter"] else None,
                     "done": c.get("done", 0), "active": sum(c.get(k, 0) for k in ("queued", "downloading", "processing", "linked")),
-                    "failed": c.get("failed", 0), "next": (r["checked"] or time.time()) + (channels.SUB_RETRY if r["error"] else channels.SUB_INTERVAL),
+                    "failed": c.get("failed", 0), "next": None if r["paused"] else (r["checked"] or time.time()) + (channels.SUB_RETRY if r["error"] else channels.SUB_INTERVAL),
                     **({"owner_label": owner_label(r["owner"])} if g.admin else {})})
     return out
 
@@ -1667,11 +1667,16 @@ def bilibili_login_qr_poll(login):
                     cookies.set(name, value, domain=".bilibili.com", path="/", expires=int(expires) if str(expires).isdigit() else None)
             channels.save_bili_cookies(cookies)
             BILI_QR_LOGINS.pop(login, None)
-            q("UPDATE subs SET checked=NULL, error='' WHERE platform='bilibili'")
+            refresh_bili_subscriptions()
             return jsonify(status="done")
         return jsonify(status={86101: "waiting", 86090: "scanned", 86038: "expired"}.get(status, "waiting"))
     except (OSError, RuntimeError, ValueError, requests.RequestException) as e:
         return jsonify(error=f"登录状态检查失败：{e}"), 502
+
+
+def refresh_bili_subscriptions():
+    q("UPDATE subs SET checked=NULL,error='',schedule_version=schedule_version+1 "
+      "WHERE platform='bilibili' AND paused=0")
 
 
 def sub_visible(sid):
@@ -1684,13 +1689,33 @@ def sub_action(sid, action):
     """refresh: check for new videos now · all: download every video of the uploader (that passes its filter) ·
     filter: change which videos are cached · delete: stop following
     (videos already downloaded stay; ones still waiting in the queue are dropped)"""
-    if not sub_visible(sid):
+    from .read_connection import using
+    if request.headers.get('X-Privacy-Token') and not privacy_token():
+        return jsonify(error='隐私权限已失效，请重新解锁'), 403
+    if not sub_visible(sid) or sid in hidden_subs():
         return jsonify(error="not found"), 404
-    if action == "refresh":
-        q("UPDATE subs SET checked=NULL WHERE id=?", (sid,))
-    elif action == "all":
-        q("UPDATE subs SET everything=1, checked=NULL WHERE id=?", (sid,))
-    elif action == "filter":  # {"filter": {...} | null}: which of its videos to cache from now on
+    if action in ('pause', 'resume'):
+        with board.mutation() as db, using(db):
+            # Recheck after obtaining the write lock; the page's visibility may be stale.
+            for key in ('hidden_ids', 'privacy_job_ids', 'source_hidden_ids', 'tag_aliases'):
+                g.pop(key, None)
+            if request.headers.get('X-Privacy-Token') and not privacy_token():
+                return jsonify(error='隐私权限已失效，请重新解锁'), 403
+            if not sub_visible(sid) or sid in hidden_subs():
+                return jsonify(error="not found"), 404
+            channels.set_paused(sid, action == 'pause', db=db)
+        return jsonify(ok=True, paused=action == 'pause', storage_owner=g.owner)
+    if action in ('refresh', 'all'):
+        with board.mutation() as db, using(db):
+            row = db.execute('SELECT paused FROM subs WHERE id=?', (sid,)).fetchone()
+            if not row or not sub_visible(sid):
+                return jsonify(error="not found"), 404
+            if row['paused']:
+                return jsonify(error='请先恢复订阅'), 409
+            db.execute('UPDATE subs SET checked=NULL,schedule_version=schedule_version+1, '
+                       'everything=CASE WHEN ? THEN 1 ELSE everything END WHERE id=?', (action == 'all', sid))
+        return jsonify(ok=True)
+    if action == "filter":  # {"filter": {...} | null}: which of its videos to cache from now on
         try:
             channels.set_filter(sid, channels.clean_filter((request.get_json(silent=True) or {}).get("filter") or {"op": "and", "items": []}))
         except ValueError as e:

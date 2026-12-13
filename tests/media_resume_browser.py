@@ -67,9 +67,11 @@ def run(quality=False):
                     return video
 
                 def save(page,video,target):
-                    video.evaluate('async (v,t)=>{v.currentTime=t;await v.play()}',target)
-                    page.wait_for_function("t=>document.querySelector('#watchBody video').currentTime>t+0.25",arg=target)
-                    with page.expect_response(lambda r:r.url==base+f'/api/watch/{jid}' and r.request.method=='POST') as event:
+                    # The timeupdate handler may save before pause; accept either actual save.
+                    with page.expect_response(lambda r:r.url==base+f'/api/watch/{jid}' and r.request.method=='POST'
+                                              and r.request.post_data_json.get('pos', 0)>=target) as event:
+                        video.evaluate('async (v,t)=>{v.currentTime=t;await v.play()}',target)
+                        page.wait_for_function("t=>document.querySelector('#watchBody video').currentTime>t+0.25",arg=target)
                         position=video.evaluate('v=>{v.pause();return v.currentTime}')
                     assert event.value.ok
                     return position
