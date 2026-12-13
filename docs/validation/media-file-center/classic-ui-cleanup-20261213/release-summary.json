@@ -1,0 +1,219 @@
+{
+  "recorded_at": "2026-12-13T06:44:26.931302+00:00",
+  "source_revision": "568a7bc0cfcf06b26e7bd73a5e54cdc29088a755",
+  "branch": "main",
+  "resumed_official_transaction_exit_code": 0,
+  "validation_reuse": {
+    "recorded_at": 1797143910.5895045,
+    "validated_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+    "resumed_revision": "568a7bc0cfcf06b26e7bd73a5e54cdc29088a755",
+    "changed_shipped_files": [
+      "tests/job_progress_ui.js",
+      "tests/personal_collections_browser.py"
+    ],
+    "unchanged_shipped_files": 551,
+    "application_sources_identical": true,
+    "resume_checkpoint": "personal_collections_browser; prior set-e transaction passed every earlier check"
+  },
+  "production": {
+    "observed_at": 1797144266.9756565,
+    "verification": {
+      "revision": "568a7bc0cfcf06b26e7bd73a5e54cdc29088a755",
+      "verified_at": 1797144258.929547,
+      "checks": [
+        "source_hashes",
+        "page",
+        "task_api",
+        "fresh_pi_cpu"
+      ]
+    },
+    "services": {
+      "grabber": "active",
+      "grabber-worker": "active"
+    },
+    "http_status": 200,
+    "file_root_states": {
+      "ready": 3
+    },
+    "schema": 41,
+    "retired_layout_assets_absent": true,
+    "grouped_player_and_single_card_target": true,
+    "preview_label_updated": true
+  },
+  "home_local": {
+    "widths": [
+      {
+        "width": 1440,
+        "file_preview": true,
+        "content_search": true,
+        "overflow": false
+      },
+      {
+        "width": 768,
+        "file_preview": true,
+        "content_search": true,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "file_preview": true,
+        "content_search": true,
+        "overflow": false
+      }
+    ],
+    "old_links_and_saved_preferences": "passed",
+    "library_filters": "passed",
+    "passed": true,
+    "offline_resources": 45,
+    "page_errors": [],
+    "source_sha256": {
+      "index.html": "f1d679f5d23be5755925d25db624435cec1dc26821902af3fee7eda29d1cedde",
+      "static/library_views.js": "230d6afb17bf6f595b8e35345f4b7abd8e6ba4f22c0cba5ab9aca371e156c286",
+      "static/playback_health.js": "ef360656826d4adc0f04bc7b1d1ad78f1c866ca1d108002b58db56b03df9ad70",
+      "static/video_preview.js": "a8e64ecb7f22219aed4aaee360a8625d57853068d1cfc7a999b994b4b297591c",
+      "static/sw.js": "99b5fc996c3588c9be2ef2d8f19b76e4f364799a52e42982f767f777bd62490e"
+    }
+  },
+  "player_local": {
+    "widths": [
+      {
+        "width": 1440,
+        "default_actions": 4,
+        "keyboard_cover_and_return": true,
+        "native_controls": true,
+        "settings_and_more": true,
+        "file_location": true,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "default_actions": 4,
+        "keyboard_cover_and_return": true,
+        "native_controls": true,
+        "settings_and_more": true,
+        "file_location": true,
+        "overflow": false
+      }
+    ],
+    "passed": true,
+    "page_errors": [],
+    "source_sha256": {
+      "index.html": "f1d679f5d23be5755925d25db624435cec1dc26821902af3fee7eda29d1cedde",
+      "static/library_views.js": "230d6afb17bf6f595b8e35345f4b7abd8e6ba4f22c0cba5ab9aca371e156c286",
+      "static/playback_health.js": "ef360656826d4adc0f04bc7b1d1ad78f1c866ca1d108002b58db56b03df9ad70",
+      "static/video_preview.js": "a8e64ecb7f22219aed4aaee360a8625d57853068d1cfc7a999b994b4b297591c",
+      "static/sw.js": "99b5fc996c3588c9be2ef2d8f19b76e4f364799a52e42982f767f777bd62490e"
+    }
+  },
+  "home_pi": {
+    "widths": [
+      {
+        "width": 1440,
+        "file_preview": true,
+        "content_search": true,
+        "overflow": false
+      },
+      {
+        "width": 768,
+        "file_preview": true,
+        "content_search": true,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "file_preview": true,
+        "content_search": true,
+        "overflow": false
+      }
+    ],
+    "old_links_and_saved_preferences": "passed",
+    "library_filters": "passed",
+    "passed": true,
+    "offline_resources": 45,
+    "page_errors": [],
+    "candidate_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+    "scope": "Normal synthetic account in staged Chromium on Pi"
+  },
+  "player_pi": {
+    "widths": [
+      {
+        "width": 1440,
+        "default_actions": 4,
+        "keyboard_cover_and_return": true,
+        "native_controls": true,
+        "settings_and_more": true,
+        "file_location": true,
+        "overflow": false
+      },
+      {
+        "width": 390,
+        "default_actions": 4,
+        "keyboard_cover_and_return": true,
+        "native_controls": true,
+        "settings_and_more": true,
+        "file_location": true,
+        "overflow": false
+      }
+    ],
+    "passed": true,
+    "page_errors": [],
+    "candidate_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+    "scope": "Normal synthetic account in staged Chromium on Pi"
+  },
+  "specialized_media": {
+    "scope": "disposable normal-cookie Chromium metadata ingestion and playback continuity; tiny H264/AAC only; no codec compatibility matrix, Safari, performance or stream capability revocation claim",
+    "checks": {
+      "pending_metadata_does_not_block_original_playback": true,
+      "background_populates_rich_cache_without_replacing_player": true,
+      "preview_canvas_and_keyboard_seek": true,
+      "same_mtime_change_invalidates_then_rebuilds_and_old_retry_rejected": true,
+      "offline_then_resume_position_speed_and_pause": true,
+      "three_attempt_limit": true,
+      "revoked_probe_stops_recovery": true,
+      "mkv_pending_worker_ready_first_frame_original_unchanged": true,
+      "subtitle_cues_survive_switch_and_second_audio_selected": true,
+      "compat_offline_then_switch_and_back_keeps_paused_position_and_speed": true,
+      "reopen_restores_languages": true,
+      "normal_password_private_lock_and_foreign_retry_denials": true,
+      "original_bytes_unchanged": true,
+      "same_browser_second_account_defaults": true
+    },
+    "passed": true,
+    "sources_unchanged_during_run": true,
+    "second_track_measured_hz": 879,
+    "candidate_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+    "source_hashes_match_candidate": true,
+    "full_report_sha256": "5de668bc9b33f15101d5dfb230c9479b0f5ff3f3cfee9d6b4b207979d3093338"
+  },
+  "archive": {
+    "recorded_at": "2026-12-13T06:15:41.323193+00:00",
+    "scope": "Completed, untracked raw acceptance runs only; tracked evidence and active UI runs retained",
+    "archived_files": 2527,
+    "removed_verified_duplicates": 2527,
+    "changed_files_kept": [],
+    "original_bytes": 94286905,
+    "archive_bytes": 23161808,
+    "archive_path": "/Users/yangyufan/.codex/archives/grabber-validation/20261213-141539/completed-validation.tar.gz",
+    "archive_sha256": "2b7e4cbdf076a6ef6c71cbd5dc4d5c1bab9c2596522f76abab7c26e0eb11e99c",
+    "manifest_path": "/Users/yangyufan/.codex/archives/grabber-validation/20261213-141539/manifest.json",
+    "manifest_sha256": "38dfb702cb17d082175ab6fbd9113b7a3334db5e21f60cb724a7ddcb42c1a06f",
+    "verification": "Every archived file SHA-256 verified before removing its unchanged workspace duplicate"
+  },
+  "log_sha256": {
+    "deploy.log": "b720a8bec74e102a3dcfbc7ea79dfb9bd75d391f33a0a91824f436f767f68e7e",
+    "deploy-resumed.log": "5f83373a26e5b417777d15583f2231ffce0642c3103d2530199a942a724a3c72",
+    "player-final.log": "43610c49e512354542c07e72b4b3ec030c4958fe5b638d899de334909732e162",
+    "home-final.log": "3da6e08c06a555e380e235e948978e080c4bafa09634bac6a571a6e94ef8a76c",
+    "metadata-final.log": "9c154c236f0f802967e513c4814d9010454ad3e8bf0967417c170c5c48adf979",
+    "quality.log": "3dcc52eea67fa838c2dbb4d138106f7e18649912b238dd4886815b21583a2edd"
+  },
+  "scope": "Classic homepage, grouped player controls and verified raw-record cleanup. Synthetic Chromium checks do not represent physical iPhone acceptance.",
+  "unfinished_acceptance_unchanged": [
+    "Large library under load",
+    "100000-file listing",
+    "Physical iPhone Safari",
+    "Independent human search relevance labels and content time references",
+    "Ordinary note idempotent submit endpoint",
+    "Full A-I acceptance"
+  ]
+}

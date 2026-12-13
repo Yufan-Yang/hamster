@@ -1,0 +1,29 @@
+{
+  "widths": [
+    {
+      "width": 1440,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    }
+  ],
+  "old_links_and_saved_preferences": "passed",
+  "library_filters": "passed",
+  "passed": true,
+  "offline_resources": 45,
+  "page_errors": [],
+  "candidate_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+  "scope": "Normal synthetic account in staged Chromium on Pi"
+}

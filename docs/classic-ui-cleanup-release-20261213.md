@@ -30,4 +30,12 @@
 
 ## 发布
 
-待合并全部反馈的主线版本完成正式部署与连续三次健康检查后补记。先前的大库高负载、十万文件列表、真实 iPhone、人工检索标注及普通随记幂等提交等开放项保持原状态。
+主线 `568a7bc0cfcf06b26e7bd73a5e54cdc29088a755` 已正式上线。新版首页删除和功能回填来自 48be94a，播放页及原始记录整理来自 0ee7a78；568a7bc 仅修正两份验收脚本。
+
+首次发布回归中，私密回收站的后台轮询先发现权限撤销并正确关闭窗口，而验收脚本仍试图点击按钮，触发了竞争条件。修正测试前暂停无关轮询，保留预览请求必须返回 403、私密 DOM/选择清空以及原文件不变的断言，并补充后台 403 必须先清除状态的回归。本机及树莓派均通过。
+
+续跑前逐文件核验发布清单：551 个已发布候选文件的哈希一致，只有上述两份测试变化，应用源码完全相同。复用前轮已通过的检查，重新执行修正的测试和后续订阅、投屏、40 项下载回归、真实数据库副本整体检查，均通过。续跑沿用官方发布事务的版本校验、切换、回滚和连续三次健康检查，事务返回 0。
+
+生产页面 HTTP 200，Web 与下载工人均 active，三个账号文件目录 ready，schema 41；新布局资源已不存在，画面预览名称与精简播放器模板均核对一致。源码和脱敏证据在远端 main。
+
+[完整脱敏发布摘要](validation/media-file-center/classic-ui-cleanup-20261213/release-summary.json)、[生产健康记录](validation/media-file-center/classic-ui-cleanup-20261213/production-health.json)、[复用检查的逐文件核验](validation/media-file-center/classic-ui-cleanup-20261213/reuse-proof.json)、[媒体专项 14 项结果](validation/media-file-center/classic-ui-cleanup-20261213/metadata-summary.json)。先前的大库高负载、十万文件列表、真实 iPhone、人工检索标注及普通随记幂等提交等开放项保持原状态。

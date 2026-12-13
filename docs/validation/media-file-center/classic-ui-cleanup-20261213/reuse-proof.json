@@ -1,0 +1,12 @@
+{
+  "recorded_at": 1797143910.5895045,
+  "validated_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+  "resumed_revision": "568a7bc0cfcf06b26e7bd73a5e54cdc29088a755",
+  "changed_shipped_files": [
+    "tests/job_progress_ui.js",
+    "tests/personal_collections_browser.py"
+  ],
+  "unchanged_shipped_files": 551,
+  "application_sources_identical": true,
+  "resume_checkpoint": "personal_collections_browser; prior set-e transaction passed every earlier check"
+}

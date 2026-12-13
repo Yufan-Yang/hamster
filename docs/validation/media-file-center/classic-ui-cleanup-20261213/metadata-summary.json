@@ -1,0 +1,25 @@
+{
+  "scope": "disposable normal-cookie Chromium metadata ingestion and playback continuity; tiny H264/AAC only; no codec compatibility matrix, Safari, performance or stream capability revocation claim",
+  "checks": {
+    "pending_metadata_does_not_block_original_playback": true,
+    "background_populates_rich_cache_without_replacing_player": true,
+    "preview_canvas_and_keyboard_seek": true,
+    "same_mtime_change_invalidates_then_rebuilds_and_old_retry_rejected": true,
+    "offline_then_resume_position_speed_and_pause": true,
+    "three_attempt_limit": true,
+    "revoked_probe_stops_recovery": true,
+    "mkv_pending_worker_ready_first_frame_original_unchanged": true,
+    "subtitle_cues_survive_switch_and_second_audio_selected": true,
+    "compat_offline_then_switch_and_back_keeps_paused_position_and_speed": true,
+    "reopen_restores_languages": true,
+    "normal_password_private_lock_and_foreign_retry_denials": true,
+    "original_bytes_unchanged": true,
+    "same_browser_second_account_defaults": true
+  },
+  "passed": true,
+  "sources_unchanged_during_run": true,
+  "second_track_measured_hz": 879,
+  "candidate_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+  "source_hashes_match_candidate": true,
+  "full_report_sha256": "5de668bc9b33f15101d5dfb230c9479b0f5ff3f3cfee9d6b4b207979d3093338"
+}

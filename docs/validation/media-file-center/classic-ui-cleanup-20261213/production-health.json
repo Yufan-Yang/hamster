@@ -1,0 +1,25 @@
+{
+  "observed_at": 1797144266.9756565,
+  "verification": {
+    "revision": "568a7bc0cfcf06b26e7bd73a5e54cdc29088a755",
+    "verified_at": 1797144258.929547,
+    "checks": [
+      "source_hashes",
+      "page",
+      "task_api",
+      "fresh_pi_cpu"
+    ]
+  },
+  "services": {
+    "grabber": "active",
+    "grabber-worker": "active"
+  },
+  "http_status": 200,
+  "file_root_states": {
+    "ready": 3
+  },
+  "schema": 41,
+  "retired_layout_assets_absent": true,
+  "grouped_player_and_single_card_target": true,
+  "preview_label_updated": true
+}

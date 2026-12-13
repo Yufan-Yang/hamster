@@ -1,0 +1,26 @@
+{
+  "widths": [
+    {
+      "width": 1440,
+      "default_actions": 4,
+      "keyboard_cover_and_return": true,
+      "native_controls": true,
+      "settings_and_more": true,
+      "file_location": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "default_actions": 4,
+      "keyboard_cover_and_return": true,
+      "native_controls": true,
+      "settings_and_more": true,
+      "file_location": true,
+      "overflow": false
+    }
+  ],
+  "passed": true,
+  "page_errors": [],
+  "candidate_revision": "0ee7a78d3889737008056babc9a6e848f4ddf0fc",
+  "scope": "Normal synthetic account in staged Chromium on Pi"
+}
