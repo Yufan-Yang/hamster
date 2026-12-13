@@ -1,7 +1,8 @@
 """Changes to the database's shape, numbered and run once each (SQLite's user_version holds the last one done),
 and data jobs that run once in the worker after an upgrade. New ones go at the end; never renumber.
 
-Every step also checks for itself, so a database from before the numbering (user_version 0) can run them all."""
+Every step also checks for itself, so a database from before the numbering (user_version 0) can run them all.
+Independently shipped additive schemas must not consume a numbered step belonging to another release."""
 import json
 import threading
 import time
@@ -305,6 +306,19 @@ def _media_steward(db):
     """)
 
 
+def _subscription_pause(db):
+    add(db, 'subs', 'paused', 'INTEGER NOT NULL DEFAULT 0')
+    add(db, 'subs', 'schedule_version', 'INTEGER NOT NULL DEFAULT 0')
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS sub_scan_progress (
+        sub_id INTEGER NOT NULL, video_key TEXT NOT NULL, accepted INTEGER NOT NULL,
+        UNIQUE(sub_id,video_key));
+    CREATE TRIGGER IF NOT EXISTS delete_sub_scan_progress AFTER DELETE ON subs BEGIN
+        DELETE FROM sub_scan_progress WHERE sub_id=old.id;
+    END;
+    """)
+
+
 def _personal_collections(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS personal_collections (
@@ -321,6 +335,16 @@ def _personal_collections(db):
     CREATE INDEX IF NOT EXISTS personal_collection_job ON personal_collection_items(job_id);
     CREATE INDEX IF NOT EXISTS personal_collection_trash ON personal_collection_items(trash_id);
     """)
+
+
+def _note_sources(db):
+    # The iPad feature can be released independently of other queued migrations.
+    # Hold SQLite's writer lock across introspection and DDL when web and workers start together.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        add(db, "notes", "capture_id", "TEXT")
+        add(db, "notes", "source_position", "TEXT")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS notes_capture_id ON notes(owner,capture_id)")
 
 
 STEPS = [
@@ -365,7 +389,8 @@ STEPS = [
     (37, _media_care),
     (38, _playback_agents),
     (39, _personal_collections),
-    (40, lambda db: add(db, 'jobs', 'speech', "TEXT DEFAULT '{}'")),
+    (40, _subscription_pause),
+    (41, lambda db: (_subscription_pause(db), add(db, 'jobs', 'speech', "TEXT DEFAULT '{}'"))),
 ]
 
 
@@ -378,6 +403,7 @@ def run(db):
     # This additive change can ship independently of the numbered migrations.
     add(db, 'watch', 'resume_dismissal', 'TEXT')
     db.commit()
+    _note_sources(db)
 
 
 # ---- data jobs after an upgrade, once each, in the worker (named by the kv flag that records them)

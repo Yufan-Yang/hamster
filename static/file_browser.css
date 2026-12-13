@@ -1,0 +1,32 @@
+dialog.file-browser{width:min(1100px,96vw);max-width:96vw;height:88dvh;max-height:94dvh;padding:16px;border:1px solid #8885;border-radius:18px;color:inherit;background:var(--bg,#181a20);overflow:auto;box-sizing:border-box}
+.file-browser::backdrop{background:#0008}
+.file-browser header,.file-browser nav,.file-browser .file-path{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.file-browser header strong{font-size:22px;margin-right:auto}
+.file-browser button,.file-browser a{min-height:44px;min-width:44px;padding:8px;overflow-wrap:anywhere;white-space:normal}
+.file-browser .file-body{display:flex;gap:12px;align-items:flex-start}
+.file-browser main{min-width:0;flex:1;margin:0;padding:0}
+.file-browser aside{width:36%;min-width:0;overflow-wrap:anywhere;position:sticky;top:0}
+.file-browser aside :is(iframe,img,audio,video){display:block;width:100%;max-height:48vh;object-fit:contain;margin-top:12px}
+.file-browser iframe{height:48vh;background:white}
+.file-browser .file-items>div{display:flex;align-items:center;border-bottom:1px solid #8883}
+.file-browser .file-items button:first-child{flex:1;text-align:left}
+.file-browser .tiles{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(142px,100%),1fr))}
+.file-browser .tiles>div{border:1px solid #8884;border-radius:12px;padding:6px;flex-direction:column;align-items:stretch}
+@media(max-width:680px){.file-browser .file-body{flex-direction:column}.file-browser main,.file-browser aside{width:100%}.file-browser aside{order:-1;position:static}.file-browser .file-items>div{max-width:100%}}
+
+.file-browser .file-tree summary{cursor:pointer;padding:12px 4px;min-height:44px;box-sizing:border-box}
+.file-browser .file-tree>div{max-height:42vh;overflow:auto}
+.file-browser .file-tree div div{margin-left:12px;padding-left:4px;border-left:1px solid #8885}
+.file-browser .file-tree section{padding:0;margin:0}
+.file-browser .file-tree button{max-width:calc(100% - 44px)}
+
+.file-browser :is(input,select,progress){max-width:100%;box-sizing:border-box}
+.file-browser :is(input,select){min-height:44px;padding:8px}
+.file-browser .file-path{padding-block:8px;border-block:1px solid #8884}
+.file-browser aside:not([hidden]){padding:12px;border:1px solid #8884;border-radius:12px;box-sizing:border-box}
+.file-browser .file-items button{min-width:0;max-width:100%}
+.file-browser [role=status]{overflow-wrap:anywhere}
+.content-search form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.content-search input{flex:1;min-width:160px}
+.content-search section>button{display:flex;flex-direction:column;width:100%;align-items:start;text-align:left;margin-bottom:8px;gap:5px}
+.content-search section>button span{font-weight:400;line-height:1.5}

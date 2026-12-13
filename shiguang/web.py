@@ -138,6 +138,21 @@ def client_ip():
     return request.remote_addr
 
 
+from . import performance, read_connection, job_stream
+performance.install(app)
+job_stream.install_routes(app)
+from . import transfers
+transfers.install_routes(app)
+from . import library_query
+library_query.install_routes(app)
+from . import thumbnail_access
+thumbnail_access.install_routes(app)
+from . import media_probe_jobs
+media_probe_jobs.install_routes(app)
+jsonify = performance.timed('serialize')(jsonify)
+page_ids = performance.timed('grouping')(page_ids)
+
+
 @app.before_request
 def identify():
     g.external = is_external()
@@ -191,11 +206,25 @@ def identify():
     g.user = session.get("user")
     # The login is a signed cookie, so it is also checked against the devices table: a browser removed from
     # the account (e.g. a lost phone) is logged out on its next request, not only when it logs out itself
-    if g.user and (not q("SELECT 1 FROM users WHERE name=?", (g.user,), one=True)
-                   or (q("SELECT user FROM devices WHERE id=?", (g.device,), one=True) or {"user": None})["user"] != g.user):
-        session.clear()
-        g.user = None
-    g.admin = bool(g.user and q("SELECT admin FROM users WHERE name=?", (g.user,), one=True)["admin"])
+    isolated = (read_connection.enabled() and (
+        request.method in ('GET','HEAD') and request.path in ('/', '/api/jobs', '/api/jobs/changes')
+        or request.method in ('GET','HEAD','POST') and request.path == '/api/library/query'))
+    g.admin = False
+    if g.user:
+        # Resolve account and device together, before opening the library snapshot.
+        try:
+            with (read_connection.snapshot(seconds=2, pin=False) if isolated else read_connection.live()):
+                account = q("SELECT u.admin FROM users u JOIN devices d ON d.user=u.name "
+                            "WHERE u.name=? AND d.id=?", (g.user,g.device), one=True)
+        except sqlite3.OperationalError as error:
+            if not isolated or not any(k in str(error).lower() for k in ('locked','busy','interrupted')):
+                raise
+            return jsonify(error='账号校验暂时繁忙，请稍后重试'), 503
+        if account is None:
+            session.clear()
+            g.user = None
+        else:
+            g.admin = bool(account["admin"])
     if g.admin and g.external:  # the admin sees everyone's things: only from home
         session.clear()
         g.user, g.admin = None, False
@@ -212,7 +241,7 @@ def identify():
         if request.path == "/api/account":
             return jsonify(user=None, devices=[])
         # (a 分享 link is for someone without an account: /s/ and /api/s/ check the link themselves)
-        if request.path not in PUBLIC_PATHS and not request.path.startswith(("/static/", "/play/", "/hls/", "/castplay/", "/subs/", "/thumb/",
+        if request.path not in PUBLIC_PATHS and not request.path.startswith(("/static/", "/play/", "/hls/", "/castplay/", "/original/", "/subs/", "/thumb/",
                                                                              "/s/", "/api/s/")):
             return jsonify(error="login required", login_required=True), 401
     g.device_label = device_label(request.headers.get("User-Agent"))
@@ -220,13 +249,37 @@ def identify():
         request.max_content_length = NOTE_MAX_UPLOAD
     if request.path.startswith("/api/books") and request.method == "POST":
         request.max_content_length = BOOK_MAX_UPLOAD
+    if request.path.startswith(('/play/','/castplay/','/original/','/hls/','/subs/','/thumb/','/frame/')):
+        # Cookie-less media processes use explicit source-bound grants. Do not
+        # create a new anonymous device row/cookie for every Range request.
+        g.new_device=False
+        return
     # Remember where each browser was last seen (throttled; the page polls every 2 s)
     key = (g.device, client_ip())
     if time.time() - _seen_cache.get(key, 0) > 600:
+        # An existing device can refresh this optional timestamp on the next poll.
+        if isolated and g.user:
+            if db_lock.locked():
+                return
+            try:
+                with read_connection.media_handle(writer=True) as db:
+                    # Device telemetry can wait for the next request, never for
+                    # another writer's lease.
+                    db.execute('PRAGMA busy_timeout=0')
+                    result = db.execute("UPDATE devices SET ip=?,seen=?,label=? WHERE id=? AND user=?",
+                                        (key[1], time.time(), g.device_label, g.device, g.user))
+                    db.commit()
+                    if not result.rowcount:
+                        return
+            except sqlite3.OperationalError as error:
+                if 'locked' in str(error).lower() or 'busy' in str(error).lower():
+                    return
+                raise
+        else:
+            q("INSERT INTO devices (id, ip, seen, label) VALUES (?,?,?,?) "
+              "ON CONFLICT(id) DO UPDATE SET ip=excluded.ip, seen=excluded.seen, label=excluded.label",
+              (g.device, key[1], time.time(), g.device_label))
         _seen_cache[key] = time.time()
-        q("INSERT INTO devices (id, ip, seen, label) VALUES (?,?,?,?) "
-          "ON CONFLICT(id) DO UPDATE SET ip=excluded.ip, seen=excluded.seen, label=excluded.label",
-          (g.device, client_ip(), time.time(), g.device_label))
 
 
 @app.after_request
@@ -276,6 +329,7 @@ def sign_in(name):
     q("INSERT INTO devices (id, user, ip, seen) VALUES (?,?,?,?) "
       "ON CONFLICT(id) DO UPDATE SET user=excluded.user", (g.device, name, client_ip(), time.time()))
     q("UPDATE jobs SET owner=? WHERE owner=?", (f"user:{name}", g.device))
+    q("UPDATE shares SET owner=? WHERE owner=?", (f"user:{name}", g.device))
     from . import crawl
     from . import sources
     sources.move_owner(g.device, f"user:{name}")
@@ -390,6 +444,7 @@ def privacy_job_ids():
     return g.privacy_job_ids
 
 
+@performance.timed('privacy')
 def hidden_ids():
     """IDs excluded by the current mode: public view hides private videos;
     unlocked privacy view contains only this account's private videos.
@@ -677,7 +732,8 @@ def index():
 def page_timings():
     """How long opening the page took on a device (sent by the page once the list shows): kept in the web log."""
     data = request.get_json(force=True, silent=True) or {}
-    app.logger.warning("page timings %s (%s): %s", g.device_label, client_ip(), json.dumps(data, ensure_ascii=False)[:1500])
+    if app.config.get('PERFORMANCE_TIMING', True):
+        app.logger.warning('navigation_timing sample=%s', performance.navigation_sample(data))
     return "", 204
 
 
@@ -927,16 +983,16 @@ CATEGORY_SQL = ("CASE WHEN json_extract(analysis, '$.library') = 'Videos' "
                 "ELSE COALESCE(NULLIF(json_extract(analysis, '$.library'), ''), 'Other') END")
 
 
-def category_counts():
-    """How many finished videos each category chip has (all of them, not only the page loaded); hidden ones (privacy
-    mode, not revealed) aren't counted."""
-    scope, args = scope_sql()
+def category_counts(*, owner_only=False):
+    """Aggregate visible finished videos once. Search never includes other owners."""
+    scope, args = ("owner = ?", (g.owner,)) if owner_only else scope_sql()
     hidden = hidden_ids()
-    out = {}
-    for r in q(f"SELECT id, {CATEGORY_SQL} cat FROM jobs WHERE {scope} AND status IN ('done', 'linked')", args):
-        if r["id"] not in hidden:
-            out[r["cat"]] = out.get(r["cat"], 0) + 1
-    return out
+    if hidden:
+        scope += " AND id NOT IN (SELECT value FROM json_each(?))"
+        args = (*args, json.dumps(sorted(hidden)))
+    rows = q(f"SELECT {CATEGORY_SQL} AS category_key, COUNT(*) AS n FROM jobs "
+             f"WHERE {scope} AND status IN ('done','linked') GROUP BY 1", args)
+    return {row['category_key']: row['n'] for row in rows}
 
 
 _list_columns = []
@@ -963,11 +1019,42 @@ def speech_record(jid, part):
     return jsonify(storage_owner=g.owner, speech=track['body'])
 
 
+def card_columns():
+    """Explicit first-card projection, never transfer long analysis fields to Python."""
+    fields = ('id', 'url', 'source', 'status', 'stage', 'progress', 'speed', 'kind',
+              'title', 'files', 'thumb', 'error', 'owner', 'created', 'updated',
+              'ref', 'attempts', 'retry_at', 'device', 'advice', 'cancel', 'key', 'backfill')
+    analysis = ('library', 'folder', 'title', 'creator', 'published', 'show', 'season',
+                'episode', 'episode_title', 'tags', 'language', 'duration', 'year',
+                'needs_transcript', 'needs_classification')
+    return ', '.join(fields) + ', json_object(' + ', '.join(
+        "'" + key + "', json_extract(analysis, '$." + key + "')" for key in analysis) + ') analysis'
+
+
+def workspace_shell_available(user):
+    """Limit the optional home layout by login during staged releases."""
+    raw = os.environ.get("GRABBER_WORKSPACE_USERS")
+    if raw is None:
+        return True
+    if not user:
+        return False
+    try:
+        names = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(names, list) and all(isinstance(n, str) and n.strip() for n in names) and user in names
+
+
 @app.get("/api/jobs")
-def jobs():
+@read_connection.library_reader
+@read_connection.media_batch
+def jobs(*, metadata_override=False):
     from . import library_search
-    metadata_only = request.args.get('metadata') == '1'
+    metadata_only = metadata_override or request.args.get('metadata') == '1'
     compact = request.args.get('compact') == '1'
+    stream_boot = job_stream.bootstrap() if compact and not metadata_only else None
+    deferred = (compact and not metadata_only and request.args.get('defer_metadata') == '1'
+                and not request.args.get('q') and not request.args.get('mode'))
     visual = request.args.get("visual") == "1"
     search_mode = request.args.get('mode')
     if search_mode is not None and search_mode not in ('exact', 'wildcard', 'regex', 'ai'):
@@ -981,6 +1068,9 @@ def jobs():
         return jsonify(error='隐私权限已失效，请重新解锁'), 403
     search_reveal = revealed()
     search_access = library_search.access_stamp(g.owner)
+    permission_owner = '*' if g.admin else g.owner
+    permission_row = q('SELECT revision FROM browse_access WHERE owner=?',(permission_owner,),one=True)
+    permission_revision = permission_row['revision'] if permission_row else 0
     search_page = {}
     if not search_mode:
         term = kv_get("tag_aliases", {}).get(term, term)  # a merged-away tag searches for its canonical form
@@ -1014,6 +1104,7 @@ def jobs():
     sub = request.args.get("sub", "")
     # every unfinished job (queued / downloading / failed) is always sent; finished ones a page at a time
     limit = int(request.args["limit"]) if request.args.get("limit", "").isdigit() else 100
+    browse_limit = min(100,max(1,limit))
     if sub.isdigit():  # one followed uploader's videos
         scope, scope_args, limit = scope + " AND source = ?", (*scope_args, f"sub:{sub}"), limit if search_mode else max(limit, 1000)
     cat = request.args.get("cat", "")
@@ -1041,6 +1132,7 @@ def jobs():
             scope += ' AND library_phone(device,source)=?'
             scope_args = (*scope_args, device)
     more = False
+    browse_page = None
     parsed = None
     search_interpretation, search_notice = None, None
     grouped = request.args.get("grouped") == "1" and not term and not search_mode
@@ -1173,18 +1265,33 @@ def jobs():
         out += sorted(only_looks, key=lambda d: -looks[d["id"]][0][0])[:12]
     else:
         unfinished = "status IN ('queued', 'downloading', 'processing', 'linked', 'failed')"
-        cols = list_columns()
-        rows = q(f"SELECT {cols} FROM jobs WHERE {scope} AND {unfinished}", scope_args)
+        cols = card_columns() if deferred else list_columns()
+        active_order = " ORDER BY CASE WHEN status IN ('downloading','processing') THEN 0 WHEN status='failed' AND retry_at IS NOT NULL THEN 1 WHEN status='queued' THEN 2 ELSE 3 END,id DESC LIMIT 200" if deferred else ''
+        rows = q(f"SELECT {cols} FROM jobs WHERE {scope} AND {unfinished}"+active_order, scope_args)
         if grouped:
-            # Read only the naming fields for pagination, not every video's full analysis and media info.
-            candidates = q("SELECT id, source, title, json_object('library', json_extract(analysis, '$.library'), "
-                           "'show', json_extract(analysis, '$.show'), 'title', json_extract(analysis, '$.title')) analysis "
-                           f"FROM jobs WHERE {scope} AND NOT {unfinished} ORDER BY {order}", scope_args)
-            hidden = hidden_ids()
-            candidates = [{**dict(r), "analysis": json.loads(r["analysis"])} for r in candidates if r["id"] not in hidden]
-            from . import native_series
-            native_series.attach(candidates)
-            ids, more = page_ids(candidates, max(1, limit), subscriptions)
+            if deferred and request.args.get('browse') == '1':
+                if request.args.get('ids') or request.args.get('only') == '1':
+                    return jsonify(error='分页请求不支持指定视频'),400
+                from . import browse_index
+                try:
+                    browse_page = browse_index.page(owner=g.owner, admin=g.admin, hidden=mode_hidden,
+                        reveal=search_reveal, access=search_access, sort=sort, cursor=request.args.get('cursor',''),
+                        limit=browse_limit, category=cat, source=f'sub:{sub}' if sub.isdigit() else '')
+                except browse_index.CursorError as error:
+                    return jsonify(error=str(error),refresh_required=True), error.status
+            if browse_page is not None:
+                ids = [item['job_id'] for item in browse_page['items']]
+                more = browse_page['more']
+            else:
+                # Read only the naming fields for pagination, not every video's full analysis and media info.
+                candidates = q("SELECT id, source, title, json_object('library', json_extract(analysis, '$.library'), "
+                               "'show', json_extract(analysis, '$.show'), 'title', json_extract(analysis, '$.title')) analysis "
+                               f"FROM jobs WHERE {scope} AND NOT {unfinished} ORDER BY {order}", scope_args)
+                hidden = hidden_ids()
+                candidates = [{**dict(r), "analysis": json.loads(r["analysis"])} for r in candidates if r["id"] not in hidden]
+                from . import native_series
+                native_series.attach(candidates)
+                ids, more = page_ids(candidates, max(1, limit), subscriptions)
             finished = q(f"SELECT {cols} FROM jobs WHERE {scope} AND id IN ({','.join('?' * len(ids))})",
                          (*scope_args, *ids)) if ids else []
         else:
@@ -1210,6 +1317,18 @@ def jobs():
                     d["resume_only"] = True
     from . import native_series
     native_series.attach(out)
+    if browse_page is not None:
+        summaries = {item['job_id']:item for item in browse_page['items']}
+        for item in out:
+            summary = summaries.get(item['id'])
+            item['page_item'] = summary is not None
+            if summary and summary['series'] and summary['unit_count'] > 1:
+                item['series_summary'] = {'key':summary['unit_key'],'name':summary['series'],
+                                          'count':summary['unit_count'],'revision':browse_page['revision']}
+    if browse_page is not None:
+        positions = {item['job_id']:i for i,item in enumerate(browse_page['items'])}
+        out.sort(key=lambda item: (1,positions[item['id']]) if item['id'] in positions else
+                 (2,-item['id']) if item.get('resume_only') else (0,-item['id']))
     # Unlocking switches to the private library rather than mixing private and public cards.
     prefs, show_hidden = privacy_get(g.owner), revealed()
     actual_private = privacy_job_ids()
@@ -1222,23 +1341,27 @@ def jobs():
             d["hidden"] = True
         kept.append(d)
     out = kept
-    watched = {r["job_id"]: r for r in q("SELECT * FROM watch WHERE owner=?", (g.owner,))}
-    cards = library.card_media(out) if compact else {}
+    watch_ids = [d["id"] for d in out]
+    watched = {r["job_id"]: r for r in q(
+        "SELECT * FROM watch WHERE owner=? AND job_id IN (SELECT value FROM json_each(?))",
+        (g.owner, json.dumps(watch_ids)))} if watch_ids else {}
     linked_refs = {d["ref"] for d in out if d["status"] == "linked" and d.get("ref")}
     linked_sources = {r["id"]: r for r in q(
-        "SELECT id, status, stage, progress, speed, title, thumb FROM jobs "
+        "SELECT id, status, stage, progress, speed, title, thumb, files FROM jobs "
         f"WHERE id IN ({','.join('?' * len(linked_refs))})", tuple(linked_refs))} if linked_refs else {}
+    for d in out:
+        if d['status']=='linked' and d.get('ref') and d['ref'] in linked_sources:
+            src=linked_sources[d['ref']]
+            d.update(status=src['status'] if src['status'] in ('queued','downloading','processing','done') else 'queued',
+                     stage=src['stage'],progress=src['progress'],speed=src['speed'],title=d['title'] or src['title'])
+            if src['status']=='done':d['files']=json.loads(src['files'] or '[]')
+    cards = library.card_media(out) if compact else {}
     for d in out:
         w = watched.get(d["id"])
         if w:
             d["watch"] = {"part": w["part"], "pos": w["pos"], "dur": w["dur"], "done": bool(w["done"]), "at": w["updated"]}
             if w["resume_dismissal"]:
                 d["watch"]["resume_dismissal"] = w["resume_dismissal"]
-        if d["status"] == "linked" and d.get("ref"):  # show the original download's progress
-            src = linked_sources.get(d["ref"])
-            if src:
-                d.update(status=src["status"] if src["status"] in ("queued", "downloading", "processing") else "queued",
-                         stage=src["stage"], progress=src["progress"], speed=src["speed"], title=d["title"] or src["title"])
         owner = d.pop("owner", None)
         d["privacy_editable"] = owner == g.owner
         d["manual_hidden"] = owner == g.owner and d["id"] in prefs["ids"]
@@ -1254,44 +1377,74 @@ def jobs():
             d['analysis'] = {k: v for k, v in (d.get('analysis') or {}).items()
                              if k not in ('summary', 'key_points', 'chapters', 'usage', 'raw', 'transcript')}
             d['compact'] = True
-    usage = shutil.disk_usage(MEDIA)
-    listed_subs, listed_cats = subs_list(), category_counts()
-    if search_mode:
-        owned_subs = {r['id'] for r in q('SELECT id FROM subs WHERE owner=?', (g.owner,))}
-        listed_subs = [sub for sub in listed_subs if sub['id'] in owned_subs]
-        listed_cats = {}
-        hidden = hidden_ids()
-        for r in q(f"SELECT id,{CATEGORY_SQL} cat FROM jobs WHERE owner=? AND status IN ('done','linked')", (g.owner,)):
-            if r['id'] not in hidden:
-                listed_cats[r['cat']] = listed_cats.get(r['cat'], 0) + 1
-    response = jsonify(jobs=out, disk={"free": usage.free, "total": usage.total},
-                   storage_owner=g.owner, secure_url=PUBLIC_URL if PUBLIC_URL.startswith("https://") else None,
-                   features={"ai": bool(LLM_API_KEY), "telegram": bool(TG_TOKEN)}, admin=g.admin, user=g.user,
-                   privacy={"revealed": show_hidden}, external=g.external,  # no hidden counts on purpose
-                   subs=listed_subs, sub_interval=channels.SUB_INTERVAL,
-                   bili_cookie=channels.bili_cookie_state() if g.admin else None, more=more,
-                   notes=0 if show_hidden else q("SELECT COUNT(*) n FROM notes WHERE owner=?", (g.owner,), one=True)["n"],
-                   books=0 if show_hidden else q("SELECT COUNT(*) n FROM books WHERE owner=?", (g.owner,), one=True)["n"],
-                   # ... and books: by title / author and by what's written in them
-                   book_hits=book_hits(term) if not show_hidden and term and not search_mode and not parsed and not wanted_tags else [],
-                   reading=reading_now() if not show_hidden and not term else [],
-                   # a search also shows matching 随记 among the videos
-                   note_hits=[] if search_mode or show_hidden else [notes.note_dict(r, [], []) for r in q("SELECT * FROM notes WHERE owner=? ORDER BY created DESC, id DESC",
-                                                                    (g.owner,)) if has_tags(json.loads(r["tags"] or "[]"), wanted_tags)][:50]
-                   if wanted_tags else
-                   [notes.note_dict(r, m, seen) for r, m, seen in
-                    search.notes_search(" ".join(parsed["keywords"]) if parsed and parsed["keywords"] else term, visual=visual)[:50]]
-                   if term else [],
-                   understood=search.understood(parsed) if parsed else None,
-                   parsed=parsed, search_interpretation=search_interpretation, notice=search_notice,
-                   partial=bool(parsed and out and out[0].get("partial")), cats=listed_cats, **search_page)
-    if (revealed() != search_reveal or request.headers.get('X-Privacy-Token') and not privacy_token()):
-        return jsonify(error='隐私权限已变化，请刷新'), 403
-    for key in ('hidden_ids', 'privacy_job_ids', 'source_hidden_ids', 'tag_aliases'):
-        g.pop(key, None)
-    if (hidden_ids() != mode_hidden or library_search.access_stamp(g.owner) != search_access or
-            revealed() != search_reveal or request.headers.get('X-Privacy-Token') and not privacy_token()):
-        return jsonify(error='隐藏内容设置已变化，请刷新'), 403
+    # A player opening one authorized item does not consume library-wide metadata.
+    # Keep the same final, live authorization checks as the regular response.
+    detail_only = (request.args.get('detail') == '1' and request.args.get('only') == '1'
+                   and request.args.get('ids', '').isascii() and request.args.get('ids', '').isdigit()
+                   and not term and not metadata_only and not compact)
+    if detail_only:
+        response = jsonify(jobs=out, storage_owner=g.owner)
+    else:
+        usage = None if deferred else shutil.disk_usage(MEDIA)
+        listed_subs, listed_cats = ([], {}) if deferred else (subs_list(), category_counts(owner_only=bool(search_mode)))
+        if search_mode and g.admin:
+            owned_subs = {r['id'] for r in q('SELECT id FROM subs WHERE owner=?', (g.owner,))}
+            listed_subs = [sub for sub in listed_subs if sub['id'] in owned_subs]
+        response = jsonify(jobs=out, job_stream=stream_boot, task_counts=stream_boot['task_counts'] if stream_boot else None, disk={"free": usage.free if usage else None, "total": usage.total if usage else None}, metadata_pending=deferred,
+                       storage_owner=g.owner, secure_url=PUBLIC_URL if PUBLIC_URL.startswith("https://") else None,
+                       features={"workspace_shell": workspace_shell_available(g.user), "content_search": bool(g.user and content_search.enabled() and not revealed()), "files": bool(g.user and file_browser.available(g.owner) and not revealed()), "ai": bool(LLM_API_KEY), "telegram": bool(TG_TOKEN), "note_sources": True}, admin=g.admin, user=g.user,
+                       privacy={"revealed": show_hidden}, external=g.external,  # no hidden counts on purpose
+                       subs=listed_subs, sub_interval=channels.SUB_INTERVAL,
+                       bili_cookie=channels.bili_cookie_state() if g.admin and not deferred else None, more=more, next_cursor=browse_page['cursor'] if browse_page else None,
+                       pagination_mode='cursor' if browse_page is not None else 'legacy',
+                       library_version=browse_page['revision'] if browse_page else None,
+                       page_scope=browse_page['scope'] if browse_page else None,
+                       notes=0 if show_hidden else q("SELECT COUNT(*) n FROM notes WHERE owner=?", (g.owner,), one=True)["n"],
+                       books=0 if show_hidden else q("SELECT COUNT(*) n FROM books WHERE owner=?", (g.owner,), one=True)["n"],
+                       # ... and books: by title / author and by what's written in them
+                       book_hits=book_hits(term) if not show_hidden and term and not search_mode and not parsed and not wanted_tags else [],
+                       reading=reading_now() if not deferred and not show_hidden and not term else [],
+                       # a search also shows matching 随记 among the videos
+                       note_hits=[] if search_mode or show_hidden else [notes.note_dict(r, [], []) for r in q("SELECT * FROM notes WHERE owner=? ORDER BY created DESC, id DESC",
+                                                                        (g.owner,)) if has_tags(json.loads(r["tags"] or "[]"), wanted_tags)][:50]
+                       if wanted_tags else
+                       [notes.note_dict(r, m, seen) for r, m, seen in
+                        search.notes_search(" ".join(parsed["keywords"]) if parsed and parsed["keywords"] else term, visual=visual)[:50]]
+                       if term else [],
+                       understood=search.understood(parsed) if parsed else None,
+                       parsed=parsed, search_interpretation=search_interpretation, notice=search_notice,
+                       partial=bool(parsed and out and out[0].get("partial")), cats=listed_cats, **search_page)
+    snapshot_updated = False
+    with read_connection.authorization_reader():
+        if browse_page is not None:
+            from . import browse_index
+            latest = browse_index.state()
+            snapshot_updated = not latest['ready'] or latest['revision'] != browse_page['revision']
+        if g.user:
+            current_user = q('SELECT admin FROM users WHERE name=?', (g.user,), one=True)
+            current_device = q('SELECT user FROM devices WHERE id=?', (g.device,), one=True)
+            if (not current_user or not current_device or current_device['user'] != g.user
+                    or bool(current_user['admin']) != g.admin):
+                return jsonify(error='账号权限已变化，请重新登录'), 403
+        permission_row = q('SELECT revision FROM browse_access WHERE owner=?',(permission_owner,),one=True)
+        if (permission_row['revision'] if permission_row else 0) != permission_revision:
+            return jsonify(error='访问范围已变化，请刷新'),403
+        if (revealed() != search_reveal or request.headers.get('X-Privacy-Token') and not privacy_token()):
+            return jsonify(error='隐私权限已变化，请刷新'), 403
+        for key in ('hidden_ids', 'privacy_job_ids', 'source_hidden_ids', 'tag_aliases'):
+            g.pop(key, None)
+        if (hidden_ids() != mode_hidden or library_search.access_stamp(g.owner) != search_access or
+                revealed() != search_reveal or request.headers.get('X-Privacy-Token') and not privacy_token()):
+            return jsonify(error='隐藏内容设置已变化，请刷新'), 403
+    if snapshot_updated:
+        # The first page is one real SQLite snapshot, not an appended mixture.
+        # New admissions can change layout while it is read. Keep authorized
+        # first content usable, explicitly mark it stale and disable its cursor.
+        if request.args.get('cursor') or read_connection.connection() is None:
+            return jsonify(error='片库已更新，请重新加载',refresh_required=True),409
+        data = response.get_json()
+        data.update(library_updated=True,next_cursor=None,more=False)
+        response = jsonify(data)
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -1359,6 +1512,66 @@ def subs_list():
                     "failed": c.get("failed", 0), "next": (r["checked"] or time.time()) + (channels.SUB_RETRY if r["error"] else channels.SUB_INTERVAL),
                     **({"owner_label": owner_label(r["owner"])} if g.admin else {})})
     return out
+
+
+@app.get('/api/library/series/<int:jid>')
+@read_connection.library_reader
+def library_series_page(jid):
+    """Paged library cards, with the same visibility scope as the library itself."""
+    from . import browse_index, library_search, native_series
+    if request.headers.get('X-Privacy-Token') and not privacy_token():
+        return jsonify(error='隐私权限已失效'),403
+    hidden, access, reveal = hidden_ids(), library_search.access_stamp(g.owner), revealed()
+    try:
+        limit = request.args.get('limit','30')
+        if not limit.isascii() or not limit.isdecimal():
+            raise browse_index.CursorError('分页参数无效',400)
+        page = browse_index.page(owner=g.owner,admin=g.admin,hidden=hidden,reveal=reveal,access=access,
+                                 members_of=jid,limit=int(limit),sort=request.args.get('sort','added'),
+                                 cursor=request.args.get('cursor',''))
+        if page is None:
+            return jsonify(error='片库正在更新，请稍后重试'),503
+    except browse_index.CursorError as error:
+        return jsonify(error=str(error)),error.status
+    ids = [item['job_id'] for item in page['items']]
+    rows = q('SELECT '+card_columns()+' FROM jobs WHERE id IN (SELECT value FROM json_each(?))',(json.dumps(ids),)) if ids else []
+    by_id = {row['id']:job_dict(row) for row in rows}
+    cards = [by_id[jid] for jid in ids if jid in by_id]
+    native_series.attach(cards)
+    media = library.card_media(cards)
+    watches = {row['job_id']:dict(row) for row in q('SELECT * FROM watch WHERE owner=? AND job_id IN (SELECT value FROM json_each(?))',
+                                                  (g.owner,json.dumps(ids)))} if ids else {}
+    for card in cards:
+        card['media'] = media.get(card['id'],[])
+        card['watch'] = watches.get(card['id'])
+        card['compact'] = True
+        card['privacy_editable'] = card.pop('owner',None) == g.owner
+        card.pop('files',None)
+    with read_connection.live():
+        if g.user:
+            user = q('SELECT admin FROM users WHERE name=?',(g.user,),one=True)
+            device = q('SELECT user FROM devices WHERE id=?',(g.device,),one=True)
+            if not user or not device or device['user'] != g.user or bool(user['admin']) != g.admin:
+                return jsonify(error='账号权限已变化，请重新登录'),403
+        for name in ('hidden_ids','privacy_job_ids','source_hidden_ids','tag_aliases'):
+            g.pop(name,None)
+        if hidden_ids() != hidden or library_search.access_stamp(g.owner) != access or revealed() != reveal:
+            return jsonify(error='访问范围已变化，请重新加载'),403
+        if request.headers.get('X-Privacy-Token') and not privacy_token():
+            return jsonify(error='隐私权限已失效'),403
+        latest = browse_index.state()
+        if not latest['ready'] or latest['revision'] != page['revision']:
+            return jsonify(error='片库已更新，请重新加载'),409
+    return jsonify(items=cards,total=page['total'],more=page['more'],next_cursor=page['cursor'],
+                   storage_owner=g.owner,page_scope=page['scope'],library_version=page['revision']),200,{'Cache-Control':'no-store'}
+
+
+@app.get('/api/library/metadata')
+def library_metadata():
+    """Existing scoped account/library statistics, fetched after the first cards."""
+    if request.args:
+        return jsonify(error='统计接口不接受搜索参数'), 400
+    return jobs(metadata_override=True)
 
 
 @app.post("/api/bilibili/cookies")
@@ -1508,6 +1721,23 @@ def compute_auth():
 
 def _worker():
     return str((request.get_json(silent=True) or {}).get("worker") or request.args.get("worker") or "")[:40] or None
+
+
+@app.route('/api/tasks/<int:tid>/compat', methods=['GET','POST'])
+def compat_transfer(tid):
+    if (denied := compute_auth()):
+        return denied
+    return compat_video.transfer(tid, _worker())
+
+
+@app.route('/play/<int:jid>/<int:part>/preview', methods=['GET','POST'])
+def playback_preview(jid, part):
+    return video_preview.serve(jid, part)
+
+
+@app.route('/play/<int:jid>/<int:part>/compat', methods=['GET','POST'])
+def compat_profile(jid, part):
+    return thumbnail_access.no_store(core.app.make_response(compat_video.profile(jid, part)))
 
 
 @app.post("/api/tasks/publish")
@@ -2216,15 +2446,31 @@ def similar_of(jid):
     if not visible(jid):
         return jsonify(error="not found"), 404
     out, skip = [], hidden_ids()
+    if jid in skip or request.args.get("evidence") != "1":
+        return jsonify(similar=[])
+    grams = None
     for r in q("SELECT * FROM similar WHERE a=? OR b=?", (jid, jid)):
         other = r["b"] if r["a"] == jid else r["a"]
         if not visible(other) or other in skip:
             continue
-        mine, theirs = (r["a_in_b"], r["b_in_a"]) if r["a"] == jid else (r["b_in_a"], r["a_in_b"])
+        fp = q("SELECT shingles, nframes FROM fingerprints WHERE job_id IN (?,?)", (jid, other))
+        if len(fp) != 2:
+            continue
+        if min(f["shingles"] for f in fp) >= 300:
+            if grams is None:
+                grams = search.transcript_grams(q("SELECT transcript FROM jobs WHERE id=?", (jid,), one=True)["transcript"])
+            peer = q("SELECT transcript FROM jobs WHERE id=?", (other,), one=True)
+            match = peer and search.transcript_match(grams, search.transcript_grams(peer["transcript"]))
+            if not match:
+                continue
+        else:
+            mine, theirs = (r["a_in_b"], r["b_in_a"]) if r["a"] == jid else (r["b_in_a"], r["a_in_b"])
+            if max(mine, theirs) < 0.8 or min(f["nframes"] for f in fp) < 10:
+                continue
+            match = dict(mine=mine, theirs=theirs, evidence=dict(method="frames"))
         row = q("SELECT title, analysis FROM jobs WHERE id=?", (other,), one=True)
-        rel = "same" if r["kind"] == "same" else "part_of" if mine >= theirs else "has_part"
-        out.append({"job": other, "rel": rel, "mine": mine, "theirs": theirs,
-                    "title": json.loads(row["analysis"] or "{}").get("title") or row["title"]})
+        if row:
+            out.append(dict(match, job=other, title=json.loads(row["analysis"] or "{}").get("title") or row["title"]))
     return jsonify(similar=out)
 
 
@@ -2410,8 +2656,10 @@ def subs_bilingual(jid, n):
     m = library.job_media(jid, n)
     pair = library.bilingual_pair(m) if m else None
     if not pair:
-        return "", 404
-    zh, en = library.srt_cues(pair[0]), library.srt_cues(pair[1])
+        return thumbnail_access.denied()
+    from . import media_access,media_metadata
+    try:zh,en=library.srt_cues(pair[0],text=media_access.text(pair[0],m['_access'])),library.srt_cues(pair[1],text=media_access.text(pair[1],m['_access']))
+    except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
 
     def ts(t):
         h, rem = divmod(t, 3600)
@@ -2427,44 +2675,64 @@ def subs_bilingual(jid, n):
                 j += 1
             said = " ".join(x for s, e, x in en[j:j + 4] if min(b, e) - max(a, s) > (e - s) / 2)
         out += [f"{ts(a)} --> {ts(b)}", t] + ([said] if said else []) + [""]
-    return Response("\n".join(out), mimetype="text/vtt")
+    return media_access.finish(Response("\n".join(out), mimetype="text/vtt"),m['_access'])
 
 
 @app.get("/hls/<int:jid>/<int:n>/<key>/<asset>")
-def play_hls(jid, n, key, asset):
-    from . import playback_cache
-    if asset not in ('index.m3u8', 'media.mp4') or not re.fullmatch(r'[0-9a-f]{64}', key):
-        return '', 404
-    media = library.job_media(jid, n)
-    if not media:
-        return '', 404
-    if playback_cache.ready(media['path']) != key:
-        return '', 409
-    directory = playback_cache.cache_root() / key
-    os.utime(directory, None)
-    if asset == 'media.mp4':
-        return send_file(directory / asset, mimetype='video/mp4', conditional=True)
-    # iOS's media process may omit page cookies; every range URL carries permission.
-    token = request.args.get('t') if library.token_ok(jid, n) else library.media_token(jid, n)
-    uri = f'/hls/{jid}/{n}/{key}/media.mp4?t={token}'
-    playlist = (directory / asset).read_text().replace('media.mp4', uri)
-    return Response(playlist, mimetype='application/vnd.apple.mpegurl', headers={'Cache-Control': 'private, no-store'})
+def play_hls(jid,n,key,asset):
+    from . import playback_cache,media_access,media_metadata
+    if asset not in ('index.m3u8','media.mp4') or not re.fullmatch('[0-9a-f]{64}',key):return thumbnail_access.denied()
+    item=library.job_media(jid,n)
+    if not item:return thumbnail_access.denied()
+    try:
+        if playback_cache.ready(item['path'])!=key:return thumbnail_access.no_store(Response('',409))
+        directory=playback_cache.cache_root()/key
+        os.utime(directory,None)
+        if asset=='media.mp4':return media_access.send(directory/asset,item['_access'],mime='video/mp4')
+        playlist=media_access.text(directory/asset,item['_access'])
+        for line in playlist.splitlines():
+            if line and not line.startswith('#') and line!='media.mp4':raise ValueError('invalid_playlist')
+            if '#EXT-X-KEY' in line or any(uri!='media.mp4' for uri in re.findall(r'''URI\s*=\s*["']?([^"',\s]+)''',line)):raise ValueError('invalid_playlist')
+        token=request.args.get('t','')
+        if not token.startswith('m2.'):token,_=media_access.mint(jid,n,item['path'])
+        uri=f'/hls/{jid}/{n}/{key}/media.mp4?t={token}'
+        return media_access.finish(Response(playlist.replace('media.mp4',uri),mimetype='application/vnd.apple.mpegurl'),item['_access'])
+    except (PermissionError,OSError,ValueError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
+
+
 
 
 @app.get("/play/<int:jid>/<int:n>")
 def play(jid, n):
+    from . import media_access,media_metadata
     m = library.job_media(jid, n)
     if not m:
-        return "", 404
+        return thumbnail_access.denied()
     path = Path(m["path"])
     if path.suffix.lower() in library.BROWSER_DIRECT:
-        return send_file(path, conditional=True)  # supports Range requests, so seeking works
+        try:return media_access.send(path,m['_access'])
+        except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
     # Browsers can't open MKV/AVI/TS (or APE/WMA): repackage once as MP4 into a cache and serve that with
     # Range support (iPhones refuse video without it). Video is copied; only odd audio gets re-encoded.
-    cached = library.remux_for_browser(path)
+    from . import playback_cache
+    try:cached,state=playback_cache.request_remux(m['_access'])
+    except (OSError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
     if cached:
-        return send_file(cached, conditional=True)
-    return "", 415
+        try:return media_access.send(cached,m['_access'],mime='video/mp4')
+        except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
+    response = jsonify(state=state)
+    response.status_code = 202 if state == 'pending' else 415
+    if state == 'pending': response.headers['Retry-After'] = '2'
+    return thumbnail_access.no_store(response)
+
+
+@app.get('/original/<int:jid>/<int:n>')
+def original_media(jid,n):
+    from . import media_access,media_metadata
+    item=library.job_media(jid,n)
+    if not item:return thumbnail_access.denied()
+    try:return media_access.send(item['path'],item['_access'],attachment=True)
+    except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
 
 
 @app.get("/castplay/<int:jid>/<int:n>/<path:name>")
@@ -2490,6 +2758,8 @@ def cast_start():
         jid, n = int(data.get("id")), int(data.get("part", 0))
     except (TypeError, ValueError):
         return jsonify(error="视频不对"), 400
+    try:thumbnail_access.check(jid,False)
+    except (PermissionError,ValueError):return jsonify(error='这个视频不能投屏'),404
     media = library.job_media(jid, n)
     row = q("SELECT title FROM jobs WHERE id=?", (jid,), one=True)
     if not media or not row:
@@ -2497,9 +2767,12 @@ def cast_start():
     base = CAST_URL or request.host_url.rstrip("/")
     if not re.match(r"^https?://", base):
         return jsonify(error="CAST_URL 要写成 http://地址:端口"), 500
-    token = library.media_token(jid, n)
+    from . import media_access,media_metadata
+    try:token,_=media_access.mint(jid,n,media['path'])
+    except (PermissionError,media_metadata.MediaMetadataError):return jsonify(error='这个视频不能投屏'),404
     media_url = f"{base}/castplay/{jid}/{n}/{urllib.parse.quote(Path(media['path']).stem[:120])}.mp4?t={token}"
-    thumb_url = f"{base}/thumb/{jid}?t={library.media_token(jid, 0)}"
+    try:thumb_url=thumbnail_access.cast_url(jid,base)
+    except (PermissionError,ValueError):return jsonify(error='这个视频不能投屏'),404
     mime = "audio/mpeg" if Path(media["path"]).suffix.lower() in AUDIO_EXT else "video/mp4"
     try:
         name = cast.start(str(data.get("device", "")), media_url, row["title"] or Path(media["path"]).stem, thumb_url, mime,
@@ -2529,18 +2802,22 @@ def cast_status():
 
 @app.get("/subs/<int:jid>/<int:n>/<int:k>")
 def subs(jid, n, k):
+    from . import media_access,media_metadata
     m = library.job_media(jid, n)
     if not m or not 0 <= k < len(m["subs"]):
-        return "", 404
-    text = Path(m["subs"][k]).read_text(errors="ignore")
+        return thumbnail_access.denied()
+    try:text=media_access.text(m['subs'][k],m['_access'])
+    except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
     if not text.startswith("WEBVTT"):  # SRT -> WebVTT: header + dot as the millisecond separator
         text = "WEBVTT\n\n" + re.sub(r"(\d\d:\d\d:\d\d),(\d\d\d)", r"\1.\2", text.replace("\r", ""))
-    return Response(text, mimetype="text/vtt")
+    return media_access.finish(Response(text,mimetype='text/vtt'),m['_access'])
 
 
 @app.get("/frame/<int:jid>/<int:n>")
 def frame(jid, n):
     """The frame `t` seconds into a video (a search found something there), cached."""
+    try:_,stamp=thumbnail_access.check(jid,False)
+    except (PermissionError,ValueError):return thumbnail_access.denied()
     m = library.job_media(jid, n)
     try:
         t = max(0.0, float(request.args.get("t", "0")))
@@ -2553,22 +2830,24 @@ def frame(jid, n):
         out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(t), "-i", m["path"], "-frames:v", "1", "-vf", "scale=640:-2",
                         str(out)], capture_output=True, timeout=60)
-    return send_file(out, max_age=86400) if out.exists() else ("", 404)
+    if not out.exists():return thumbnail_access.denied()
+    response=send_file(out,conditional=False,etag=False,max_age=0)
+    return thumbnail_access.finish(response,jid,stamp,False)
 
 
 @app.get("/thumb/<int:jid>")
 def thumb(jid):
-    row = q("SELECT thumb, files FROM jobs WHERE id=?", (jid,), one=True)
-    if not (library.token_ok(jid, 0) or visible(jid)) or not row:
-        return "", 404
+    try:row,stamp=thumbnail_access.check(jid)
+    except (PermissionError,ValueError):return thumbnail_access.denied()
     thumb = row["thumb"]
     if not thumb or not Path(thumb).exists():
         # the file was renamed or moved: use the cover that sits with the media now, and remember it
         thumb = next((f for f in json.loads(row["files"] or "[]") if f.endswith(".jpg") and Path(f).exists()), None)
         if not thumb:
-            return "", 404
+            return thumbnail_access.denied()
         q("UPDATE jobs SET thumb=? WHERE id=?", (thumb, jid))
-    return send_file(thumb, max_age=3600)
+    response=send_file(thumb,conditional=False,etag=False,max_age=0)
+    return thumbnail_access.finish(response,jid,stamp)
 
 
 def setup_app():
@@ -2583,7 +2862,7 @@ def setup_app():
 
 
 # The other modules, imported last: they import this one too, and are only used at run time
-from . import ask, board, books, cast, channels, core, heal, library, llm, notes, pipeline, search, tasks, weekly  # noqa: E402
+from . import ask, board, books, cast, channels, compat_video, video_preview, file_browser, content_search, core, heal, library, llm, note_sources, notes, pipeline, search, tasks, weekly  # noqa: E402
 __import__(__package__ + '.share')  # register sharing routes
 __import__(__package__ + '.devices')  # home television status and administration
 __import__(__package__ + '.directory_retired')  # collector retirement and upgrade cleanup

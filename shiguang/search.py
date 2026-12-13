@@ -256,6 +256,23 @@ MINHASH_N = 128
 _mh = {}
 
 
+def transcript_grams(text):
+    normalized = re.sub(r"[\W_]+", "", (text or "").casefold())
+    return {normalized[i:i + 6] for i in range(len(normalized) - 5)}
+
+
+def transcript_match(left, right):
+    """MinHash only nominates pairs. Never infer containment from a sampled union."""
+    if min(len(left), len(right)) < 300:
+        return None
+    common = left & right
+    if len(common) * 5 < min(len(left), len(right)) * 3:
+        return None
+    return dict(mine=len(common) / len(left), theirs=len(common) / len(right),
+                evidence=dict(method="text", count=len(common), current=len(left),
+                              other=len(right), examples=sorted(common)[:3]))
+
+
 def minhash(text):
     """(MinHash signature, number of distinct 6-character shingles) of what's said, punctuation and spaces dropped."""
     import numpy as np

@@ -50,7 +50,7 @@ FFMPEG = shutil.which("ffmpeg") or "/usr/local/Homebrew/bin/ffmpeg"  # launchd's
 OUTBOX = HERE / "outbox.jsonl"
 UNLOAD_AFTER = 600  # free the model's ~2 GB of memory after this long without work
 NAME = "mac-" + socket.gethostname().split(".")[0]
-CAPS = ["transcribe", "live_transcribe", "live_render", "cover", "frames", "note_media", "gpu"]
+CAPS = ["compat_video", "transcribe", "live_transcribe", "live_render", "cover", "frames", "note_media", "gpu"]
 PIC_CAPS = ["cover", "frames", "gpu"]  # the second loop's, while the Mac is idle (CPU: runs beside Whisper)
 IDLE_AFTER = 600  # seconds without keyboard / mouse before the Mac counts as idle
 CLIP = HERE / "models" / "clip" / "vision.onnx"  # the Pi's image model (same file: same vectors), copied over
@@ -457,7 +457,12 @@ def do_live_render(task):
     return {"rendered": True}
 
 
-HANDLERS = {"transcribe": do_transcribe, "live_transcribe": do_transcribe, "live_render": do_live_render,
+def do_compat_video(task):
+    import compat_video
+    return compat_video.run(task, http, PI, whoami(), FFMPEG, lambda: task_heartbeat(task))
+
+
+HANDLERS = {"compat_video": do_compat_video, "transcribe": do_transcribe, "live_transcribe": do_transcribe, "live_render": do_live_render,
             "cover": do_cover, "frames": do_frames, "note_media": do_note_media}
 
 

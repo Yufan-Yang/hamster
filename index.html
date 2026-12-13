@@ -33,7 +33,7 @@
   /* no double-tap-to-zoom (it swallows quick taps such as the avatar's triple tap); pinch zoom still works */
   html, button, a, .card { touch-action: manipulation; }
   .avatar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  body, button, input { font-family: "Pixel", "PingFang SC", monospace; font-size: 12px; line-height: 1.75;
+  body, button, input { font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 12px; line-height: 1.75;
                         -webkit-font-smoothing: none; -moz-osx-font-smoothing: unset; }
   a { color: inherit; text-decoration: none; }
   button { color: inherit; cursor: pointer; }
@@ -57,8 +57,8 @@
   .logo b { font-size: 24px; line-height: 1; font-weight: normal; color: var(--bg); background: var(--accent);
             border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 4px 8px 6px; letter-spacing: 2px; }
   .logo span { color: var(--muted); }
-  .search { flex: 1; max-width: 560px; margin: 0 auto; display: flex; }
-  .search input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 2px solid var(--ink); background: var(--panel);
+  .search { flex: 1; min-width: 0; max-width: 560px; margin: 0 auto; display: flex; }
+  .search input { flex: 1; min-width: 0; width: 0; height: 36px; padding: 0 12px; border: 2px solid var(--ink); background: var(--panel);
                   outline: none; box-shadow: inset 3px 3px 0 var(--soft); }
   .search input:focus { box-shadow: inset 3px 3px 0 var(--soft), 0 0 0 2px var(--yellow); }
   .right { display: flex; align-items: center; gap: 12px; flex: none; }
@@ -731,6 +731,9 @@ a.link {display: inline-block; max-width: 100%;}
 <link rel="stylesheet" href="/static/sources.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/ai_activity.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/player_series.css?v=20261024-v3">
+<link rel="stylesheet" href="/static/workspace_shell.css?v=20261212-v1">
+<link rel="stylesheet" href="/static/library_views.css?v=20261213-v2">
+<link rel="stylesheet" href="/static/transfers.css?v=20261212-v1">
 <link rel="stylesheet" href="/static/personal_collections.css?v=20261118-v1">
 <link rel="stylesheet" href="/static/library_updates.css?v=20261024-v1">
 <link rel="stylesheet" href="/static/steward.css?v=20261114-v1">
@@ -748,12 +751,14 @@ a.link {display: inline-block; max-width: 100%;}
   </form>
   <div class="right">
     <button class="btn plain" onclick="openAsk()" title="问拾光：用片库和随记回答问题">问</button>
+    <button class="btn plain" onclick="openTransfers()" style="min-height:44px">传输</button>
     <button class="btn" onclick="openAdd()">＋ 添加</button>
     <button class="avatar" id="avatar" onclick="avatarTap()" title="账号">登</button>
   </div>
 </header>
 
 <nav class="workspace-nav" id="workspaceNav" aria-label="主要功能"></nav>
+<button class="link" id="shellSwitch" hidden onclick="enableWorkspaceShell(true)">试用新版首页</button>
 <div class="castNotice" id="castNotice" hidden></div>
 </div>
 <main>
@@ -1084,6 +1089,13 @@ window.fetch = (url, opts = {}) => {
   return _fetch(url, opts).then(response => { if(owner !== storageOwner) throw Error('账号已切换'); return response; });
 };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function publicThumbnailURL(id){return '/thumb/'+Number(id)+'?v=20261213-assets1';}
+function privateImageAttributes(url,poster=false){
+  if(typeof authenticatedImageAttributes==='function')return authenticatedImageAttributes(url,poster);
+  const attribute=privacyToken && state.privacy?.revealed?'data-private-'+(poster?'poster':'image'):(poster?'poster':'src');
+  return attribute+'="'+esc(url)+'"';
+}
+function thumbnailAttributes(id,poster=false){return privateImageAttributes(publicThumbnailURL(id),poster);}
 const FOLDERS = {"Music Videos": "音乐MV", "Tutorials": "教程", "Talks": "演讲", "News": "新闻", "Gaming": "游戏",
                  "Sports": "体育", "Documentaries": "纪录片", "Vlogs": "Vlog", "Comedy": "搞笑", "Clips": "片段", "Other": "其他"};
 const LIBS = {"Movies": "电影", "TV": "剧集", "Music": "音乐", "Downloads": "文件"};
@@ -1095,15 +1107,25 @@ const ACTIVE = ["queued", "downloading", "processing"];
 
 let state = {jobs: [], user: null, admin: false}, query = "", chip = "all", watching = null, deviceFilter = null, castTimer = null, casting = null, castVolumeTimer = null;
 let castQueue = Promise.resolve();
+let watchReturnContext = null;
 let selecting = false, selected = new Set(), shown = [], cardHtml = [], lastBody = "";
-let workspaceLoaded = false, workspaceLoading = false, workspaceError = "";
+let workspaceLoaded = false, workspaceLoading = false, workspaceSlow = false, workspaceError = "";
 let videoSort = lsGet("videoSort", "added");
 let storageOwner = lsGet("shiguangOwner", "unidentified"), refreshEpoch = 0, notesEpoch = 0, booksEpoch = 0, refreshController = null;
 const privateKey = (key, owner = storageOwner) => `${key}:${owner}`;
 function setStorageOwner(owner) {
   if (!owner || owner === storageOwner) return;
+  if (typeof closeFiles==='function') closeFiles();
+  if (typeof closeContentSearch==='function') closeContentSearch();
+  if (typeof resetPrivateAssets==='function') resetPrivateAssets();
+  clearPrivateWatch();
   if (typeof resetLearningMap === 'function') resetLearningMap();
+  resetSubscriptionPauses();
   lsSet(privateKey('noteDraft'), $('#noteText').value);
+  resetLibraryMetadata(); resetLibraryPages();
+  if (typeof resetJobChanges === 'function') resetJobChanges();
+  if (typeof resetTransfers === 'function') resetTransfers();
+  if (typeof resetLibraryQuery === 'function') resetLibraryQuery();
   storageOwner = owner; lsSet('shiguangOwner', owner);
   if (typeof stopIntro === 'function') stopIntro();
   if (typeof stopRecap === 'function') stopRecap();
@@ -1120,7 +1142,9 @@ function setStorageOwner(owner) {
   ++removeEpoch; $('#removeGo').disabled = false;
   cancelPrivacySelection(); ++privacyMenuEpoch; ++privateViewEpoch;
   ++notesEpoch; ++booksEpoch; ++watchOpenEpoch;
+  ++readerOpenEpoch; readerReturnContext = null;
   if (rd.id) rdClose(true, true);
+  watchReturnContext = null;
   watching = null; casting = null; clearTimeout(castTimer);
   $('#watchBody').querySelectorAll('video,audio').forEach(el => {el.pause();el.removeAttribute('src');});
   $('#watch').hidden = true;
@@ -1145,6 +1169,7 @@ function setStorageOwner(owner) {
   updatePrivacySelectionVisibility();
   state = {jobs: [], user: null, admin: false}; $('#grid').innerHTML = ''; $('#grid').dataset.ids = '';
   workspaceLoaded = false; workspaceError = "";
+  if (typeof resetWorkspaceShell === 'function') resetWorkspaceShell();
   for (const el of document.querySelectorAll('.sheet-bg:not([hidden])')) hide(el);
 }
 window.addEventListener('storage', e => {
@@ -1156,6 +1181,8 @@ const openSeries = new Set();
 
 // Close a sheet / the watch page with a short exit animation instead of vanishing
 function hide(el, after) {
+  if (el?.id === "shellMenu" && typeof closeShellMenu === "function") {closeShellMenu();return;}
+  if (el?.id === "transferSheet" && typeof closeTransfers === "function") {closeTransfers();return;}
   if (el?.id === "learningMapSheet" && typeof resetLearningMap === 'function') { resetLearningMap(); return; }
   if (el?.id === "learningSheet") cancelLearningPlan();
   if (el?.id === "crawlSheet" && typeof suspendCrawl === 'function') suspendCrawl();
@@ -1167,8 +1194,9 @@ function hide(el, after) {
   if (el?.id === "stewardSheet" && typeof resetSteward === 'function') resetSteward();
   if (el?.id === "privacySheet") { cancelPrivacySelection(); ++privacyMenuEpoch; }
   if (!el || el.hidden || el.classList.contains("closing")) return;
+  const closeEpoch = el.closeEpoch = (el.closeEpoch || 0) + 1;
   el.classList.add("closing");
-  setTimeout(() => { el.hidden = true; el.classList.remove("closing"); after && after(); if (el.id === 'crawlSheet') schedule(); }, 170);
+  setTimeout(() => { if (el.closeEpoch !== closeEpoch) return; el.hidden = true; el.classList.remove("closing"); after && after(); if (el.id === 'crawlSheet') schedule(); }, 170);
 }
 function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 3000); }
 // Escape, then highlight the search term
@@ -1237,6 +1265,10 @@ function seriesOf(j) {
 function seriesItems(jobs) {
   const groups = new Map(), items = [];
   for (const j of jobs) {
+    if (j.series_summary) {
+      items.push({group:{key:j.series_summary.key,name:j.series_summary.name,jobs:[j],summary:j.series_summary}});
+      continue;
+    }
     const name = seriesOf(j), key = j.series_key || name.toLocaleLowerCase("zh-CN").replace(/[\s·:：\-_]/g, "");
     if (!key) { items.push({j}); continue; }
     if (!groups.has(key)) {
@@ -1245,19 +1277,76 @@ function seriesItems(jobs) {
     }
     groups.get(key).jobs.push(j);
   }
-  return items.map(x => x.group && x.group.jobs.length === 1 ? {j: x.group.jobs[0]} : x);
+  return items.map(x => x.group && !x.group.summary && x.group.jobs.length === 1 ? {j: x.group.jobs[0]} : x);
 }
 function toggleSeries(el) {
   if (el.open) openSeries.add(el.dataset.series);
   else openSeries.delete(el.dataset.series);
 }
+async function loadSummaryEpisodes(el, id, action = 'first') {
+  if (!el.open || !el.isConnected) return;
+  const owner = storageOwner, privacy = privateViewEpoch;
+  const s = el._summaryPage ||= {history:[''],position:0,next:null,loaded:false,loading:false,scope:null,version:null};
+  if (s.loading && !s.controller?.signal.aborted) return;
+  const sequence = s.sequence = (s.sequence || 0)+1;
+  const position = action === 'next' ? s.position+1 : action === 'previous' ? Math.max(0,s.position-1) : 0;
+  const cursor = action === 'next' ? s.next : s.history[position] || '';
+  if (action === 'next' && !cursor) return;
+  const status = el.querySelector('.series-status'), grid = el.querySelector('.series-grid'), pager = el.querySelector('.series-pager');
+  s.loading = true;
+  status.textContent = '正在加载分集…';
+  const controller = new AbortController(); s.controller = controller;
+  const timeout = setTimeout(() => controller.abort(),10000);
+  try {
+    const params = new URLSearchParams({limit:'30',sort:videoSort});
+    if (cursor) params.set('cursor',cursor);
+    const response = await fetch('/api/library/series/'+id+'?'+params,{signal:controller.signal});
+    const data = await response.json();
+    if (s.sequence !== sequence || !el.isConnected || owner !== storageOwner || privacy !== privateViewEpoch || !el.open) return;
+    if (!response.ok) {
+      if ([403,404,409].includes(response.status)) {
+        grid.innerHTML = ''; pager.innerHTML = ''; s.loaded = false; s.history=['']; s.position=0; s.scope=null; s.version=null;
+      }
+      if (response.status === 403) { resetPrivateViews(); refresh(); return; }
+      throw Error(data.error || '分集加载失败，请重试');
+    }
+    if (data.storage_owner !== owner || !Array.isArray(data.items)) throw Error('分集列表已失效，请重试');
+    if (action !== 'first' && (s.scope !== data.page_scope || s.version !== data.library_version)) throw Error('合集已更新，请重新展开');
+    s.scope = data.page_scope; s.version = data.library_version;
+    s.position = position; s.history[position] = cursor; s.next = data.next_cursor; s.loaded = true;
+    // Every episode opens through the existing full-detail permission check.
+    grid.innerHTML = data.items.map(job => card(job)).join('');
+    pager.innerHTML = `<button type="button" ${position ? '' : 'disabled'} onclick="loadSummaryEpisodes(this.closest('details'),${id},'previous')">上一页</button>
+      <span>第 ${position+1} 页 · 共 ${Number(data.total)} 个视频</span>
+      <button type="button" ${data.more ? '' : 'disabled'} onclick="loadSummaryEpisodes(this.closest('details'),${id},'next')">下一页</button>`;
+    status.textContent = '';
+  } catch (error) {
+    if (s.sequence !== sequence || !el.isConnected || owner !== storageOwner || privacy !== privateViewEpoch || !el.open) return;
+    status.innerHTML = `${esc(error.name === 'AbortError' ? '加载已停止，可以重试' : error.message)} <button type="button" onclick="loadSummaryEpisodes(this.closest('details'),${id},'first')">重新加载</button>`;
+    s.loaded = false;
+  } finally { clearTimeout(timeout); if (s.sequence === sequence) s.loading=false; }
+}
+function toggleSummarySeries(el, id) {
+  toggleSeries(el);
+  if (el.open) loadSummaryEpisodes(el,id);
+  else el._summaryPage?.controller?.abort();
+}
+
 function seriesCard(g) {
+  if (g.summary) {
+    const first = g.jobs[0];
+    return `<details class="series" data-series="${esc(g.key)}" data-revision="${Number(g.summary.revision)}"${openSeries.has(g.key) ? ' open' : ''} ontoggle="toggleSummarySeries(this,${first.id})">
+      <summary>${esc(g.name)}${first.thumb ? `<img class="series-cover" ${thumbnailAttributes(first.id)} alt="" loading="lazy">` : ''}
+        <span class="meta">${Number(g.summary.count)} 个视频 · 展开 / 收起</span></summary>
+      <div class="series-status" role="status"></div><div class="grid series-grid"></div><div class="series-pager"></div></details>`;
+  }
+
   const first = g.jobs[0], done = g.jobs.filter(j => j.watch && j.watch.done).length;
   // render() already applies the selected library order before grouping.
   // Episode metadata must not silently override that choice inside a series.
   const jobs = g.jobs;
   return `<details class="series" data-series="${esc(g.key)}"${openSeries.has(g.key) ? " open" : ""} ontoggle="toggleSeries(this)">
-    <summary>${esc(g.name)}${first.thumb ? `<img class="series-cover" src="/thumb/${first.id}" alt="" loading="lazy">` : ""}
+    <summary>${esc(g.name)}${first.thumb ? `<img class="series-cover" ${thumbnailAttributes(first.id)} alt="" loading="lazy">` : ""}
       <span class="meta">${g.jobs.length} 个视频${done ? ` · 已看完 ${done} 个` : ""} · 展开 / 收起</span></summary>
     ${jobs.some(j => j.status === "done") ? `<button class="series-learning-map" onclick="openLearningMap(${jobs.find(j => j.status === 'done').id}, 'series')">合集学习导图</button>` : ''}
     <div class="grid series-grid">${jobs.map(j => card(j)).join("")}</div>
@@ -1273,8 +1362,8 @@ function renderChips() {
   // categories: counted over the whole library on the Pi (the list only holds a page of the newest)
   const counts = {...(state.cats || {})};
   if (!state.cats) state.jobs.forEach(j => { const c = category(j); if (c) counts[c] = (counts[c] || 0) + 1; });
-  const active = state.jobs.filter(downloadActive).length;
-  const failed = state.jobs.filter(j => j.status === "failed" && !waitingDownloadRetry(j)).length;
+  const active = state.task_counts?.active ?? state.jobs.filter(downloadActive).length;
+  const failed = state.task_counts?.failed ?? state.jobs.filter(j => j.status === "failed" && !waitingDownloadRetry(j)).length;
   const primary = [["all", "片库"], ["live", "直播切片"], ["notes", "随记"], ["books", "书架"], ["subs", "追更"]];
   const workspace = chip.startsWith("sub:") ? "subs" : primary.some(([key]) => key === chip) ? chip : "all";
   const navHtml = primary.map(([key, label]) => `<button class="chip${workspace === key ? " on" : ""}" aria-pressed="${workspace === key}" onclick="setChip('${key}')">${label}</button>`).join("");
@@ -1323,24 +1412,26 @@ function syncSearchControl() {
 }
 function renderWorkspaceStatus() {
   const box = $("#workspaceStatus"), firstLoad = !workspaceLoaded && workspaceLoading;
-  box.hidden = !workspaceError && !firstLoad;
+  box.hidden = !workspaceError && !firstLoad && !workspaceSlow && !libraryPages.pending;
   box.classList.toggle("error", !!workspaceError);
   $("#workspaceStatusText").textContent = workspaceError
     ? (query && typeof mainSearchAvailable === 'function' && mainSearchAvailable() ? '片库搜索失败：' + workspaceError : workspaceLoaded ? "连接暂时中断，当前内容已保留。联网后会自动恢复，也可以手动重试。" : "暂时无法加载内容。请检查连接后重试。")
-    : "正在加载你的内容…";
-  $("#workspaceRetry").hidden = !workspaceError;
-  $("#workspaceRetry").disabled = workspaceLoading;
-  $("#workspaceRetry").textContent = workspaceLoading ? "正在连接…" : "重新连接";
+    : libraryPages.pending ? "片库有新内容，重新加载后可继续浏览。" : workspaceSlow ? "加载比平时慢，你可以继续浏览已有内容或重新加载。" : "正在加载你的内容…";
+  $("#workspaceRetry").hidden = !workspaceError && !workspaceSlow && !libraryPages.pending;
+  $("#workspaceRetry").disabled = workspaceLoading && !workspaceSlow;
+  $("#workspaceRetry").textContent = workspaceSlow || libraryPages.pending ? "重新加载" : workspaceLoading ? "正在连接…" : "重新连接";
   $("#grid").setAttribute("aria-busy", String(workspaceLoading));
+  $("#more").disabled = workspaceLoading || libraryPages.pending;
 }
 function setChip(k) {
+  if (typeof shellChipChanged === 'function') shellChipChanged(k);
   if (k === "device" && chip === "device") { deviceFilter = null; k = "all"; }  // click the device chip again to clear it
   if (k === "all") deviceFilter = null;
   if (k.startsWith("sub:") && chip === k) k = "subs";  // click the uploader chip again: back to the list
   const isCat = x => !!(FOLDERS[x] || LIBS[x]);
   const refetch = k.startsWith("sub:") || chip.startsWith("sub:") || k === "notes" || k === "books" || chip === "books" || k === "live" || chip === "live" || isCat(k) || isCat(chip) || !!query;
   clearTimeout(searchTimer); $("#search").value = query;
-  chip = k; pageLimit = 100; saveNavigation(true); render();
+  chip = k; pageLimit = 30; saveNavigation(true); render();
   updateSearchOptions();
   if (k === "live" && liveData) loadLive();
   if (refetch) { lastBody = ""; refresh(); }
@@ -1367,8 +1458,8 @@ function card(j, clearableWatch = false) {
   else if (j.status === "cancelled") over = `<span class="badge left bad">已取消</span>`;
   else if (j.missing) over = `<span class="badge left bad">文件已删除</span>`;
   // a search that found it by how a moment looks shows that moment as the cover
-  const cover = j.frame ? `<img src="/frame/${j.id}/${j.frame.part}?t=${j.frame.t}" alt="" loading="lazy">`
-    : j.thumb ? `<img src="/thumb/${j.id}" alt="" loading="lazy">` : `<div class="ph">${m && m.audio ? "♪" : "▶"}</div>`;
+  const cover = j.frame ? `<img ${privateImageAttributes(`/frame/${j.id}/${j.frame.part}?t=${j.frame.t}`)} alt="" loading="lazy">`
+    : j.thumb ? `<img ${thumbnailAttributes(j.id)} alt="" loading="lazy">` : `<div class="ph">${m && m.audio ? "♪" : "▶"}</div>`;
   const badge = m && m.duration ? `<span class="badge">${dur(m.duration)}</span>` : "";
   const parts = (j.media || []).length > 1 ? `<span class="badge left">${j.media.length} 个视频</span>` : "";
   const meta = [category(j) ? catName(category(j)) : null, ago(j.created), subOf(j) ? "追更 · " + subOf(j).name : phone(j),
@@ -1387,10 +1478,10 @@ function card(j, clearableWatch = false) {
   else if (typeof libraryUpdateFor === 'function' && libraryUpdateFor(j.id)) over += `<span class="badge tr">新内容</span>`;
   else if (w && w.dur && w.pos >= 5) over += `<div class="watched"><div style="width:${Math.min(100, w.pos / w.dur * 100).toFixed(1)}%"></div></div>`;
   const dismiss = clearableWatch ? `<button type="button" class="clear-watch" title="从继续观看移除" aria-label="从继续观看移除" onclick="event.stopPropagation(); dismissWatch(${j.id})">×</button>` : "";
-  return `<div class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
+  return `<div data-job="${Number(j.id)}" class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
     ${dismiss}
     ${picking}<div class="cover">${cover}${badge}${parts}${over}</div>
-    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
+    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><button type="button" class="card-open" aria-label="${selecting ? '选择' : j.status==='done' ? '播放' : '查看'} ${esc(titleOf(j))}" onclick="event.stopPropagation();${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ''})`}">${selecting ? '选择' : j.status==='done' ? '播放' : '查看'}</button><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
   </div>`;
 }
 
@@ -1455,7 +1546,7 @@ function render() {
       return (!ay - !by) || ay.localeCompare(by, "zh-CN") || String(titleOf(a)).localeCompare(String(titleOf(b)), "zh-CN") || b.id - a.id;
     },
   };
-  if (!query || videoSort !== "added") jobs.sort(videoSorts[videoSort] || videoSorts.added);
+  if (state.pagination_mode !== "cursor" && (!query || videoSort !== "added")) jobs.sort(videoSorts[videoSort] || videoSorts.added);
   shown = jobs;
   const resume = chip === "all" && !query && !selecting
     ? state.jobs.filter(j => j.watch && !j.watch.done && !j.watch.resume_dismissal && j.watch.pos >= 5 && j.status === "done").sort((a, b) => b.watch.at - a.watch.at).slice(0, 8) : [];
@@ -1465,9 +1556,9 @@ function render() {
   // 继续阅读: books you're in the middle of
   const reading = chip === "all" && !query && !selecting ? state.reading || [] : [];
   $("#contRead").hidden = !reading.length;
-  const readHtml = reading.map(b => `<div class="card book" onclick="openReader(${b.id})"><div class="bcover">${b.cover ? `<img src="/bookcover/${b.id}?v=${b.version}" alt="" loading="lazy" style="object-fit:contain;background:var(--soft)">` : bookCoverHtml(b)}
+  const readHtml = reading.map(b => `<div class="card book" data-book="${Number(b.id)}" onclick="openReader(${b.id})"><div class="bcover">${b.cover ? `<img src="/bookcover/${b.id}?v=${b.version}" alt="" loading="lazy" style="object-fit:contain;background:var(--soft)">` : bookCoverHtml(b)}
       <div class="watched"><div style="width:${Math.min(100, b.read.pct * 100).toFixed(1)}%"></div></div></div>
-      <div class="info"><div class="title">${esc(b.title)}</div><div class="meta">读到 ${pctStr(b.read.pct)} · ${esc(ago(b.read.at))}</div></div></div>`).join("");
+      <div class="info"><div class="title">${esc(b.title)}</div><button class="card-open" type="button" aria-label="继续阅读 ${esc(b.title)}" onclick="event.stopPropagation();openReader(${Number(b.id)})">继续阅读</button><div class="meta">读到 ${pctStr(b.read.pct)} · ${esc(ago(b.read.at))}</div></div></div>`).join("");
   if ($("#controwRead").dataset.html !== readHtml) { $("#controwRead").innerHTML = readHtml; $("#controwRead").dataset.html = readHtml; }
   // Patch only the cards that changed, so covers don't reload and the page doesn't flash
   const items = mixNotes ? [...(state.book_hits || []).map(b => ({b})),
@@ -1504,7 +1595,9 @@ function render() {
   const voice = $('#recBtn');
   if (!recorder) {voice.textContent = navigator.mediaDevices && window.MediaRecorder ? '语音' : '导入语音';voice.title = navigator.mediaDevices ? '录制语音' : '选择音频文件，或使用键盘语音输入';}
   renderAvatar();
+  if (typeof renderWorkspaceShell === 'function') renderWorkspaceShell();
   if (typeof renderMainSearch === 'function') renderMainSearch();
+  if (typeof renderLibraryQuery === 'function') renderLibraryQuery();
 }
 function renderAvatar() {
   $("#privState").innerHTML = privacyToken && (state.privacy || {}).revealed
@@ -1515,6 +1608,121 @@ function renderAvatar() {
   if (watching) updateWatchStatus();
 }
 
+// Only numeric milestones and a random correlation ID leave the browser.
+const libraryBootTimings = {script_ready: performance.now(), longtask_ms: 0};
+try {
+  if (typeof PerformanceObserver !== 'undefined') {
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) libraryBootTimings.longtask_ms += entry.duration;
+    }).observe({type: 'longtask', buffered: true});
+  }
+} catch (_) { /* Older Safari does not expose long-task observations. */ }
+function libraryTiming(enabled) {
+  let id = '';
+  try { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); }
+  catch (_) {
+    // Correlation only; this value is never used as an authentication token.
+    id = Array.from({length:32}, () => Math.floor(Math.random()*16).toString(16)).join('');
+  }
+  // Navigation-relative timings from later filters must never count as first paint.
+  const sample = {id, started: performance.now(), initial: enabled && !libraryTiming.claimed ? 1 : 0};
+  if (enabled) libraryTiming.claimed = true;
+  let finished = false;
+  function send(outcome) {
+    if (!enabled) return;
+    try {
+      const scripts = performance.getEntriesByType?.('resource')?.filter(entry => entry.initiatorType === 'script') || [];
+      const script_wait_ms = scripts.reduce((max, entry) => Math.max(max, entry.duration), 0);
+      const data = {...libraryBootTimings, ...sample, script_wait_ms, outcome, finished_ms: performance.now()};
+      navigator.sendBeacon?.('/api/performance/client', new Blob([JSON.stringify(data)], {type:'application/json'}));
+    } catch (_) { /* Diagnostics must never prevent browsing. */ }
+  }
+  return {id, mark(name) { sample[name] = performance.now(); }, finish(outcome) {
+    if (finished) return;
+    finished = true;
+    if (document.hidden) { send('hidden'); return; }
+    if (outcome !== 'ready' && outcome !== 'empty') { send(outcome); return; }
+    // Hidden tabs can suspend animation frames indefinitely.
+    let delivered = false;
+    const complete = () => {
+      if (delivered) return;
+      delivered = true;
+      clearTimeout(timer);
+      sample.painted = performance.now();
+      send(document.hidden ? 'hidden' : outcome);
+    };
+    const timer = setTimeout(() => {
+      if (delivered) return;
+      delivered = true;
+      send(document.hidden ? 'hidden' : 'paint_timeout');
+    }, 2000);
+    requestAnimationFrame(() => requestAnimationFrame(complete));
+  }};
+}
+
+let libraryPages = {key:'', version:null, scope:null, next:null, more:false, count:0, pending:false};
+function libraryPageKey() { return JSON.stringify([storageOwner, chip, videoSort, query, privateViewEpoch, selecting]); }
+function resetLibraryPages() { libraryPages = {key:'',version:null,scope:null,next:null,more:false,count:0,pending:false}; }
+function useLibraryCursor() { return !query && !selecting && !['books','notes','live','subs','active','failed','device'].includes(chip); }
+function applyLibraryPage(next, options) {
+  if (next.pagination_mode !== 'cursor') { resetLibraryPages(); return next; }
+  const key = libraryPageKey(), sameScope = key === libraryPages.key && next.page_scope === libraryPages.scope;
+  const sameVersion = sameScope && next.library_version === libraryPages.version;
+  if (options.append && !sameVersion) throw Error('片库已变化，请重新加载后继续浏览');
+  if (options.background && sameScope && !sameVersion && libraryPages.count > 1) {
+    libraryPages.pending = true;
+    renderWorkspaceStatus();
+    return null;
+  }
+  if (sameVersion && (options.append || libraryPages.count > 1)) {
+    const jobs = new Map(state.jobs.filter(job => job.status === 'done' && job.page_item).map(job => [job.id,job]));
+    for (const job of next.jobs) {
+      const previous = jobs.get(job.id);
+      if (job.page_item || previous) jobs.set(job.id, previous && job.resume_only ? {...job,resume_only:false,page_item:true, ...(previous.series_summary ? {series_summary:previous.series_summary} : {})} : job);
+    }
+    next.jobs = [...next.jobs.filter(job => job.status !== 'done'), ...jobs.values(),
+      ...next.jobs.filter(job => job.status === 'done' && !job.page_item && !jobs.has(job.id))];
+    if (!options.append && !next.library_updated) { next.next_cursor = libraryPages.next; next.more = libraryPages.more; }
+  }
+  libraryPages = {key, scope:next.page_scope, version:next.library_version, next:next.next_cursor,
+    more:next.more, count:sameVersion ? libraryPages.count + (options.append ? 1 : 0) : 1, pending:!!next.library_updated};
+  return next;
+}
+
+let libraryMetadataFlight = null, libraryMetadataEpoch = 0, libraryMetadataAt = 0;
+function resetLibraryMetadata() {
+  ++libraryMetadataEpoch;
+  libraryMetadataFlight?.controller.abort();
+  libraryMetadataFlight = null; libraryMetadataAt = 0;
+}
+function loadLibraryMetadata() {
+  if (Date.now() - libraryMetadataAt < 60000) return Promise.resolve();
+  if (libraryMetadataFlight) return libraryMetadataFlight.promise;
+  const owner = storageOwner, token = privacyToken, revealed = !!state.privacy?.revealed;
+  const epoch = libraryMetadataEpoch, controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  const flight = {controller};
+  flight.promise = (async () => {
+    try {
+      const response = await fetch('/api/library/metadata', {signal: controller.signal});
+      if (!response.ok) return;
+      const data = await response.json();
+      if (epoch !== libraryMetadataEpoch || owner !== storageOwner || token !== privacyToken
+          || data.storage_owner !== owner || !!data.privacy?.revealed !== revealed) return;
+      for (const key of ['cats','disk','subs','reading','notes','books','bili_cookie']) state[key] = data[key];
+      state.metadata_pending = false;
+      libraryMetadataAt = Date.now();
+      render();
+    } catch (_) { /* Statistics retry on a later refresh; visible cards remain usable. */ }
+    finally {
+      clearTimeout(timeout);
+      if (libraryMetadataFlight === flight) libraryMetadataFlight = null;
+    }
+  })();
+  libraryMetadataFlight = flight;
+  return flight.promise;
+}
+
 async function refresh(options = {}) {
   if (options.background && !options.explicitSearch && typeof crawlVisible === 'function' && crawlVisible()) return;
   if (typeof queueMainLibraryRefresh === 'function' && mainSearchAvailable() && (query || hasMainLibraryFlight()))
@@ -1522,13 +1730,21 @@ async function refresh(options = {}) {
   return refreshNow(options);
 }
 async function refreshNow(options = {}) {
+  const timing = libraryTiming(!options.background);
   const epoch = ++refreshEpoch;
   const requestOwner = storageOwner;
   const searchRequest = typeof mainLibraryRequest === 'function' ? mainLibraryRequest(options.explicitSearch === true) : null;
   refreshController?.abort(); const controller = new AbortController(); refreshController = controller;
-  workspaceLoading = true; renderWorkspaceStatus();
+  workspaceSlow = false; workspaceLoading = true; renderWorkspaceStatus();
+  let timedOut = false;
+  const slowTimer = setTimeout(() => { if (epoch === refreshEpoch) { workspaceSlow = true; renderWorkspaceStatus(); } }, 2000);
+  const deadlineTimer = setTimeout(() => { timedOut = true; controller.abort(); }, 10000);
   try {
     const params = new URLSearchParams({compact:"1"});
+    if (useLibraryCursor()) {
+      params.set('defer_metadata', '1'); params.set('browse', '1');
+      if (options.append && libraryPages.key === libraryPageKey() && libraryPages.next) params.set('cursor', libraryPages.next);
+    }
     if (chip === 'live') params.set('metadata', '1');
     if (searchRequest) {
       for (const [key, value] of Object.entries(searchRequest.params)) params.set(key, value);
@@ -1538,24 +1754,45 @@ async function refreshNow(options = {}) {
     if (FOLDERS[chip] || LIBS[chip]) params.set("cat", chip);  // the whole category, not a page of the newest
     if (videoSort !== "added") params.set("sort", videoSort);
     if (!searchRequest && query && smartSearch && !exactSearch) params.set("nl", "1");
-    if (pageLimit > 100 && !searchRequest?.pageKey) params.set("limit", pageLimit);
+    if (!searchRequest?.pageKey) params.set("limit", useLibraryCursor() && state.pagination_mode === "cursor" ? 30 : pageLimit);
     if (visualSearch) params.set('visual', '1');
-    const response = await fetch("/api/jobs" + (params.size ? "?" + params : ""), {signal: controller.signal});
+    let response;
+    for (let attempt=0; attempt<2; attempt++) {
+      if (epoch !== refreshEpoch || requestOwner !== storageOwner) { timing.finish('cancelled'); return; }
+      response = await fetch("/api/jobs" + (params.size ? "?" + params : ""), {signal: controller.signal, headers: {"X-Request-ID": timing.id}});
+      timing.mark("headers");
+      if (response.status !== 409 || options.append || attempt === 1) break;
+      const changed = await response.json().catch(() => ({}));
+      if (!changed.refresh_required) throw Error(changed.error || '加载失败');
+      // A semantic update can race the first-page snapshot. Retry once inside
+      // the original 10s deadline; appending still requires an explicit reset.
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      if (response.status === 403 && epoch === refreshEpoch && requestOwner === storageOwner && typeof clearMainSearchPermission === 'function') { clearMainSearchPermission(error.error); return; }
+      if (response.status === 403 && epoch === refreshEpoch && requestOwner === storageOwner && typeof clearMainSearchPermission === 'function') { timing.finish('permission'); clearMainSearchPermission(error.error); return; }
+      if (response.status === 409 && options.append) { resetLibraryPages(); state.jobs=[]; lastBody=''; render(); }
       throw Error(error.error || '加载失败');
     }
     const body = await response.text();
-    if (epoch !== refreshEpoch || requestOwner !== storageOwner) return;
+    if (epoch !== refreshEpoch || requestOwner !== storageOwner) { timing.finish('cancelled'); return; }
     let next = JSON.parse(body);
+    timing.mark("parsed");
     if (state.privacy?.revealed && !next.privacy?.revealed && typeof resetPrivateViews === 'function') resetPrivateViews();
     if (searchRequest && typeof applyMainLibraryResult === 'function') next = applyMainLibraryResult(next, searchRequest);
     setStorageOwner(next.storage_owner);
+    if (next.metadata_pending) {
+      for (const key of ['cats','disk','subs','reading','notes','books','bili_cookie']) {
+        if (state[key] !== undefined) next[key] = state[key];
+      }
+    }
+    if (typeof acceptJobCursor === 'function') acceptJobCursor(next);
+    next = applyLibraryPage(next, options);
+    if (!next) { schedule(); return; }
     workspaceLoaded = true; workspaceError = "";
     if (chip === "notes") loadNotes();
     if (chip === "books") loadBooks();
-    const renderedBody = searchRequest ? JSON.stringify(next) : body;
+    const renderedBody = searchRequest || next.pagination_mode === "cursor" ? JSON.stringify(next) : body;
     if (renderedBody !== lastBody) {  // nothing changed: leave the page alone
       lastBody = renderedBody;
       state = next;
@@ -1567,11 +1804,14 @@ async function refreshNow(options = {}) {
     } else if (state.jobs.some(waitingDownloadRetry)) {
       render(); // Refresh retry countdowns even when the stored job row is unchanged.
     }
+    if (next.metadata_pending) loadLibraryMetadata();
     if (typeof refreshLibraryUpdates === 'function') refreshLibraryUpdates();
     if (typeof refreshStewardSummary === 'function') refreshStewardSummary();
   } catch (e) {
-    if (epoch !== refreshEpoch || e.name === 'AbortError') return;
-    workspaceError = e.message || "连接中断";
+    if (epoch !== refreshEpoch || e.name === 'AbortError' && !timedOut) { timing.finish('cancelled'); return; }
+    if (timedOut) timing.mark('timeout_ms');
+    timing.finish('error');
+    workspaceError = timedOut ? "加载超时，请重试" : e.message || "连接中断";
     if (chip === 'books') { await loadBooks(); render(); schedule(); return; }
     // no Pi: if this device has books cached, the shelf still works
     if (!state.jobs.length && chip !== "books" && !wentOffline) {
@@ -1581,19 +1821,28 @@ async function refreshNow(options = {}) {
     }
     render();
   } finally {
+    clearTimeout(slowTimer); clearTimeout(deadlineTimer);
+    if (epoch === refreshEpoch) workspaceSlow = false;
+    timing.finish(epoch !== refreshEpoch ? 'cancelled' : state.jobs.length ? 'ready' : 'empty');
     if (epoch === refreshEpoch) { workspaceLoading = false; renderWorkspaceStatus(); if (typeof renderMainSearch === 'function') renderMainSearch(); }
   }
   schedule();
 }
 let wentOffline = false;
-// Finished entries come 100 at a time; a complete series occupies one entry. Unfinished jobs are always sent.
-let pageLimit = 100;
-function loadMore() { pageLimit += 100; $("#more").disabled = true; refresh({explicitSearch: true}).finally(() => $("#more").disabled = false); }
+// Finished entries start 30 at a time; a complete series occupies one entry. Unfinished jobs are always sent.
+let pageLimit = 30;
+function loadMore() {
+  if (libraryPages.pending) { resetLibraryPages(); pageLimit=30; refresh(); return; }
+  const append = useLibraryCursor() && libraryPages.key === libraryPageKey() && !!libraryPages.next;
+  if (!append) pageLimit += 30;
+  $("#more").disabled = true;
+  refresh({explicitSearch:true, append}).finally(() => $("#more").disabled = libraryPages.pending);
+}
 function setVideoSort(sort) {
   videoSort = ["published", "added", "title", "author"].includes(sort) ? sort : "added";
   lsSet("videoSort", videoSort);
   saveNavigation();
-  pageLimit = 100;
+  pageLimit = 30;
   lastBody = "";
   refresh();
 }
@@ -1602,12 +1851,17 @@ function setVideoSort(sort) {
 let pollTimer;
 function schedule() {
   clearTimeout(pollTimer);
+  if (typeof scheduleJobChanges === 'function' && scheduleJobChanges()) return;
   if (document.hidden || typeof crawlVisible === 'function' && crawlVisible()) return;
   const busy = state.jobs.some(downloadActive) || (state.subs || []).some(s => s.pending)
     || (chip === "notes" && notesState.notes.some(n => n.pending)) || (chip === "books" && booksState.books.some(b => b.status === "importing"));
   pollTimer = setTimeout(() => refresh({background: true}), busy ? 5000 : 60000);
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh({background: true}); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (typeof pauseJobChanges === 'function') pauseJobChanges(); clearTimeout(pollTimer); }
+  else if (typeof resumeJobChanges === 'function') resumeJobChanges();
+  else refresh({background:true});
+});
 
 /* ---------- 追更: followed uploaders ---------- */
 const PLAT = {bilibili: "B站", bangumi: "追番", youtube: "YouTube", pornhub: "PH"};
@@ -1663,13 +1917,16 @@ function fedAdd(path, group) {
 }
 function fedDel(path) { const [g, i] = fedParent(path); g.items.splice(i, 1); fedDraw(); }
 function fedDraw() { const el = $("#fedTree"); if (el) el.innerHTML = fedGroup(fltDraft, "", 0); }
+function filterScheduleHint(sub) {
+  return sub?.paused ? '保存后在恢复追更时按新条件检查。' : '保存后马上按新条件重新看最近的视频：新符合的开始下载，还在排队但不再符合的取消，已经下好的不动。';
+}
 function fedBox(saveLabel) {
   const old = fltOpen !== "new" && ((state.subs || []).find(x => x.id === fltOpen) || {}).filter;
   return `<div class="fed" id="fed"><div id="fedTree">${fedGroup(fltDraft, "", 0)}</div>
     <div class="frow">${saveLabel ? `<button class="btn" onclick="fedSave()">${saveLabel}</button>` : ""}
       ${old ? `<button class="btn plain" onclick="fedSave(true)">不再筛选</button>` : ""}
       <button class="btn plain" onclick="fedClose()">${saveLabel ? "取消" : "不加筛选"}</button></div>
-    <div class="sub">只缓存满足条件的视频，关键字不分大小写。${saveLabel ? "保存后马上按新条件重新看最近的视频：新符合的开始下载，还在排队但不再符合的取消，已经下好的不动。" : ""}Pornhub 的视频列表没有日期和时长，这两种条件对它不起作用。</div></div>`;
+    <div class="sub">只缓存满足条件的视频，关键字不分大小写。${saveLabel ? `<span id="fedScheduleHint">${filterScheduleHint((state.subs || []).find(s => s.id === fltOpen))}</span>` : ""}Pornhub 的视频列表没有日期和时长，这两种条件对它不起作用。</div></div>`;
 }
 function openFilter(id) {
   const s = (state.subs || []).find(x => x.id === id) || {};
@@ -1679,32 +1936,85 @@ function openFilter(id) {
 }
 function fedClose() { fltOpen = fltDraft = null; renderSubs(true); }
 async function fedSave(clear) {
-  const r = await fetch(`/api/subs/${fltOpen}/filter`, {method: "POST", headers: {"Content-Type": "application/json"},
-                                                         body: JSON.stringify({filter: clear ? null : fltDraft})});
-  const j = await r.json();
-  if (!r.ok) { toast(j.error || "没保存上"); return; }
-  toast(clear ? "不再筛选，马上重新检查" : "筛选条件保存了，马上按新条件重新检查");
-  fedClose(); lastBody = ""; refresh();
+  const id = fltOpen, draft = fltDraft, owner = storageOwner, epoch = privateViewEpoch;
+  const current = () => owner === storageOwner && epoch === privateViewEpoch && fltOpen === id && fltDraft === draft;
+  try {
+    const r = await fetch(`/api/subs/${id}/filter`, {method: "POST", headers: {"Content-Type": "application/json"},
+                                                     body: JSON.stringify({filter: clear ? null : draft})});
+    const j = await r.json();
+    if (!current()) return;
+    if (!r.ok) { toast(j.error || "没保存上"); return; }
+    toast(clear ? "已移除筛选条件" : "已保存筛选条件");
+    fedClose(); lastBody = ""; refresh();
+  } catch (error) { if (current()) toast(error.message || '筛选条件保存失败'); }
+}
+const subscriptionPauses = new Map();
+function resetSubscriptionPauses() {
+  for (const request of subscriptionPauses.values()) request.abort();
+  subscriptionPauses.clear();
+  fltOpen = fltDraft = null;
+}
+function subSchedule(s) {
+  const busy = subscriptionPauses.has(s.id) ? ' disabled' : '';
+  const partial = s.backfill && s.total >= s.backfill;
+  const status = s.paused ? '已暂停检查和加入新视频。已排队的下载照常处理。'
+    : s.pending ? '正在获取视频列表…' : s.error ? `获取失败 · 下次 ${until(s.next)}`
+    : `上次检查 ${ago(s.checked)} · 下次 ${until(s.next)}`;
+  return `<div class="sub" role="status">${esc(status)}${partial && !s.paused && !s.pending ? ` · 先缓存了最新 ${s.backfill} 个${s.filter ? "符合条件的" : ""}` : ""}</div>
+    <div class="acts">
+      <button class="link" onclick="changeSubscriptionPause(${s.id}, ${!s.paused})"${busy}>${s.paused ? '恢复追更' : '暂停追更'}</button>
+      ${s.paused ? '' : `<button class="link" onclick="subAct(${s.id}, 'refresh')"${busy}>立即检查</button>`}
+      ${partial && !s.paused ? `<button class="link" onclick="subAct(${s.id}, 'all')"${busy}>缓存全部</button>` : ''}
+    </div>`;
+}
+async function changeSubscriptionPause(id, paused) {
+  const source = (state.subs || []).find(s => s.id === id);
+  if (!source || !!source.paused === paused || subscriptionPauses.has(id)) return;
+  const controller = new AbortController(), owner = storageOwner, epoch = privateViewEpoch;
+  const current = () => subscriptionPauses.get(id) === controller && storageOwner === owner && privateViewEpoch === epoch;
+  subscriptionPauses.set(id, controller); renderSubs();
+  try {
+    const response = await fetch(`/api/subs/${id}/${paused ? 'pause' : 'resume'}`, {
+      method: 'POST', signal: controller.signal, headers: {'Content-Type': 'application/json'}, body: '{}'});
+    const data = await response.json();
+    if (!current()) return;
+    if (response.status === 401 || response.status === 403 || response.status === 409 || data.storage_owner && data.storage_owner !== owner) {
+      resetPrivateViews(); toast('账号或权限已变化，请重新打开追更'); await refresh(); return;
+    }
+    if (response.status === 404) {
+      state.subs = state.subs.filter(s => s.id !== id);
+      renderSubs(true); toast('这个来源已移除或不可见'); lastBody = ''; await refresh(); return;
+    }
+    if (!response.ok || data.ok !== true || data.paused !== paused || data.storage_owner !== owner)
+      throw Error(data.error || '追更状态未确认，请刷新重试');
+    const latest = (state.subs || []).find(s => s.id === id);
+    if (!latest) return;
+    Object.assign(latest, {paused, pending: !paused, next: null});
+    toast(paused ? '已暂停追更，已排队的下载照常处理' : '已恢复追更');
+    lastBody = ''; renderSubs(); await refresh();
+  } catch (error) {
+    if (current() && error.name !== 'AbortError') toast(error.message || '追更状态更新失败');
+  } finally {
+    if (subscriptionPauses.get(id) === controller) {
+      subscriptionPauses.delete(id);
+      if (storageOwner === owner && privateViewEpoch === epoch) renderSubs();
+    }
+  }
 }
 function subRow(s) {
-  const status = s.error ? `获取失败 · 下次 ${until(s.next)}` : s.pending ? "正在获取视频列表…"
-    : `上次检查 ${ago(s.checked)} · 下次 ${until(s.next)}`;
   const counts = [`已下载 ${s.done}`, s.active ? `下载中/排队 ${s.active}` : "", s.failed ? `失败 ${s.failed}` : "",
                   s.total ? `UP 主共 ${s.total} 个` : ""].filter(Boolean).join(" · ");
-  const partial = s.backfill && s.total >= s.backfill;
   return `<div class="px subrow" data-source-sub="${s.id}" style="padding:12px 14px">
     <div class="face">${s.avatar ? `<img src="/subavatar/${s.id}" alt="" loading="lazy">` : "▶"}</div>
     <div class="body">
       <div class="name" onclick="setChip('sub:${s.id}')">${esc(s.name)}<span class="plat ${esc(s.platform)}">${PLAT[s.platform] || esc(s.platform)}</span></div>
       <div class="sub">${esc(counts)}${s.owner_label ? " · @" + esc(s.owner_label) : ""}</div>
-      <div class="sub">${esc(status)}${partial && !s.pending ? ` · 先缓存了最新 ${s.backfill} 个${s.filter ? "符合条件的" : ""}` : ""}</div>
+      <div data-sub-schedule="${s.id}">${subSchedule(s)}</div>
       ${s.filter ? `<div class="sub flt"><b>筛选</b> 只缓存${esc(fltText(s.filter))}的视频</div>` : ""}
       ${s.error ? `<div class="err" style="margin-top:4px">${esc(s.error)}${s.platform === "bilibili" && state.admin ? ` · <button class="link" onclick="openBiliLogin()">登录 B站</button>` : ""}</div>` : ""}
       <div class="acts">
         <button class="link" onclick="setChip('sub:${s.id}')">看视频</button>
-        <button class="link" onclick="subAct(${s.id}, 'refresh')">立即检查</button>
         <button class="link" onclick="openFilter(${s.id})">${s.filter ? "改筛选" : "筛选"}</button>
-        ${partial ? `<button class="link" onclick="subAct(${s.id}, 'all')">缓存全部</button>` : ""}
         <a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">主页</a>
         <button class="link" style="color:var(--accent)" onclick="subAct(${s.id}, 'delete')">取消追更</button>
       </div>
@@ -1738,26 +2048,30 @@ function digestCard() {
 }
 // a video that may not be in the list loaded so far (opened from a digest)
 async function openJob(id, part, t) {
-  if (!state.jobs.some(j => j.id === id)) {
-    try {
-      const r = await (await fetch(`/api/jobs?ids=${id}`)).json();
-      const j = r.jobs.find(x => x.id === id);
-      if (j) state.jobs.push(j); else { toast("这个视频不见了"); return; }
-    } catch (e) { toast("连不上 Pi"); return; }
-  }
-  if (part !== undefined) { hide($("#askSheet")); openWatch(id, part, t || 0.01); } else openWatch(id);
+  if (part === undefined) return openWatch(id);
+  hide($("#askSheet"));
+  return openWatch(id, part, t || 0.01);
 }
 function renderSubs(force) {
-  // an open filter editor holds what's being typed: the list waits until it's closed
-  if (!force && fltOpen !== null && $("#fed")) return;
   if (fltOpen !== null && fltOpen !== "new" && !(state.subs || []).some(x => x.id === fltOpen)) fltOpen = fltDraft = null;
+  // an open filter editor holds what's being typed: the list waits until it's closed
+  if (!force && fltOpen !== null && $("#fed")) {
+    // Update scheduling controls while preserving the focused editor and its unsaved draft.
+    for (const s of state.subs || []) {
+      const controls = $(`[data-sub-schedule="${s.id}"]`), markup = subSchedule(s);
+      if (controls && controls.dataset.html !== markup) { controls.innerHTML = markup; controls.dataset.html = markup; }
+    }
+    const hint = $('#fedScheduleHint');
+    if (hint) hint.textContent = filterScheduleHint((state.subs || []).find(s => s.id === fltOpen));
+    return;
+  }
   const list = state.subs || [];
   const html = `<form class="subadd" onsubmit="addSub(event)">
       <input type="text" id="subUrl" placeholder="B站 UP 主空间 / YouTube 频道链接" autocomplete="off">
       <button class="btn">追更</button>
     </form>
     ${fltOpen === "new" ? fedBox() : ""}
-    <div class="sub">${every(state.sub_interval || 604800)}检查一次新视频，有新的就自动下载。取消追更不会删除已经下载的视频。${fltOpen === "new" ? "" :
+    <div class="sub">追更中的来源${every(state.sub_interval || 604800)}检查一次新视频，有新的就自动下载。取消追更不会删除已经下载的视频。${fltOpen === "new" ? "" :
       ` <button class="link" type="button" onclick="openFilter('new')">追更时加筛选条件</button>`}</div>
     ${list.length ? digestCard() : ""}
     ${list.map(subRow).join("") || '<div class="empty" style="padding:40px 0">还没有追更的 UP 主</div>'}`;
@@ -1778,6 +2092,7 @@ async function addSub(e) {
 }
 async function subAct(id, action) {
   const s = (state.subs || []).find(x => x.id === id) || {};
+  if ((action === 'refresh' || action === 'all') && (s.paused || subscriptionPauses.has(id))) return;
   if (action === "delete" && !confirm(`不再追更「${s.name}」？已经下载的视频会保留，还在排队的会取消。`)) return;
   if (action === "all" && !confirm(s.filter ? `下载「${s.name}」全部 ${s.total} 个视频里符合筛选条件的？会占用不少硬盘和时间，但不影响你手动添加的下载。`
     : `下载「${s.name}」的全部 ${s.total} 个视频？会占用不少硬盘和时间，但不影响你手动添加的下载。`)) return;
@@ -1904,6 +2219,26 @@ function noteMedia(n) {
   });
   return h;
 }
+function noteSourceLabel(source) {
+  if (source.kind === "film") return `第 ${source.part + 1} 段 · ${dur(source.seconds)}`;
+  return source.page != null ? `第 ${source.page + 1} 页` : `第 ${source.chapter + 1} 章`;
+}
+async function openNoteSource(id) {
+  const owner = storageOwner;
+  try {
+    const response = await fetch(`/api/notes/${id}/source`, {cache: "no-store"});
+    if (!response.ok) throw Error();
+    const {source} = await response.json();
+    if (owner !== storageOwner || !source) return;
+    if (source.kind === "film") return openWatch(source.id, source.part, source.seconds);
+    if (source.kind === "book") {
+      const place = source.page != null ? {page: source.page} : {ch: source.chapter};
+      return openReader(source.id, {pos: {...place, f: source.fraction}, sourceVersion: source.version});
+    }
+  } catch {
+    if (owner === storageOwner) toast("这个出处已不可用");
+  }
+}
 function noteCard(n) {
   const editing = editingNote === n.id;
   const text = editing ? `<input type="datetime-local" class="when" id="when${n.id}" value="${localInput(n.created)}"><textarea id="edit${n.id}">${esc(n.text)}</textarea>`
@@ -1915,7 +2250,8 @@ function noteCard(n) {
        <button class="link" style="color:var(--accent)" onclick="deleteNote(${n.id})">删除</button>`;
   return `<div class="px note" id="note${n.id}">
     <div class="ntime"><span>${hhmm(n.created)}${n.place ? " · " + esc(n.place) : ""}${n.device ? " · " + esc(n.device.replace(/^📱\s*/, "")) : ""}</span></div>
-    ${text}${n.match ? `<div class="nsay">${noteWhere(n)}</div>` : ""}${noteMedia(n)}
+    ${text}${n.source && !editing ? `<div class="nacts"><button class="link" onclick="openNoteSource(${n.id})">回到出处 · ${esc(n.source.title)} · ${esc(noteSourceLabel(n.source))}</button></div>` : ""}
+    ${n.match ? `<div class="nsay">${noteWhere(n)}</div>` : ""}${noteMedia(n)}
     ${(n.tags || []).length && !editing ? `<div class="ntags">${n.tags.map(t => `<button class="chip" onclick="searchNotes(${esc(JSON.stringify(t))})">${esc(t)}</button>`).join("")}</div>` : ""}
     <div class="nacts">${acts}</div>
   </div>`;
@@ -2228,8 +2564,194 @@ async function deleteNote(id) {
 
 /* ---------- watch page ---------- */
 let watchOpenEpoch = 0;
+function setupVersions(el, m, playback) {
+  const box = $("#playbackVersions");
+  if (!box || m.audio || casting || !m.src.startsWith("/play/")) return;
+  const current = () => watching === playback && el.isConnected && box.isConnected;
+  // A resume fragment can seek again after loadedmetadata in WebKit.
+  // Version changes restore the current position explicitly.
+  const source = (el.getAttribute("src") || el.dataset.remux || "").split("#")[0];
+  const tracks = m.metadata?.audio || [];
+  box.innerHTML = '<div class="actions"><button data-height="0" aria-pressed="true">原画</button><button data-height="720">兼容 720p</button><button data-height="1080">兼容 1080p</button></div><span class="sub" role="status"></span>';
+  const status = box.querySelector('[role=status]');
+  const account = state.user;
+  const allowSave = () => current() && !!account && state.user === account && !playback.private_view;
+  const key = "playbackLanguages:" + encodeURIComponent(account || "");
+  const language = value => {
+    const code = String(value || "").toLowerCase().split(/[-_.]/)[0];
+    return ({eng:"en", zho:"zh", chi:"zh", jpn:"ja", kor:"ko", fra:"fr", deu:"de", spa:"es"})[code]
+      || (/^[a-z]{2,3}$/.test(code) && code !== "und" ? code : "");
+  };
+  function prefs() {
+    if (allowSave()) try {
+      const p = JSON.parse(localStorage.getItem(key));
+      if (p && typeof p === "object") return p;
+    } catch {}
+    return {};
+  }
+  function save(field, value) {
+    if (allowSave()) try {
+      localStorage.setItem(key, JSON.stringify({...prefs(), [field]:value}));
+    } catch {}
+  }
+  const subtitles = Array.from(el.querySelectorAll('track[kind=subtitles]'));
+  if (subtitles.length) {
+    const menu = document.createElement("select");
+    menu.setAttribute("aria-label", "字幕语言");
+    menu.add(new Option("关闭字幕", "-1"));
+    const codes = subtitles.map((node,i) => {
+      menu.add(new Option(node.label, String(i)));
+      return m.bilingual && i === 0 ? "bi" : language(node.srclang);
+    });
+    const preferred = prefs().subtitle;
+    const initial = preferred && codes.filter(c => c === preferred).length === 1 ? codes.indexOf(preferred) : -1;
+    function select(index) {
+      menu.value = String(index);
+      subtitles.forEach((node,i) => {node.track.mode = i === index ? "showing" : "disabled";});
+    }
+    menu.onchange = () => {
+      const index = Number(menu.value);
+      select(index);
+      save("subtitle",codes[index] || "");
+    };
+    el.textTracks.addEventListener("change", () => {
+      if (!current()) return;
+      const index = subtitles.findIndex(node => node.track.mode === "showing");
+      if (Number(menu.value) !== index) {
+        menu.value = String(index);
+        save("subtitle",codes[index] || "");
+      }
+    });
+    select(initial);
+    box.prepend(menu);
+  }
+  let audio = null;
+  function setupAudio(tracks) {
+    if (audio || tracks.length < 2) return;
+    audio = document.createElement("select");
+    audio.setAttribute("aria-label","兼容版本音轨");
+    tracks.forEach((track,i) => audio.add(new Option("音轨 " + (i+1) + " " + (track.title || track.language || track.codec || ""),i)));
+    box.prepend(audio);
+    const codes = tracks.map(track => language(track.language));
+    const preferred = prefs().audio;
+    if (preferred && codes.filter(c => c === preferred).length === 1) audio.value = String(codes.indexOf(preferred));
+    audio.onchange = () => { save("audio",codes[Number(audio.value)]); generation++; status.textContent = "选择兼容清晰度以应用音轨。"; };
+  }
+  setupAudio(tracks);
+  if (m.metadata_state === "pending" && m.file_version) {
+    const owner = storageOwner;
+    (async () => {
+      for (const delay of [1500,3000,5000,10000,15000,30000]) {
+        await new Promise(resolve => setTimeout(resolve,delay));
+        if (!current() || owner !== storageOwner) return;
+        try {
+          const response = await fetch("/api/jobs?only=1&ids=" + playback.id,{cache:"no-store"});
+          if (!response.ok) return;
+          const data = await response.json();
+          const item = data.jobs?.find(j => j.id === playback.id)?.media?.[playback.part];
+          if (!current() || owner !== storageOwner || item?.file_version !== m.file_version) return;
+          if (item.metadata_state === "pending") continue;
+          setupAudio(item.metadata?.audio || []);
+          return;
+        } catch {}
+      }
+    })();
+  }
+  let generation = 0;
+  function switchTo(url, height, seq) {
+    const time = el.currentTime, paused = el.paused, rate = el.playbackRate;
+    const modes = Array.from(el.textTracks, t => t.mode);
+    el.addEventListener("loadedmetadata", () => {
+      if (!current() || seq !== generation) return;
+      if (time > 0) el.currentTime = time;
+      el.playbackRate = rate;
+      Array.from(el.textTracks).forEach((track,i) => { if (modes[i]) track.mode = modes[i]; });
+      if (paused) el.pause(); else el.play().catch(()=>{});
+      box.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed",String(+b.dataset.height === height)));
+      status.textContent = height ? "正在使用兼容 " + height + "p" : "正在使用原画";
+    }, {once:true});
+    el.src = url;
+  }
+  async function choose(height) {
+    const seq = ++generation;
+    if (!height) {
+      if (el.dataset.remux && !el.hasAttribute('src')) {
+        status.textContent = "原画仍在准备。";
+        return;
+      }
+      switchTo(source, 0, seq);
+      return;
+    }
+    const url = new URL(m.src, location.origin);
+    url.pathname += '/compat';
+    url.searchParams.set('height',height);
+    url.searchParams.set('audio',audio?.value || '0');
+    let method = 'POST';
+    const deadline = Date.now() + 6 * 3600000;
+    while (current() && generation === seq && Date.now() < deadline) {
+      try {
+        const r = await fetch(url, {method,cache:"no-store"});
+        if (!r.ok) throw Error();
+        const {state} = await r.json();
+        if (!current() || generation !== seq) return;
+        if (state === "ready") {
+          url.searchParams.set("stream","1");
+          switchTo(url.href,height,seq);
+          return;
+        }
+        if (state === "failed" || state === "missing") {
+          status.textContent = "兼容版本未生成，请重新选择清晰度重试。";
+          return;
+        }
+        status.textContent = state === "offline" ? "等待 Mac 上线，原画仍可使用。" : "正在准备兼容版本，完成后自动切换。";
+        method = 'GET';
+      } catch {
+        if (current() && generation === seq) status.textContent = "无法获取兼容版本，请检查连接或重新打开视频。";
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve,5000));
+    }
+    if (current() && generation === seq) status.textContent = "准备超时，请稍后重试。";
+  }
+  box.querySelectorAll("button").forEach(b => b.onclick = () => choose(+b.dataset.height));
+  el.addEventListener('error', () => {
+    if (current() && [3,4].includes(el.error?.code)) status.textContent = "当前版本无法解码，请选择兼容版本或下载原文件。";
+  });
+}
+
+async function prepareBrowserPlayback(el, playback) {
+  const status = $("#remuxStatus");
+  const current = () => watching === playback && el.isConnected && status.isConnected;
+  if (!status || !current()) return;
+  status.hidden = false;
+  status.textContent = "正在后台准备播放版本，可以先下载原文件。";
+  let failures = 0;
+  const deadline = Date.now() + 1800000;
+  while (current() && Date.now() < deadline) {
+    try {
+      const response = await fetch(el.dataset.remux, {method:"HEAD", cache:"no-store"});
+      if (!current()) return;
+      if (response.status === 200) {
+        status.hidden = true;
+        if (!el.hasAttribute("src")) el.src = el.dataset.remux;
+        return;
+      }
+      if (response.status !== 202) {
+        status.textContent = response.status === 404 ? "文件已变更或访问已失效，请重新打开。" : "无法准备播放版本，请下载原文件。";
+        return;
+      }
+      failures = 0;
+    } catch {
+      if (++failures >= 3) break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  if (current()) status.textContent = "暂时无法确认准备进度，请稍后重新打开。";
+}
+
 async function openWatch(id, part = 0, t = 0) {
   const openEpoch = ++watchOpenEpoch, owner = storageOwner;
+  if (!watching || $('#watch').hidden) watchReturnContext = {focus:document.activeElement,owner,privacy:privateViewEpoch,chip,query,sort:videoSort,y:window.scrollY,id};
   let item = state.jobs.find(x => x.id === id);
   const privacyEpoch = typeof privateViewEpoch === 'undefined' ? 0 : privateViewEpoch;
   const searchEpoch = typeof mainSearchEpoch === 'undefined' ? 0 : mainSearchEpoch;
@@ -2239,9 +2761,9 @@ async function openWatch(id, part = 0, t = 0) {
     && privacyEpoch === (typeof privateViewEpoch === 'undefined' ? 0 : privateViewEpoch)
     && (!searchContext || searchEpoch === (typeof mainSearchEpoch === 'undefined' ? 0 : mainSearchEpoch)
       && searchContext.q === query && searchContext.mode === (typeof mainSearchMode === 'function' ? mainSearchMode() : ''));
-  if (!item || item.compact || searchContext) {
+  if (!item || item.compact || searchContext || item.media?.some(m => m.file_version || m.original_src)) {
     try {
-      const response = await fetch(`/api/jobs?${searchContext ? 'mode=exact&' : ''}only=1&ids=${id}`);
+      const response = await fetch(`/api/jobs?${searchContext ? 'mode=exact&' : ''}only=1&ids=${id}&detail=1`);
       if (response.status === 403 && stillCurrent() && typeof clearMainSearchPermission === 'function') { clearMainSearchPermission('播放权限已变化，请重新解锁或登录'); return; }
       if (!response.ok) throw Error();
       const result = await response.json();
@@ -2251,6 +2773,11 @@ async function openWatch(id, part = 0, t = 0) {
       if (!item) {toast('这个视频不见了');return;}
       if (searchContext) item = {...item, hits: searchContext.hits, match: searchContext.match, match_where: searchContext.match_where};
       const index = state.jobs.findIndex(j => j.id === id);
+      if (state.pagination_mode === 'cursor' && useLibraryCursor()) {
+        const previous = index < 0 ? null : state.jobs[index];
+        item = {...item,page_item:!!previous?.page_item,resume_only:previous ? previous.resume_only : true,
+                ...(previous?.series_summary ? {series_summary:previous.series_summary} : {})};
+      }
       if (index < 0) state.jobs.push(item); else state.jobs[index] = item;
     } catch(e) {if (stillCurrent()) toast('视频详情加载失败，请重试');return;}
   }
@@ -2265,14 +2792,14 @@ async function openWatch(id, part = 0, t = 0) {
   const w = j.watch, resumed = arguments.length < 2 && w && !w.done && w.pos >= 5 && (j.media || [])[w.part];
   if (resumed) { part = w.part; t = w.pos; toast(`从 ${dur(w.pos)} 接着播放`); }
   if (arguments.length < 2 && casting && casting.id === id) { part = casting.part; t = casting.position; }
-  const playback = watching = {id, part, secs: 0, resumeDismissal: w?.resume_dismissal};
+  const playback = watching = {id, part, secs: 0, resumeDismissal: w?.resume_dismissal,private_view:!!(privacyToken && state.privacy?.revealed)};
   const a = j.analysis || {}, media = j.media || [], m = media[part];
   let stage;
   if (m) {
     // Audio: cover (or a note) fills the frame, controls sit along its bottom edge like a video player
     stage = m.audio
-      ? `<div class="stage audio" id="stage">${j.thumb ? `<img src="/thumb/${id}" alt="">` : `<div class="note-big">♪</div>`}
-           <audio ${casting ? 'preload="none"' : 'controls autoplay'} src="${m.src}${t ? "#t=" + t.toFixed(1) : ""}"></audio><div class="castOverlay" id="castOverlay" hidden></div></div>`
+      ? `<div class="stage audio" id="stage">${j.thumb ? `<img ${thumbnailAttributes(id)} alt="">` : `<div class="note-big">♪</div>`}
+           <audio ${casting ? 'preload="none"' : 'controls autoplay'} ${m.needs_remux ? "data-remux" : "src"}="${m.src}${t ? "#t=" + t.toFixed(1) : ""}"></audio><div class="castOverlay" id="castOverlay" hidden></div></div>`
       : `<div class="stage" id="stage">${videoTag(j, m, t)}<div class="castOverlay" id="castOverlay" hidden></div></div>`;
     if (!m.audio && ["vp9", "av1"].includes(m.vcodec) && /iPhone|iPad/.test(navigator.userAgent))
       stage += `<div class="warn">这个视频是 ${m.vcodec.toUpperCase()} 格式，部分 iPhone 放不了，可以用支持该编码的播放器观看。</div>`;
@@ -2313,11 +2840,17 @@ async function openWatch(id, part = 0, t = 0) {
       ${m && airplayAvailable() ? `<button onclick="showAirPlay()">AirPlay</button>` : ""}
       ${m ? `<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button>` : ""}
       ${m && j.status === "done" ? `<button onclick="openShares(${id})">分享</button>` : ""}
+      ${m && state.features?.files && !playback.private_view ? `<button onclick="openFiles(${id},${part})">定位文件</button>` : ""}
+      ${m?.original_src ? `<a class="btn plain" href="${esc(m.original_src)}" download>下载原文件</a>` : ""}
       ${active || waitingDownloadRetry(j) ? `<button onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
       ${["failed", "cancelled"].includes(j.status) ? `<button onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
       ${state.user && j.privacy_editable ? `<button data-privacy-action${privacyToken ? '' : ' hidden'} onclick="changePrivacySelection([${id}], ${!j.manual_hidden})">${j.manual_hidden ? '移出隐藏清单' : '加入隐藏清单'}</button>` : ''}
       ${!active ? `<button onclick="askRemove([${id}])">移入回收站…</button>` : ""}
     </div>
+    <div id="videoPreview"></div>
+    <div id="playbackHealth"></div>
+    <div id="playbackVersions"></div>
+    <div id="remuxStatus" role="status" hidden></div>
     <div id="castBox"></div>
     <div id="shareBox"></div>
     ${resumed ? `<button class="link" onclick="seekTo(${id}, ${part}, 0)">从头播放</button>` : ""}
@@ -2341,6 +2874,10 @@ async function openWatch(id, part = 0, t = 0) {
   if (el) {
     el.addEventListener('error', () => fallbackBrowserVideo(el, m, t));
     for (const track of el.textTracks) track.mode = "disabled";
+    if (m && typeof setupVideoPreview === "function") setupVideoPreview(el,m,playback);
+    if (m && typeof observePlayback === "function") observePlayback(el,m,playback,t);
+    if (m) setupVersions(el,m,playback);
+    if (el.dataset.remux && !casting) prepareBrowserPlayback(el, playback);
     el.addEventListener("play", () => { if (casting) el.pause(); });
     // the volume you set carries over to the next video (this browser; iPhones have only the hardware buttons)
     try {
@@ -2448,12 +2985,16 @@ function heatPeaks(heat) {
 // the same content elsewhere in the library: a re-upload, a clip of this, or what this is a clip of
 async function loadSimilar(id) {
   let r;
-  try { r = await (await fetch(`/api/similar/${id}`)).json(); } catch (e) { return; }
+  try { r = await (await fetch(`/api/similar/${id}?evidence=1`)).json(); } catch (e) { return; }
   const box = $("#similarBox");
   if (!box || !watching || watching.id !== id || !(r.similar || []).length) return;
-  const how = x => x.rel === "same" ? "同一内容的另一个上传" : x.rel === "part_of"
-    ? `这个视频是它的切片（${Math.round(x.mine * 100)}% 的内容在它里面）` : `它是这个视频的切片（${Math.round(x.theirs * 100)}% 的内容在这里）`;
-  box.innerHTML = `<div class="similar"><div class="psec">可能是同一内容</div>${r.similar.map(x =>
+  const how = x => {
+    const e = x.evidence;
+    const pct = v => (100 * v).toFixed(1) + "%";
+    if (e.method === "frames") return `抽样画面相似 · 本片 ${pct(x.mine)}，对方 ${pct(x.theirs)}<br>每帧在对方找到相似度超过 0.92 的画面即计入，不代表连续片段或时长。`;
+    return `转写文本重合 · 本片 ${e.count}/${e.current}（${pct(x.mine)}），对方 ${e.count}/${e.other}（${pct(x.theirs)}）<br>忽略标点和空格，每连续 6 个字符算一组，去重后比较。重合比例不代表视频时长。<br>相同文本示例 · ${e.examples.map(esc).join("、")}`;
+  };
+  box.innerHTML = `<div class="similar"><div class="psec">相似线索</div>${r.similar.filter(x => x.evidence).map(x =>
     `<div><a href="#" onclick="openJob(${x.job}); return false">${esc(x.title)}</a><br><span class="sub">${how(x)}</span></div>`).join("")}</div>`;
 }
 // where playback is, for 继续观看 on every device (also sent when the page is left)
@@ -2467,8 +3008,16 @@ function saveWatch(ended) {
 }
 function savePlaybackProgress(playback, pos, dur, ended, secs) {
   const {id, part, resumeDismissal} = playback;
+  // WebKit may round a paused position when unloading. Ignore sub-half-second
+  // repeats with no new watch time so they cannot overwrite another device.
+  const previous = playback.lastProgress;
+  if (!secs && previous && previous.owner === storageOwner && previous.part === part &&
+      Math.abs(previous.pos - pos) < .5 && Math.abs(previous.dur - dur) < .5 && previous.ended === ended) return;
+  const snapshot = playback.lastProgress = {owner: storageOwner, part, pos, dur, ended};
+  const retryLater = () => { if (playback.lastProgress === snapshot) playback.lastProgress = null; };
   fetch(`/api/watch/${id}`, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true,
-    body: JSON.stringify({part, pos, dur, ended, secs, storage_owner: storageOwner, resume_dismissal: resumeDismissal})}).catch(() => {});
+    body: JSON.stringify({part, pos, dur, ended, secs, storage_owner: storageOwner, resume_dismissal: resumeDismissal})})
+    .then(response => { if (!response.ok) retryLater(); }, retryLater);
   const j = state.jobs.find(x => x.id === id);
   if (!j) return;
   const dismissal = j.watch?.resume_dismissal;
@@ -2525,6 +3074,7 @@ function seekTo(id, part, t) {
 /* ---------- player ----------
    Only one media element ever exists; re-rendering or closing stops it first, so two sounds can't play at once. */
 function stopMedia() {
+  watching?.stopHealth?.();
   if (typeof stopRecap === 'function') stopRecap();
   if (typeof stopIntro === 'function') stopIntro();
   saveWatch();
@@ -2532,9 +3082,10 @@ function stopMedia() {
 }
 function setupMediaSession(j) {
   if (!("mediaSession" in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({
-    title: titleOf(j), artist: (j.analysis || {}).creator || "拾光",
-    artwork: j.thumb ? [{src: `/thumb/${j.id}`, sizes: "640x360", type: "image/jpeg"}] : []});
+  const descriptor={title:titleOf(j),artist:(j.analysis || {}).creator || '拾光'};
+  if(typeof privateMediaArtwork==='function' && privateMediaArtwork(j.id,descriptor,!!j.thumb))return;
+  navigator.mediaSession.metadata = new MediaMetadata({...descriptor,
+    artwork: j.thumb && !(privacyToken && state.privacy?.revealed) ? [{src:publicThumbnailURL(j.id),sizes:'640x360',type:'image/jpeg'}] : []});
 }
 const SUB_NAMES = {"zh": "中文", "en": "English", "en-orig": "English（自动）", "ja": "日本語", "ko": "한국어", "yue": "粤语"};
 function browserVideoSource(m) {
@@ -2552,7 +3103,7 @@ function videoTag(j, m, t = 0) {
   const bi = m.bilingual ? `<track kind="subtitles" src="${m.bilingual}" label="双语" srclang="zh">` : "";
   const tracks = bi + m.subs.map((label, k) =>
     `<track kind="subtitles" src="${m.subsrc[k]}" label="${esc(SUB_NAMES[label] || label)}" srclang="${esc(label.split("-")[0])}">`).join("");
-  return `<video ${casting ? 'preload="none"' : 'controls autoplay preload="metadata"'} playsinline x-webkit-airplay="allow" ${j.thumb ? `poster="/thumb/${j.id}"` : ""} src="${browserVideoSource(m)}${t ? "#t=" + t.toFixed(1) : ""}">${tracks}</video>`;
+  return `<video ${casting ? 'preload="none"' : 'controls autoplay preload="metadata"'} playsinline x-webkit-airplay="allow" ${j.thumb ? thumbnailAttributes(j.id,true) : ""} ${m.needs_remux ? "data-remux" : "src"}="${browserVideoSource(m)}${t ? "#t=" + t.toFixed(1) : ""}">${tracks}</video>`;
 }
 function airplayAvailable() {
   const p = window.HTMLMediaElement && HTMLMediaElement.prototype;
@@ -2776,12 +3327,25 @@ function updateWatchStatus() {
     : j.status === "done" ? "这个任务没有可以播放的文件"
     : `${esc(STAGES[j.stage] || j.stage || "处理中")} ${j.progress ? j.progress.toFixed(0) + "%" : ""}<br>${esc(j.speed || "")}`;
 }
+function clearPrivateWatch(){
+  if(!watching?.private_view)return;
+  ++watchOpenEpoch;if(typeof stopPlayerSeries==='function')stopPlayerSeries();stopMedia();watching=null;watchReturnContext=null;
+  const el=$('#watch');el.closeEpoch=(el.closeEpoch || 0)+1;el.classList.remove('closing');el.hidden=true;
+  $('#watchBody').replaceChildren();document.body.style.overflow='';if(navigator.mediaSession)navigator.mediaSession.metadata=null;
+}
 function closeWatch() {
   ++watchOpenEpoch;
   if (typeof stopPlayerSeries === 'function') stopPlayerSeries();
   stopMedia();
   watching = null; document.body.style.overflow = "";
-  hide($("#watch"), () => { $("#watchBody").innerHTML = ""; });
+  const back = watchReturnContext; watchReturnContext = null;
+  hide($("#watch"), () => {
+    $("#watchBody").innerHTML = "";
+    if (back && back.owner===storageOwner && back.privacy===privateViewEpoch && back.chip===chip && back.query===query && back.sort===videoSort) {
+      const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-job="'+back.id+'"] .card-open');
+      focus?.focus({preventScroll:true}); window.scrollTo(0,back.y);
+    }
+  });
 }
 async function act(id, action, close) {
   const owner = storageOwner;
@@ -2838,9 +3402,22 @@ function updatePrivacySelectionVisibility() {
   document.querySelectorAll('[data-privacy-action]').forEach(button => { button.hidden = !state.user || !privacyToken; });
 }
 function resetPrivateViews() {
+  watchReturnContext = null;
+  if (typeof resetPrivateAssets==='function') resetPrivateAssets();
+  clearPrivateWatch();
+  if (typeof resetLibraryQuery === 'function') resetLibraryQuery();
+  ++readerOpenEpoch; readerReturnContext = null;
+  if (rd.id) rdClose(true, true);
+  if (typeof resetWorkspaceShell === 'function') resetWorkspaceShell();
+  resetLibraryMetadata(); resetLibraryPages();
+  if (typeof resetJobChanges === 'function') resetJobChanges();
+  if (typeof resetTransfers === 'function') resetTransfers();
   if (typeof resetLearningMap === 'function') resetLearningMap();
+  if (typeof resetSubscriptionPauses === 'function') resetSubscriptionPauses();
   if (typeof stopRecap === 'function') stopRecap();
   if (typeof resetLibraryUpdates === 'function') resetLibraryUpdates();
+  if (typeof closeFiles==='function') closeFiles();
+  if (typeof closeContentSearch==='function') closeContentSearch();
   ++privateViewEpoch; ++refreshEpoch; refreshController?.abort(); workspaceLoading = false;
   if (typeof stopIntro === 'function') stopIntro();
   if (typeof stopPlayerSeries === 'function') stopPlayerSeries();
@@ -2924,6 +3501,7 @@ function lockPrivacy(quiet) {
   cancelPrivacySelection(); ++privacyMenuEpoch;
   if (!privacyToken) return;
   const closeHiddenWatch = watching && (state.jobs.find(j => j.id === watching.id) || {}).hidden;
+  if(typeof revokePrivateAssetView==='function')revokePrivateAssetView(privacyToken);
   privacyToken = null; clearTimeout(privacyTimer);
   updatePrivacySelectionVisibility();
   resetPrivateViews();
@@ -3596,7 +4174,7 @@ function flushPendingProgress() {
 window.addEventListener("online", flushPendingProgress);
 
 /* ---------- the reader ---------- */
-let rd = {id: null};
+let rd = {id: null}, readerReturnContext = null, readerOpenEpoch = 0;
 const RD_DEFAULT = {size: innerWidth < 640 ? 18 : 20, lh: 1.8, font: "serif", mode: "paged", theme: "paper"};
 let rdPrefs = (() => { try { return {...RD_DEFAULT, ...JSON.parse(localStorage.getItem("readerPrefs") || "{}")}; } catch (e) { return {...RD_DEFAULT}; } })();
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -3611,17 +4189,28 @@ function rdApplyPrefs() {
 }
 async function openReader(id, at = null) {
   const owner = storageOwner;
+  const privacy = privateViewEpoch;
+  let openEpoch = ++readerOpenEpoch;
+  const stillCurrent = () => owner === storageOwner && privacy === privateViewEpoch && openEpoch === readerOpenEpoch;
+  const returnContext = readerReturnContext || {owner, privacy:privateViewEpoch, chip, query, sort:videoSort,
+    y:window.scrollY, focus:document.activeElement, id, url:location.pathname + location.search};
   let b = bookById(id);
   if (!b || !b.version) {
     try { const r = await fetch(`/api/books/${id}`); if (r.ok) b = (await r.json()).book; } catch (e) {}
     b = b || (cacheIndex.get(id) || {}).book;
   }
+  if (!stillCurrent()) return;
   if (!b) { toast("这本书不见了"); return; }
+  if (at?.sourceVersion != null && b.version !== at.sourceVersion) { toast("这个出处的书籍版本已变化"); return; }
   if (b.status && b.status !== "ready") { toast(b.status === "failed" ? "这本书导入失败了：" + b.error : "还在导入，等一下"); return; }
-  if (rd.id) rdClose(true);
+  if (rd.id) rdClose(true, false, false);
+  openEpoch = ++readerOpenEpoch;
+  readerReturnContext = returnContext;
   rd = {id, b, secs: 0, lastAct: Date.now(), urls: [], marks: [], page: 0, ch: 0, zoom: 1, zoomKey: 1};
   hide($("#bookSheet")); hide($("#askSheet"));
   const el = $("#reader");
+  el.closeEpoch = (el.closeEpoch || 0) + 1;
+  el.classList.remove('closing');
   el.classList.remove("ui");
   rdApplyPrefs();
   $("#rdTitle").textContent = b.title;
@@ -3635,10 +4224,18 @@ async function openReader(id, at = null) {
   else history.replaceState({...history.state, reader: id}, "", "#book=" + id);
   let data;
   try { data = await bookData(b); }
-  catch (e) { if (rd.id === id) $("#rdLoad").textContent = "打不开：连不上 Pi，这本书也没有缓存在这台设备上。"; return; }
-  if (rd.id !== id || owner !== storageOwner) return;
+  catch (e) { if (rd.id === id && stillCurrent()) $("#rdLoad").textContent = "打不开：连不上 Pi，这本书也没有缓存在这台设备上。"; return; }
+  if (rd.id !== id || !stillCurrent()) return;
+  if (at?.sourceVersion != null) {
+    const pdf = data.pack.view === "pdf", index = pdf ? at.pos.page : at.pos.ch;
+    const count = pdf ? data.pack.pages : data.pack.chapters?.length;
+    if (data.pack.v !== at.sourceVersion || !Number.isInteger(index) || index < 0 || index >= count) {
+      $("#rdLoad").textContent = "这个出处的位置已不可用。";
+      return;
+    }
+  }
   rd.pack = data.pack; rd.file = data.file || null; rd.cached = !!data.cached;
-  fetch(`/api/books/${id}`).then(r => r.json()).then(j => { if (rd.id === id && owner === storageOwner) { rd.marks = j.book.marks || []; rdUpdate(); } }).catch(() => {});
+  fetch(`/api/books/${id}`).then(r => r.json()).then(j => { if (rd.id === id && stillCurrent()) { rd.marks = j.book.marks || []; rdUpdate(); } }).catch(() => {});
   // where to start: a search hit, else where you were (a save made offline on this device if it's newer)
   const pend = pendingAll()[id];
   const pos = (at && at.pos) || (pend && (!b.read || pend.at > (b.read.at || 0)) ? pend.pos : b.read && b.read.pos) || null;
@@ -3670,8 +4267,14 @@ function closeReader() {
   if (history.state && history.state.reader) history.back();
   else rdClose();
 }
-window.addEventListener("popstate", () => { if (rd.id && !(history.state && history.state.reader)) rdClose(); });
-function rdClose(instant, discard = false) {
+function handleReaderPopstate() {
+  if (!rd.id || history.state?.reader) return false;
+  const samePage = readerReturnContext?.url === location.pathname + location.search;
+  rdClose(false, false, samePage);
+  return samePage;
+}
+function rdClose(instant, discard = false, returnToSource = true) {
+  ++readerOpenEpoch;
   if (!rd.id) return;
   if (!discard) rdSave();
   rdRevoke();
@@ -3679,12 +4282,26 @@ function rdClose(instant, discard = false) {
   if (rd.pdfTask) rd.pdfTask.destroy().catch(() => {});
   clearTimeout(rd.saveT);
   rd = {id: null};
-  if (location.hash.startsWith("#book=")) history.replaceState(null, "", location.pathname + location.search);
+  const back = readerReturnContext; readerReturnContext = null;
+  if (location.hash.startsWith("#book=")) {
+    const next = {...history.state}; delete next.reader;
+    history.replaceState(next, "", location.pathname + location.search);
+  }
   document.body.style.overflow = "";
-  const done = () => { $("#rdFlow").innerHTML = ""; $("#rdPdf").innerHTML = ""; };
+  const done = () => {
+    $("#rdFlow").innerHTML = ""; $("#rdPdf").innerHTML = "";
+    if (!discard && returnToSource && back && back.owner===storageOwner && back.privacy===privateViewEpoch
+        && back.chip===chip && back.query===query && back.sort===videoSort) {
+      const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-book="'+back.id+'"] .card-open');
+      focus?.focus({preventScroll:true});
+      window.scrollTo(0,back.y);
+    }
+  };
   if (instant) { $("#reader").hidden = true; done(); } else hide($("#reader"), done);
   booksBody = ""; lastBody = "";
-  if (!discard) { if (chip === "books") loadBooks(); else refresh(); }
+  // rdSave already updates the in-memory book. Keep the loaded library and its
+  // cursor pages; a normal background refresh can reconcile server metadata.
+  if (!discard && returnToSource) { if (chip === "books") renderBooks(); else render(); }
 }
 function rdRevoke() { (rd.urls || []).forEach(u => URL.revokeObjectURL(u)); if (rd.urls) rd.urls = []; }
 
@@ -4710,9 +5327,11 @@ function saveNavigation(push = false) {
                                     live_source: chip === 'live' ? liveSourceFilter : '', live_cursor: chip === 'live' ? liveCursor : ''})) {
     if (v) url.searchParams.set(k,v); else url.searchParams.delete(k);
   }
+  if (typeof shellNavigation === 'function') shellNavigation(url);
+  if (typeof libraryQueryNavigation === 'function') libraryQueryNavigation(url);
   if (url.href === location.href) return;
   history.replaceState({...history.state, scrollY: window.scrollY}, '', location.href);
-  history[push ? 'pushState' : 'replaceState']({...history.state, scrollY: 0}, '', url);
+  history[push ? 'pushState' : 'replaceState'](typeof libraryQueryHistory === 'function' ? libraryQueryHistory({...history.state,scrollY:0}) : {...history.state, scrollY: 0}, '', url);
 }
 function restoreNavigation() {
   const p = new URLSearchParams(location.search);
@@ -4726,8 +5345,13 @@ function restoreNavigation() {
   liveSourceFilter = /^\d+$/.test(p.get('live_source') || '') ? p.get('live_source') : '';
   liveCursor = p.get('live_cursor') || ''; livePageHistory = [];
   smartSearch = false; lastBody = '';
+  if (typeof shellRestoreNavigation === 'function') shellRestoreNavigation();
+  if (typeof restoreLibraryQueryNavigation === 'function') restoreLibraryQueryNavigation();
 }
 window.addEventListener('popstate', async () => {
+  if (typeof handleTransferPopstate === 'function' && handleTransferPopstate()) return;
+  if (typeof handleShellPopstate === 'function' && handleShellPopstate()) return;
+  if (handleReaderPopstate()) return;
   clearTimeout(searchTimer);
   restoringNavigation = true; restoreNavigation();
   const y = history.state?.scrollY || 0;
@@ -4747,7 +5371,9 @@ $("#search").oninput = () => {
 function searchExact() { exactSearch = true; lastBody = ""; if (typeof changeMainSearchMode === 'function') { $('#mainSearchMode').value='exact'; changeMainSearchMode(); } else refresh(); }
 
 window.addEventListener("DOMContentLoaded", () => {
+libraryBootTimings.dependencies_ready = performance.now();
 restoreNavigation(); render();
+libraryBootTimings.shell_ready = performance.now();
 refresh().then(() => {
   // a link to a book (#book=12) opens it; so does reloading the page while reading
   const m = /^#book=(\d+)$/.exec(location.hash);
@@ -4774,19 +5400,30 @@ refreshCacheIndex();
 // over https (from outside) the page itself is kept too, so cached books open without the Pi
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
-<script src="/static/live.js?v=20261202-visual"></script>
-<script src="/static/trash.js?v=20261118-v1"></script>
-<script src="/static/main_search.js?v=20261207-v4"></script>
-<script src="/static/saved_search.js?v=20261024-v2"></script>
-<script src="/static/sources.js?v=20261118-v1"></script>
-<script src="/static/personal_collections.js?v=20261118-v1"></script>
-<script src="/static/library_updates.js?v=20261118-v1"></script>
-<script src="/static/ai_activity.js?v=20261024-v2"></script>
-<script src="/static/health_monitor.js?v=20261115-v1"></script>
-<script src="/static/playback_assist.js?v=20261115-v1"></script>
-<script src="/static/steward.js?v=20261115-v3"></script>
-<script src="/static/intro.js?v=20261024-v2"></script>
-<script src="/static/player_series.js?v=20261024-v3"></script>
-<script src="/static/learning_map.js?v=4"></script>
+<script defer src="/static/live.js?v=20261202-visual"></script>
+<script defer src="/static/trash.js?v=20261118-v1"></script>
+<script defer src="/static/transfers.js?v=20261212-v1"></script>
+<script defer src="/static/job_progress.js?v=20261212-v1"></script>
+<script defer src="/static/main_search.js?v=20261212-media-v1"></script>
+<script defer src="/static/saved_search.js?v=20261212-media-v1"></script>
+<script defer src="/static/sources.js?v=20261119-v1"></script>
+<script defer src="/static/personal_collections.js?v=20261118-v1"></script>
+<script defer src="/static/library_updates.js?v=20261118-v1"></script>
+<script defer src="/static/ai_activity.js?v=20261024-v2"></script>
+<script defer src="/static/health_monitor.js?v=20261115-v1"></script>
+<script defer src="/static/video_preview.js?v=1"></script>
+<script defer src="/static/playback_health.js?v=1"></script>
+<script defer src="/static/playback_assist.js?v=20261115-v1"></script>
+<script defer src="/static/steward.js?v=20261115-v3"></script>
+<script defer src="/static/intro.js?v=20261024-v2"></script>
+<script defer src="/static/player_series.js?v=20261024-v3"></script>
+<script defer src="/static/learning_map.js?v=4"></script>
+<link rel="stylesheet" href="/static/file_browser.css?v=1">
+<script defer src="/static/file_browser.js?v=1"></script>
+<script defer src="/static/content_search.js?v=1"></script>
+<script defer src="/static/workspace_shell.js?v=20261213-rollout"></script>
+<script defer src="/static/library_views.js?v=20261213-v2"></script>
+<script defer src="/static/private_assets.js?v=20261213-v1"></script>
+<script defer src="/static/library_selection.js?v=20261213-v3"></script>
 </body>
 </html>

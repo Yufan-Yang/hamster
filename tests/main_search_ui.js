@@ -16,7 +16,10 @@ function harness() {
     return elements.get(selector);
   };
   $('#mainSearchMode').value='exact';
-  const context = vm.createContext({$, URL, URLSearchParams, AbortController, Map, Set,
+  const context = vm.createContext({
+    readerOpenEpoch:0, rd:{}, clearPrivateWatch(){}, resetLibraryMetadata(){}, resetLibraryPages(){},
+    libraryTiming:()=>({id:"", mark(){}, finish(){}}), useLibraryCursor:()=>false, applyLibraryPage:next=>next,
+$, URL, URLSearchParams, AbortController, Map, Set,
     chip:'all', query:'', deviceFilter:null, storageOwner:'user:one', refreshEpoch:0, refreshController:null, searchTimer:null,
     state:{jobs:[],privacy:{revealed:false}}, cardHtml:[], lastBody:'', pageLimit:100, selecting:false,
     workspaceLoading:false,workspaceLoaded:true,workspaceError:'',wentOffline:false,smartSearch:false,exactSearch:false,visualSearch:false,

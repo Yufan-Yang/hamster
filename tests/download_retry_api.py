@@ -33,6 +33,15 @@ class DownloadRetryAPITests(unittest.TestCase):
         self.assertTrue(row['compact'])
         self.assertNotIn(jid, [item['id'] for item in self.bob.get('/api/jobs?compact=1&grouped=1').json['jobs']])
 
+    def test_historical_errors_redacted_in_compact_and_full_detail(self):
+        jid,_=self.waiting()
+        core.q('UPDATE jobs SET error=?,advice=? WHERE id=?',('HTTP 503 /a.m3u8?auth_key=SECRET_OLD','Check https://proxy.test/a?token=SECRET_ADVICE',jid))
+        for path in ('/api/jobs?compact=1',f'/api/jobs?only=1&ids={jid}'):
+            response=self.alice.get(path)
+            self.assertEqual(response.status_code,200)
+            self.assertNotIn('SECRET_',response.text)
+            self.assertIn('503',response.text)
+
     def test_cancel_waiting_retry_cannot_be_claimed_again_and_foreign_owner_cannot_cancel(self):
         jid, due = self.waiting()
         self.assertEqual(self.bob.post(f'/api/jobs/{jid}/cancel').status_code, 404)

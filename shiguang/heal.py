@@ -125,21 +125,30 @@ def download_stall(job_id, observed, *, recovered=False):
 
 
 def collect_release_failures(directory):
+    unreadable = False
     for receipt in directory.iterdir() if directory.is_dir() else ():
         match = re.fullmatch(r'([a-f0-9]{40})\.[a-zA-Z0-9]+', receipt.name)
         if not match or receipt.is_symlink() or not receipt.is_file():
             continue
-        with receipt.open() as stream:
-            fields = stream.read(100).split()
-        if len(fields) != 2 or fields[0] != match[1] or fields[1] not in (
-                'staging', 'promotion', 'health_checks'):
+        try:
+            with receipt.open() as stream:
+                fields = stream.read(100).split()
+            if len(fields) != 2 or fields[0] != match[1] or fields[1] not in (
+                    'staging', 'promotion', 'health_checks'):
+                continue
+            context = {'revision': fields[0], 'phase': fields[1]}
+            error = f'发布验收失败（{fields[1]}）'
+            sig = signature('release_acceptance', error, '', context)
+            report('release_acceptance', '发布验收', error, context=context)
+            if q('SELECT 1 FROM incidents WHERE sig=?', (sig,), one=True):
+                receipt.unlink(missing_ok=True)
+        except FileNotFoundError:
             continue
-        context = {'revision': fields[0], 'phase': fields[1]}
-        error = f'发布验收失败（{fields[1]}）'
-        sig = signature('release_acceptance', error, '', context)
-        report('release_acceptance', '发布验收', error, context=context)
-        if q('SELECT 1 FROM incidents WHERE sig=?', (sig,), one=True):
-            receipt.unlink(missing_ok=True)
+        except PermissionError:
+            unreadable = True
+    # Surface old ownership problems without starving later receipts.
+    if unreadable:
+        raise PermissionError('release receipt access denied')
 
 
 def release_failure_loop():

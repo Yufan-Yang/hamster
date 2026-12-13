@@ -1,0 +1,31 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync('index.html','utf8');
+const start=source.indexOf('function savePlaybackProgress(');
+const end=source.indexOf('async function dismissWatch',start);
+assert(start>=0 && end>start);
+const requests=[];
+const context={storageOwner:'user:one',state:{jobs:[]},fetch:(url,options)=>{
+  requests.push(JSON.parse(options.body));return Promise.resolve({ok:true});
+}};
+vm.createContext(context);
+vm.runInContext(source.slice(start,end),context);
+const player={id:1,part:0,secs:0};
+context.savePlaybackProgress(player,52.27,120,false,0);
+context.savePlaybackProgress(player,52,120,false,0);
+assert.equal(requests.length,1);
+context.savePlaybackProgress(player,19,120,false,0);
+assert.equal(requests.length,2);
+context.savePlaybackProgress(player,19,120,false,1);
+assert.equal(requests.length,3);
+context.savePlaybackProgress(player,120,120,true,0);
+assert.equal(requests.length,4);
+context.storageOwner='user:two';
+context.savePlaybackProgress(player,120,120,true,0);
+assert.equal(requests.length,5);
+assert.equal(requests[4].storage_owner,'user:two');
+context.fetch=()=>Promise.reject(new Error('offline'));
+context.savePlaybackProgress(player,36,120,false,0);
+setImmediate(()=>{
+ assert.equal(player.lastProgress,null);
+ console.log('PASS rounding does not overwrite remote progress, rewind and watch time persist, completion and owner changes save, failed writes stay retryable');
+});

@@ -1,0 +1,365 @@
+{
+  "start": 1797130966,
+  "end": 1797134567,
+  "profile": "warm-loaded",
+  "limits_ms": {
+    "shell_ms": 1000,
+    "first_ms": 2000
+  },
+  "excluded": {},
+  "issues": [],
+  "windows": [
+    {
+      "window": 0,
+      "complete": true,
+      "events": 114,
+      "outcomes": {
+        "ready": 114
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 114,
+        "p50": 80.5,
+        "p95": 110.5,
+        "maximum": 129.3,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 114,
+        "p50": 632.7,
+        "p95": 795.9,
+        "maximum": 888.5,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 1,
+      "complete": true,
+      "events": 111,
+      "outcomes": {
+        "ready": 111
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 111,
+        "p50": 80.2,
+        "p95": 114.6,
+        "maximum": 216.3,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 111,
+        "p50": 608.1,
+        "p95": 765.6,
+        "maximum": 1635.5,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 2,
+      "complete": true,
+      "events": 114,
+      "outcomes": {
+        "ready": 114
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 114,
+        "p50": 82.1,
+        "p95": 117.8,
+        "maximum": 132.3,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 114,
+        "p50": 610.8,
+        "p95": 787.7,
+        "maximum": 1003.4,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 3,
+      "complete": true,
+      "events": 111,
+      "outcomes": {
+        "ready": 111
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 111,
+        "p50": 85.6,
+        "p95": 158.8,
+        "maximum": 212.7,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 111,
+        "p50": 646.2,
+        "p95": 1215.4,
+        "maximum": 1588.1,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 4,
+      "complete": true,
+      "events": 114,
+      "outcomes": {
+        "ready": 114
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 114,
+        "p50": 95.2,
+        "p95": 283.7,
+        "maximum": 541.4,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 114,
+        "p50": 715.7,
+        "p95": 1718.9,
+        "maximum": 2441.3,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 5,
+      "complete": true,
+      "events": 111,
+      "outcomes": {
+        "ready": 111
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 111,
+        "p50": 89.9,
+        "p95": 155.4,
+        "maximum": 271.3,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 111,
+        "p50": 684.9,
+        "p95": 1354.6,
+        "maximum": 1768.0,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 6,
+      "complete": true,
+      "events": 114,
+      "outcomes": {
+        "ready": 114
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 114,
+        "p50": 81.4,
+        "p95": 117.0,
+        "maximum": 130.7,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 114,
+        "p50": 640.2,
+        "p95": 755.3,
+        "maximum": 834.2,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 7,
+      "complete": true,
+      "events": 111,
+      "outcomes": {
+        "ready": 111
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 111,
+        "p50": 81.4,
+        "p95": 148.4,
+        "maximum": 233.6,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 111,
+        "p50": 653.7,
+        "p95": 1013.2,
+        "maximum": 1590.5,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 8,
+      "complete": true,
+      "events": 114,
+      "outcomes": {
+        "ready": 114
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 114,
+        "p50": 83.8,
+        "p95": 152.9,
+        "maximum": 179.1,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 114,
+        "p50": 647.5,
+        "p95": 1012.5,
+        "maximum": 1592.8,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 9,
+      "complete": true,
+      "events": 111,
+      "outcomes": {
+        "ready": 111
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 111,
+        "p50": 86.4,
+        "p95": 237.4,
+        "maximum": 258.8,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 111,
+        "p50": 670.6,
+        "p95": 1400.8,
+        "maximum": 1505.4,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 10,
+      "complete": true,
+      "events": 114,
+      "outcomes": {
+        "ready": 114
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 114,
+        "p50": 81.5,
+        "p95": 209.5,
+        "maximum": 276.2,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 114,
+        "p50": 627.9,
+        "p95": 1316.0,
+        "maximum": 1549.5,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 11,
+      "complete": true,
+      "events": 111,
+      "outcomes": {
+        "ready": 111
+      },
+      "potential_failures": 0,
+      "error_percent": 0.0,
+      "failure_sample_sufficient": true,
+      "shell_ms": {
+        "count": 111,
+        "p50": 81.7,
+        "p95": 133.0,
+        "maximum": 204.7,
+        "target_ms": 1000,
+        "sample_sufficient": true
+      },
+      "first_ms": {
+        "count": 111,
+        "p50": 619.8,
+        "p95": 1123.7,
+        "maximum": 1390.5,
+        "target_ms": 2000,
+        "sample_sufficient": true
+      }
+    },
+    {
+      "window": 12,
+      "complete": false,
+      "events": 0,
+      "outcomes": {},
+      "potential_failures": 0,
+      "error_percent": null,
+      "failure_sample_sufficient": false,
+      "shell_ms": {
+        "count": 0,
+        "target_ms": 1000,
+        "sample_sufficient": false
+      },
+      "first_ms": {
+        "count": 0,
+        "target_ms": 2000,
+        "sample_sufficient": false
+      }
+    }
+  ],
+  "alerts": [],
+  "events": 1350,
+  "scope": "Delivered initial foreground samples only. No automatic release decision.",
+  "attempts": 1350,
+  "client_errors": 0,
+  "unexpected_failures": 0,
+  "elapsed": 3600.454190624878,
+  "client_harness": "ad56b73c5cd82d01ec887accec3b98b53333648c5b4d4989dba1bfb0c09ac593",
+  "client_passed": true
+}

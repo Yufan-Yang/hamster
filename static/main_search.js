@@ -71,6 +71,7 @@ function syncMainSearchControls() {
   if (typeof syncSavedSearchControls === 'function') syncSavedSearchControls();
 }
 function mainSearchInput() {
+  if (typeof libraryQuerySearchInput==='function' && libraryQuerySearchInput()) return true;
   if (!mainSearchAvailable()) { resetMainSearch(); return false; }
   invalidateMainSearch(); query = $('#search').value.trim(); visualSearch = smartSearch = false; exactSearch = true; workspaceError = '';
   state.jobs = []; state.understood = ''; lastBody = ''; cardHtml = []; pageLimit = 100;
@@ -81,6 +82,7 @@ function mainSearchInput() {
 function changeMainSearchMode() { mainSearchInput(); }
 async function submitMainSearch(event) {
   event?.preventDefault(); clearTimeout(searchTimer);
+  if (typeof libraryQuerySearchInput==='function' && libraryQuerySearchInput(true)) return;
   if (chip === 'live') return;
   const text = $('#search').value.trim();
   if (!mainSearchAvailable()) { query = text; visualSearch = smartSearch = false; saveNavigation(); await refresh(); return; }

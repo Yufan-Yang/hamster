@@ -53,7 +53,7 @@ def _api(fn):
                            'WHERE NOT EXISTS (SELECT 1 FROM personal_collections WHERE owner=? AND watch_later=1)',
                            (owner, LATER, owner))
                 result = fn(db, scope, *args, **kwargs)
-                saved_search._guard(owner, private)
+                saved_search._guard(owner, private, db)
             saved_search._guard(owner, private)
             return saved_search._reply(storage_owner=owner, **result)
         except ValueError as exc:
@@ -99,11 +99,19 @@ def _name():
 @app.get('/api/collections')
 @_api
 def api_collections(db, scope):
+    bounded = 'limit' in request.args
+    limit = int(request.args.get('limit','12'))
+    offset = int(request.args.get('offset','0'))
+    if not 1<=limit<=100 or not 0<=offset<=1000000000:
+        raise ValueError('合集分页无效')
+    nonempty = request.args.get('nonempty')=='1'
     rows = db.execute(f'SELECT c.id,c.name,c.private,c.watch_later,count(j.id) n FROM personal_collections c '
                       f'LEFT JOIN personal_collection_items m ON m.collection_id=c.id '
                       f'LEFT JOIN jobs j ON j.id=m.job_id AND {VISIBLE_JOB} WHERE {VISIBLE_LIST} '
-                      'GROUP BY c.id ORDER BY c.watch_later DESC,c.id', scope)
-    return {'items': [_summary(row, row['n']) for row in rows]}
+                      'GROUP BY c.id '+('HAVING count(j.id)>0 ' if nonempty else '')+'ORDER BY c.watch_later DESC,c.id'+
+                      (' LIMIT :limit OFFSET :offset' if bounded else ''),{**scope,'limit':limit+1,'offset':offset}).fetchall()
+    return {'items': [_summary(row, row['n']) for row in (rows[:limit] if bounded else rows)],
+            'more':bounded and len(rows)>limit}
 
 
 @app.post('/api/collections')

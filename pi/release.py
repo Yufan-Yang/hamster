@@ -39,7 +39,7 @@ def pack(path, root=ROOT):
     git("update-ref", f"refs/shiguang/releases/{revision}", revision, root=root)
     manifest = {"revision": revision, "created": time.time(), "files": {}}
     with tarfile.open(path, "w:gz") as archive:
-        listing = git("ls-tree", "-rz", revision, "--", *SHIP, root=root)
+        listing = git("ls-tree", "-rz", revision, "--", *SHIP, "mac/compat_video.py", root=root)
         for entry in listing.split(b"\0"):
             if not entry:
                 continue
@@ -48,6 +48,12 @@ def pack(path, root=ROOT):
             if kind != b"blob" or mode not in (b"100644", b"100755"):
                 raise ValueError(f"Release contains a non-regular file: {name!r}")
             name = name.decode()
+            # Exercise the exact Mac handoff implementation on the isolated Pi.
+            # Keep it in the tests tree so it follows the normal rollback path.
+            if name == "mac/compat_video.py":
+                name = "tests/mac/compat_video.py"
+            if name in manifest["files"]:
+                raise ValueError(f"Duplicate release path: {name}")
             data = git("cat-file", "blob", oid.decode(), root=root)
             add_file(archive, name, data, 0o755 if mode == b"100755" else 0o644)
             manifest["files"][name] = hashlib.sha256(data).hexdigest()

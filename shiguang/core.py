@@ -330,6 +330,30 @@ def init_db(reset=False):
     """)
     from . import migrations  # imports core: only here, at run time
     migrations.run(DB)
+    from . import browse_index
+    browse_index.install(DB)
+    from . import job_stream
+    job_stream.install(DB)
+    from . import resource_budget
+    resource_budget.install(DB)
+    from . import transfers
+    transfers.install(DB)
+    from . import library_facts
+    library_facts.install(DB)
+    from . import library_selection
+    library_selection.install(DB)
+    from . import media_probe_jobs
+    media_probe_jobs.install(DB)
+    from . import media_access
+    media_access.install(DB)
+    from . import file_index
+    file_index.install(DB)
+    from . import file_links
+    file_links.install(DB)
+    from . import file_operations
+    file_operations.install(DB)
+    from . import content_search
+    content_search.install(DB)
     if reset:
         # Worker start-up: anything interrupted goes back in the queue (partial downloads resume)
         DB.execute("UPDATE jobs SET status='queued', stage='', progress=0 WHERE status IN ('downloading','processing')")
@@ -337,10 +361,34 @@ def init_db(reset=False):
 
 
 def q(sql, args=(), one=False):
+    from .performance import database_sample, enabled
+    from .read_connection import connection
+    reader = connection()
+    if reader is not None:
+        started = time.perf_counter()
+        cursor = reader.execute(sql, args)
+        executed = time.perf_counter()
+        try:
+            rows = cursor.fetchall()
+        finally:
+            cursor.close()
+        database_sample(0, executed-started, time.perf_counter()-executed)
+        return (rows[0] if rows else None) if one else rows
+    if not enabled():
+        with db_lock:
+            cur = DB.execute(sql, args)
+            DB.commit()
+            rows = cur.fetchall()
+        return (rows[0] if rows else None) if one else rows
+    started = time.perf_counter()
     with db_lock:
+        acquired = time.perf_counter()
         cur = DB.execute(sql, args)
         DB.commit()
+        executed = time.perf_counter()
         rows = cur.fetchall()
+        fetched = time.perf_counter()
+    database_sample(acquired - started, executed - acquired, fetched - executed)
     return (rows[0] if rows else None) if one else rows
 
 
@@ -406,6 +454,12 @@ def job_dict(row):
     d.pop("transcript", None)  # only used for search; can be long
     d.pop("segments", None)
     d.pop("speech", None)
+    # Historical rows may predate transport-log sanitization. Redact again at
+    # the shared DTO boundary, including full-detail and legacy retry pages.
+    for field in ('error','advice'):
+        if isinstance(d.get(field),str) and d[field]:
+            from .diagnostics import redact
+            d[field] = redact(d[field])
     return d
 
 

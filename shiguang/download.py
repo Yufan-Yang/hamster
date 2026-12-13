@@ -15,10 +15,21 @@ import urllib.parse
 from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
+from .diagnostics import DownloadLogger
 from .core import (CHROMIUM, COOKIES, Cancelled, FORMAT_SORT, STATE, UA, VIDEO_EXT, AUDIO_EXT, cancel_requested, check_cancel, heavy_slot, human, safe_name, update)
 
 
 # ---------------------------------------------------------------- download: yt-dlp
+
+def fragment_limit(requested):
+    # The cap is inherited by every download child. Keep the existing eight-way
+    # stream default until the controlled concurrency comparison selects a value.
+    try:
+        maximum = int(os.environ.get("DOWNLOAD_FRAGMENT_LIMIT", "8"))
+    except ValueError:
+        maximum = 8
+    return min(max(1, int(requested)), max(1, min(8, maximum)))
+
 
 def ytdlp_opts(job_id, workdir, extra=None):
     last = [0.0]
@@ -59,7 +70,7 @@ def ytdlp_opts(job_id, workdir, extra=None):
         "subtitlesformat": "srt/best",
         "writethumbnail": True,
         "noplaylist": True,
-        "quiet": True, "no_warnings": True, "noprogress": True,
+        "quiet": True, "no_warnings": True, "noprogress": True, "logger": DownloadLogger(),
         "progress_hooks": [hook],
         "postprocessor_hooks": [pp_hook],
         "sleep_interval_subtitles": 2,  # many subtitle requests in a row trip YouTube's 429
@@ -75,6 +86,8 @@ def ytdlp_opts(job_id, workdir, extra=None):
         opts["cookiefile"] = str(COOKIES)
     if extra:
         opts.update({key: value for key, value in extra.items() if key != "_stage"})
+    opts["concurrent_fragment_downloads"] = fragment_limit(opts["concurrent_fragment_downloads"])
+    opts["logger"] = DownloadLogger()
     return opts
 
 
@@ -137,16 +150,15 @@ def can_fallback(error):
 
 
 def failure_detail(error):
-    # A signed media URL or proxy password must not end up in the job's error card.
-    text = re.sub(r"https?://[^\s<>\"']+|socks5h?://[^\s<>\"']+", "[链接]", str(error))
-    return " ".join(text.split())[-240:]
+    from .diagnostics import redact
+    return " ".join(redact(error).split())[-240:]
 
 
 def ytdlp_probe(url, extra=None):
     """Return yt-dlp info if it can download this URL itself, else None. info["_net"] holds the proxy
     setting that worked, for the download. Raises when the site blocks us as a bot through every exit."""
     import yt_dlp
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True}
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True, "logger": DownloadLogger()}
     if COOKIES.exists():
         opts["cookiefile"] = str(COOKIES)
     if extra:
@@ -253,7 +265,7 @@ def timeline(info, url):
         try:
             out.update(pornhub_timeline(url))
         except Exception as e:  # nice to have
-            print("pornhub timeline:", e, flush=True)
+            print("pornhub timeline:", failure_detail(e), flush=True)
     return out
 
 
@@ -608,27 +620,38 @@ def ffmpeg_cookies(cookiefile, url):
                      (" secure;" if c.secure else "") for c in media_cookies(cookiefile, url) for domain in domains)
 
 
-def check_manifest(url, referer, cookiefile):
+def check_manifest(url, referer, cookiefile, proxy=None):
     """Inspect only a bounded text manifest; don't attempt DRM or endless live recording."""
     if stream_kind(url) not in ("m3u8", "mpd"):
         return
     jar = requests.cookies.RequestsCookieJar()
     for c in media_cookies(cookiefile, url):
         jar.set_cookie(c)
-    with requests.get(url, headers={"Referer": referer, "User-Agent": UA}, cookies=jar,
-                      timeout=20, stream=True) as response:
-        response.raise_for_status()
-        content = bytearray()
-        for chunk in response.iter_content(65536):
-            content.extend(chunk)
-            if len(content) > 1024 * 1024:
-                raise DownloadFailure("播放清单过大，通用下载器无法可靠解析，请提供该视频的官方下载链接。")
-        text = content.decode("utf-8", "replace")
-        if reason := terminal_download_reason(text):
-            raise DownloadFailure(reason)
-        if (stream_kind(url) == "m3u8" and "#EXTINF:" in text and "#EXT-X-ENDLIST" not in text
-                or stream_kind(url) == "mpd" and re.search(r'\btype=["\']dynamic["\']', text)):
-            raise DownloadFailure("识别到尚未结束的直播流，请使用直播录制入口，或等待回放生成后重试。")
+    if proxy:
+        # yt-dlp includes SOCKS support; Requests would require an extra PySocks dependency.
+        import yt_dlp
+        from yt_dlp.networking import Request
+        with yt_dlp.YoutubeDL({"proxy": proxy, "cookiefile": cookiefile,
+                              "socket_timeout": 20, "quiet": True, "logger": DownloadLogger()}) as ydl:
+            with ydl.urlopen(Request(url, headers={"Referer": referer, "User-Agent": UA})) as response:
+                content = response.read(1024 * 1024 + 1)
+    else:
+        with requests.get(url, headers={"Referer": referer, "User-Agent": UA}, cookies=jar,
+                          timeout=20, stream=True) as response:
+            response.raise_for_status()
+            content = bytearray()
+            for chunk in response.iter_content(65536):
+                content.extend(chunk)
+                if len(content) > 1024 * 1024:
+                    break
+    if len(content) > 1024 * 1024:
+        raise DownloadFailure("播放清单过大，通用下载器无法可靠解析，请提供该视频的官方下载链接。")
+    text = content.decode("utf-8", "replace")
+    if reason := terminal_download_reason(text):
+        raise DownloadFailure(reason)
+    if (stream_kind(url) == "m3u8" and "#EXTINF:" in text and "#EXT-X-ENDLIST" not in text
+            or stream_kind(url) == "mpd" and re.search(r'\btype=["\']dynamic["\']', text)):
+        raise DownloadFailure("识别到尚未结束的直播流，请使用直播录制入口，或等待回放生成后重试。")
 
 
 def ffmpeg_download(job_id, url, workdir, referer, cookiefile=None, timeout=2700):
@@ -716,11 +739,28 @@ def fast_stream_download(job_id, url, workdir, referer, cookiefile=None):
     transport_error = None
     if stream_kind(url) in ("m3u8", "mpd"):
         check_cancel(job_id)
-        check_manifest(url, referer, cookiefile)
+        proxy = None
+        try:
+            check_manifest(url, referer, cookiefile)
+        except Exception as direct_error:
+            if not temporary_download_error(direct_error):
+                raise
+            for exit_proxy in EXITS:
+                check_cancel(job_id)
+                try:
+                    check_manifest(url, referer, cookiefile, proxy=exit_proxy)
+                    proxy = exit_proxy
+                    break
+                except Exception as error:
+                    if not temporary_download_error(error):
+                        raise
+            else:
+                raise direct_error
         native = workdir / ".fragments"
         native.mkdir(parents=True, exist_ok=True)
         resuming = any(native.iterdir())
         started = time.monotonic()
+        fragments = fragment_limit(2 if resuming else 8)
 
         def deadline(_progress):
             check_cancel(job_id)
@@ -728,12 +768,14 @@ def fast_stream_download(job_id, url, workdir, referer, cookiefile=None):
                 raise DownloadFailure("备用视频流下载超过 45 分钟，已停止，请检查网络后重试。", retryable=True)
 
         extra = {"cookiefile": cookiefile, "http_headers": {"Referer": referer, "User-Agent": UA},
-                 "outtmpl": str(native / "video.%(ext)s"), "concurrent_fragment_downloads": 2 if resuming else 8,
+                 "outtmpl": str(native / "video.%(ext)s"), "concurrent_fragment_downloads": fragments,
                  "external_downloader": {"m3u8": "native", "dash": "native"},
                  "skip_unavailable_fragments": False, "socket_timeout": 20,
                  "retries": 2, "fragment_retries": 5 if resuming else 2, "file_access_retries": 1,
                  "writesubtitles": False, "writeautomaticsub": False, "writethumbnail": False,
-                 "postprocessors": [], "_stage": "yt-dlp 续传视频流（2 路）" if resuming else "yt-dlp 下载视频流（8 路）"}
+                 "postprocessors": [], "_stage": f"yt-dlp 续传视频流（{fragments} 路）" if resuming else f"yt-dlp 下载视频流（{fragments} 路）"}
+        if proxy:
+            extra["proxy"] = proxy
         if resuming:
             extra['retry_sleep_functions'] = {'fragment': lambda attempt: min(5, attempt)}
         try:
@@ -750,9 +792,9 @@ def fast_stream_download(job_id, url, workdir, referer, cookiefile=None):
                 # Reuse completed fragments and the resume journal. A busy origin
                 # may drop eight parallel connections; one bounded retry at two
                 # connections avoids immediately discarding that progress.
-                extra.update(concurrent_fragment_downloads=2, fragment_retries=5,
+                extra.update(concurrent_fragment_downloads=fragment_limit(2), fragment_retries=5,
                              retry_sleep_functions={"fragment": lambda attempt: min(5, attempt)},
-                             _stage="yt-dlp 连接中断，降低为 2 路继续下载")
+                             _stage=f"yt-dlp 连接中断，降低为 {fragment_limit(2)} 路继续下载")
                 extra["progress_hooks"] = ytdlp_opts(job_id, native, extra)["progress_hooks"] + [deadline]
                 update(job_id, stage=extra["_stage"], speed="")
                 meta = ytdlp_download(job_id, url, native, extra)

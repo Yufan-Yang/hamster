@@ -119,4 +119,24 @@ const event={preventDefault(){}};
     assert.equal((html.match(/if \(typeof resetSavedSearches === 'function'\) resetSavedSearches\(\);/g)||[]).length,2);
     console.log('PASS paginated migrated collections remain accessible and owner/privacy lifecycle hooks are installed');
   }
+  {
+    const h=harness(),rule={version:1,filters:{recent_days:30,watch:['unwatched'],subtitles:true}},smart=record(20,{name:'字幕合集',q:'',mode:'library',rule});
+    const opening=h.context.openSavedSearches();h.calls[0].resolve(response(page([smart])));await opening;
+    assert.match(h.$('#savedSearchList').innerHTML,/最近 30 天/);
+    assert.match(h.$('#savedSearchList').innerHTML,/未观看/);
+    assert.match(h.$('#savedSearchList').innerHTML,/有字幕/);
+    assert.equal(h.submitted.length,0);
+    const restored=[];h.context.openLibraryQuery=async(value,options)=>restored.push({value,options});
+    const restore=h.context.restoreSavedSearch(20);h.calls[1].resolve(response({item:smart,storage_owner:'user:one'}));await restore;
+    assert.equal(restored.length,1);assert.equal(restored[0].value,rule);
+    assert.equal(restored[0].options.collectionId,20);assert.equal(h.submitted.length,0);
+    assert.equal(h.$('#savedSearchSheet').hidden,true);
+    assert.equal(h.calls.length,2,'opening a smart collection must not invoke the legacy semantic search');
+    const reopened=h.context.openSavedSearches();h.calls[2].resolve(response(page([smart])));await reopened;
+    h.context.renameSavedSearch(20);h.$('#savedSearchName').value='重命名合集';
+    const renamed=h.context.saveNamedSearch(event);h.calls[3].resolve(response({item:{...smart,name:'重命名合集'},storage_owner:'user:one'}));await renamed;
+    assert.equal(restored.length,1,'renaming a smart collection must not open it');
+    assert.equal(h.value('savedSearchView.items[0].name'),'重命名合集');
+    console.log('PASS smart rule summary and explicit shared-query restore; legacy search remains separate');
+  }
 })().catch(error=>{console.error(error);process.exitCode=1;});

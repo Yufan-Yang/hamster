@@ -1,0 +1,113 @@
+{
+  "checked_at": "2026-11-19T00:23:03+08:00",
+  "previous_revision": "6213669a1abc607c23596397f42951ccf69023e8",
+  "revision": "efd41545382cff3b79c051adb0b18fdac8d85009",
+  "schema_before": 38,
+  "schema_after": 39,
+  "release_files_verified": 394,
+  "deploy_log_sha256": "035de52555c148153775b48e067f22d5d5ecfbfff8fc7f87e9331a30cb9d62f8",
+  "production_health_checks_passed_consecutively": 3,
+  "verification": {
+    "revision": "efd41545382cff3b79c051adb0b18fdac8d85009",
+    "verified_at": 1795018872.498424,
+    "checks": [
+      "source_hashes",
+      "page",
+      "task_api",
+      "fresh_pi_cpu"
+    ]
+  },
+  "services": {
+    "grabber": {
+      "MainPID": "1651293",
+      "NRestarts": "0",
+      "ActiveState": "active"
+    },
+    "grabber-worker": {
+      "MainPID": "1651385",
+      "NRestarts": "0",
+      "ActiveState": "active"
+    },
+    "grabber-recorder": {
+      "MainPID": "129700",
+      "NRestarts": "0",
+      "ActiveState": "active"
+    }
+  },
+  "recorder_pid_before": 129700,
+  "workers": {
+    "online_workers": 13,
+    "pi_cpu_online": true,
+    "pi_steward_online": true,
+    "mac_codex_online": true,
+    "mac_heal_online": true
+  },
+  "tests": {
+    "local_release_unittest_cases": 44,
+    "pi_unittest_cases_including_local_download_integration": 560,
+    "pi_additional_trash_script_checks": 7,
+    "pi_js_suites": 19,
+    "production_database_copy_smoke": "passed",
+    "pi_browser_scripts_passed": [
+      "devices_browser",
+      "steward_browser",
+      "playback_agents_browser",
+      "personal_collections_browser",
+      "casting_browser"
+    ],
+    "collections_browser": {
+      "passed": true,
+      "scenarios": [
+        "desktop quick save, manual order and bulk move",
+        "mobile cross-device order, archive, cancel preview, restore, confirmed deletion",
+        "private list name, titles and counts vanish on lock",
+        "revoked server token denies preview and discards private trash DOM and selection"
+      ],
+      "page_errors": []
+    },
+    "collections_browser_platforms": [
+      "Mac Chrome",
+      "Pi Chromium"
+    ],
+    "mobile_viewport_css_pixels": 390,
+    "desktop_viewport_css_pixels": 1280,
+    "chinese_username_tested": true,
+    "local_watch_later_playback_advanced": true
+  },
+  "production_acceptance": {
+    "live_lan_chrome_390px": [
+      "homepage",
+      "watch later",
+      "trash"
+    ],
+    "static_files_matched_over_http": 4,
+    "collection_operations": [
+      "list",
+      "create",
+      "read",
+      "rename",
+      "delete"
+    ],
+    "trash_preview_on_media_mount": {
+      "one_link": {
+        "file_bytes": 28672,
+        "hardlinked_files": 1,
+        "items": 1,
+        "reclaimable_bytes": 0,
+        "shared_paths": 0,
+        "unknown_paths": 0
+      },
+      "both_links": {
+        "file_bytes": 28672,
+        "hardlinked_files": 0,
+        "items": 2,
+        "reclaimable_bytes": 28672,
+        "shared_paths": 0,
+        "unknown_paths": 0
+      },
+      "allocated_bytes": 28672
+    },
+    "fixtures": "Disposable device and two archive records pointing to hard links to one temporary file.",
+    "fixtures_cleaned": true
+  }
+}

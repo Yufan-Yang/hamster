@@ -215,6 +215,7 @@ class RoutingTests(unittest.TestCase):
                 return db.execute(sql, args).rowcount
 
             scope = load_functions('shiguang/board.py', {'claim_task'}, q=query, _write=write,
+                                   PI_WORKERS={'cpu':'pi-cpu'},
                                    seen_worker=Mock(), task_dict=dict, TASK_KINDS={'llm': {}, 'shortcut': {}},
                                    WORKER_FRESH=300, LEASE=300, secrets=secrets)
             claim = scope['claim_task']

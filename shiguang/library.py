@@ -294,7 +294,7 @@ def refile(r, b, dry_run=False):
     thumb = new.get(r["thumb"], r["thumb"])
     for jid in [r["id"]] + [x["id"] for x in q("SELECT id FROM jobs WHERE ref=?", (r["id"],))]:
         update(jid, analysis=b, files=files, thumb=thumb)
-    probe_of(str(moved[0]))  # so the list doesn't have to ffprobe it later
+    # Updating the managed file paths schedules versioned metadata in background.
     return line
 
 
@@ -423,6 +423,8 @@ def srt_cues(path, text=None):
         if not line:
             continue
         if out and out[-1][2] == line and a <= out[-1][1] and b >= out[-1][0]:
+            # Rolling captions repeat while still on screen. Separate utterances
+            # may have identical text too; keep any intervening music/silence empty.
             out[-1][1] = max(out[-1][1], b)
             continue
         if out and out[-1][1] > a:
@@ -538,8 +540,11 @@ def vcodec_of(path):
 
 def warm_probes():
     """Web start-up: probe any finished file not in the database yet, in the background."""
+    from . import resource_budget
     for r in q("SELECT files FROM jobs WHERE status='done'"):
         for f in json.loads(r["files"] or "[]"):
+            while resource_budget.defer_nonurgent('probe'):
+                time.sleep(5)
             try:
                 if Path(f).suffix.lower() in VIDEO_EXT | AUDIO_EXT and Path(f).exists():
                     probe_of(f)
@@ -565,27 +570,39 @@ def token_ok(jid, n):
 
 
 def media_info(job, days=7):
+    from . import media_metadata,media_probe_jobs,media_access
     jid = job["id"]
-    out = [{"name": Path(m["path"]).stem, "audio": Path(m["path"]).suffix.lower() in AUDIO_EXT,
-             "duration": duration_of(m["path"]), "vcodec": vcodec_of(m["path"]),
-             "src": f"/play/{jid}/{i}?t={media_token(jid, i, days)}",
-             "subsrc": [f"/subs/{jid}/{i}/{k}?t={media_token(jid, i, days)}" for k in range(len(m["subs"]))],
+    result=[]
+    items=playable(job)
+    for i,m in enumerate(items):
+        try:token,bound_version=media_access.mint(jid,i,m['path'],days)
+        except (PermissionError,media_metadata.MediaMetadataError):return []
+        info=media_metadata.read_cached(m['path'])
+        if info and info['file_version']!=bound_version:info=None
+        state='ready'
+        if info is None:
+            # Keep every field on the version used to mint the grant, even across replacement.
+            state=media_probe_jobs.request_refresh(jid,m['path'],bound_version)
+        video=next(iter(info['video']),{}) if info else {}
+        result.append({"name": Path(m["path"]).stem, "audio": Path(m["path"]).suffix.lower() in AUDIO_EXT,
+             "duration": info['duration'] if info else None, "vcodec": video.get('codec'),
+             "metadata":info,"metadata_state":state,"file_version":bound_version,
+             "needs_remux": Path(m["path"]).suffix.lower() not in BROWSER_DIRECT,
+             "src": f"/play/{jid}/{i}?t={token}","original_src":f"/original/{jid}/{i}?t={token}",
+             "subsrc": [f"/subs/{jid}/{i}/{k}?t={token}" for k in range(len(m["subs"]))],
              "subs": [Path(x).name[len(Path(m["path"]).stem) + 1:].rsplit(".", 1)[0] or "字幕" for x in m["subs"]],
-             "bilingual": f"/subs/{jid}/{i}/bi?t={media_token(jid, i, days)}" if bilingual_pair(m) else None}
-            for i, m in enumerate(playable(job))]
+             "bilingual": f"/subs/{jid}/{i}/bi?t={token}" if bilingual_pair(m) else None})
     from . import playback_cache
-    for i, m in enumerate(playable(job)):
-        if Path(m['path']).suffix.lower() not in ('.mp4', '.m4v', '.mov'):
-            continue
+    for i,m in enumerate(items):
+        if Path(m['path']).suffix.lower() not in ('.mp4','.m4v','.mov'):continue
         try:
-            key = playback_cache.ready(m['path'])
+            key=playback_cache.ready_version(result[i]['file_version'])
             if key:
-                out[i]['hls_src'] = f'/hls/{jid}/{i}/{key}/index.m3u8?t={media_token(jid, i, days)}'
-            else:
-                playback_cache.schedule(jid, part=i)
-        except (OSError, ValueError):
-            pass  # A disappearing cache must not prevent opening the original video.
-    return out
+                token=result[i]['src'].partition('?t=')[2]
+                result[i]['hls_src']=f'/hls/{jid}/{i}/{key}/index.m3u8?t={token}'
+            else:playback_cache.schedule(jid,part=i)
+        except (OSError,ValueError):pass
+    return result
 
 
 def card_media(jobs):
@@ -616,13 +633,9 @@ def bilingual_pair(m):
 
 
 def job_media(jid, n):
-    if not (token_ok(jid, n) or web.visible(jid)):
-        return None
-    row = q("SELECT * FROM jobs WHERE id=?", (jid,), one=True)
-    if not row:  # deleted meanwhile; a signed link outlives the job
-        return None
-    items = playable(job_dict(row))
-    return items[n] if 0 <= n < len(items) else None
+    from . import media_access,media_metadata
+    try:return media_access.resolve(jid,n)
+    except (PermissionError,media_metadata.MediaMetadataError):return None
 
 
 PLAY_CACHE = MEDIA / ".cache" / "play"
@@ -638,30 +651,54 @@ def remux_lock(out: Path):
         yield
 
 
-def remux_for_browser(path: Path):
-    st = path.stat()
-    out = PLAY_CACHE / f"{hashlib.sha1(f'{path}:{st.st_mtime}'.encode()).hexdigest()}.mp4"
-    if out.exists():
-        return out
-    with remux_lock(out):
-        if out.exists():
-            return out
-        PLAY_CACHE.mkdir(parents=True, exist_ok=True)
-        audio_only = path.suffix.lower() in AUDIO_EXT
-        tmp = out.with_suffix(".part.mp4")
-        cmd = ["nice", "-n", "10", "ffmpeg", "-y", "-v", "error", "-i", str(path)]
-        cmd += ["-vn", "-map", "0:a:0"] if audio_only else ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"]
-        acodec = next((x.get("codec_name") for x in ffprobe(path).get("streams", []) if x.get("codec_type") == "audio"), None)
-        cmd += ["-c:a", "copy"] if acodec in ("aac", "mp3") else ["-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-movflags", "+faststart", str(tmp)]
-        if subprocess.run(cmd, capture_output=True).returncode != 0:
-            tmp.unlink(missing_ok=True)
-            return None
-        tmp.rename(out)
-    # Keep the cache from growing forever: drop the oldest beyond 50 GB
-    files = sorted(PLAY_CACHE.glob("*.mp4"), key=lambda p: p.stat().st_atime)
-    while files and sum(f.stat().st_size for f in files) > 50 << 30:
-        files.pop(0).unlink(missing_ok=True)
+def remux_for_browser(path: Path, expected=None, beat=lambda *_: None):
+    from . import board
+    import time
+    from . import media_metadata
+    with media_metadata.source_file(path) as source:
+        if expected and source['version'] != expected: return None
+        out = PLAY_CACHE / (source['version']+'.mp4')
+        if out.exists():return out
+        with remux_lock(out):
+            if out.exists():return out
+            PLAY_CACHE.mkdir(parents=True, exist_ok=True)
+            audio_only=path.suffix.lower() in AUDIO_EXT
+            tmp=out.with_suffix('.part.mp4')
+            cmd=['nice','-n','10','ffmpeg','-nostdin','-y','-v','error','-protocol_whitelist','file,pipe','-i','/dev/fd/'+str(source['fd'])]
+            cmd+=['-vn','-map','0:a:0'] if audio_only else ['-map','0:v:0','-map','0:a:0?','-c:v','copy']
+            info=media_metadata.read_cached(path)
+            acodec=info['audio'][0]['codec'] if info and info['audio'] else None
+            cmd+=['-c:a','copy'] if acodec in ('aac','mp3') else ['-c:a','aac','-b:a','192k']
+            cmd+=['-movflags','+faststart',str(tmp)]
+            try:
+                deadline = time.monotonic() + 1800
+                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=(source['fd'],))
+                try:
+                    while proc.poll() is None:
+                        if beat('准备播放版本') is False:
+                            raise board.LostLease('播放准备已取消')
+                        if time.monotonic() > deadline or (tmp.exists() and tmp.stat().st_size > 50 << 30):
+                            return None
+                        try: proc.wait(timeout=1)
+                        except subprocess.TimeoutExpired: pass
+                finally:
+                    if proc.poll() is None: proc.kill()
+                    proc.wait()
+                if proc.returncode or tmp.stat().st_size > 50 << 30: return None
+                _, probe = media_metadata.inspect_file(tmp)
+                if not any(stream.get('codec_type') == ('audio' if audio_only else 'video')
+                           for stream in probe.get('streams', [])): return None
+                media_metadata.ensure_unchanged(source,path)
+                if beat('检查播放版本') is False:
+                    raise board.LostLease('播放准备已取消')
+                with board.mutation():
+                    tmp.replace(out)
+            finally:
+                tmp.unlink(missing_ok=True)
+    files=sorted((p for p in PLAY_CACHE.glob('*.mp4') if not p.name.endswith('.part.mp4')),key=lambda p:p.stat().st_atime)
+    total=sum(f.stat().st_size for f in files)
+    while files and total>50<<30:
+        oldest=files.pop(0);size=oldest.stat().st_size;oldest.unlink(missing_ok=True);total-=size
     return out
 
 

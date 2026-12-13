@@ -15,7 +15,8 @@ from .core import job_dict, q
 def access_stamp(owner):
     prefs = q('SELECT tags,ids FROM privacy WHERE owner=?', (owner,), one=True)
     aliases = q("SELECT v FROM kv WHERE k='tag_aliases'", one=True)
-    return (tuple(prefs) if prefs else None, aliases['v'] if aliases else None)
+    permission = q('SELECT revision FROM browse_access WHERE owner=?', (owner,), one=True)
+    return (tuple(prefs) if prefs else None, aliases['v'] if aliases else None, permission['revision'] if permission else 0)
 
 
 @lru_cache(maxsize=128)

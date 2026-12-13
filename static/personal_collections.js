@@ -60,11 +60,11 @@ async function saveForLater(id) {
   }
 }
 
-async function openPersonalCollections(ids = []) {
+async function openPersonalCollections(ids = [], preferred = null) {
   const addIds = [...new Set(ids)];
   if (addIds.length > 200) { toast('每次可整理 200 个视频，请减少选择后重试'); return; }
   closePersonalCollections();
-  personalCollections = {...personalCollectionScope(), addIds, lists: [], active: null, members: [],
+  personalCollections = {...personalCollectionScope(), addIds, lists: [], active: Number.isSafeInteger(preferred) ? preferred : null, members: [],
     more: false, picked: new Set(), form: null, busy: false, error: ''};
   $('#personalCollectionsSheet').hidden = false;
   await refreshPersonalCollections();
@@ -74,7 +74,7 @@ async function withPersonalCollection(work) {
   const view = personalCollections;
   if (!view || view.busy || !currentCollectionScope(view)) return;
   view.busy = true; view.error = ''; renderPersonalCollections();
-  try { await work(view); }
+  try { await work(view); if (typeof invalidateShellCollections === 'function') invalidateShellCollections(); }
   catch (error) {
     if (personalCollections === view && currentCollectionScope(view)) view.error = error.message || '操作失败，请重试';
   } finally {

@@ -1,0 +1,51 @@
+group	query	expected
+人名	顾岚	B.video
+人名	林舟	H.video
+人名	方竹	I.video
+人名	叶帆	G.video
+人名	陈澈	C.video
+人名	唐禾	E.video
+人名	何青	D.video
+人名	沈遥	A.video
+人名	罗远	J.video
+人名	许诺	F.video
+原话	第一班电车还没开	G.subtitle
+原话	晾干前不要碰乳剂面	A.subtitle
+原话	把号嘴放到唇边	B.subtitle
+原话	滩涂才露出来	C.subtitle
+原话	破口两侧的纸纤维	D.subtitle
+原话	今天只采一芽两叶	E.subtitle
+原话	试一下榫头的松紧	F.subtitle
+原话	铺第二层蓝	H.subtitle
+原话	北极星放在画面左上角	I.subtitle
+原话	比我们预想的低	J.subtitle
+主题	显影液的温度	A.book
+主题	声部平衡	B.book
+主题	黑脸琵鹭	C.book
+主题	补纸的厚度	D.book
+主题	午后云雾	E.book
+主题	燕尾榫的放样	F.book
+主题	录音太轻	G.note
+主题	水彩纸吸水	H.book
+主题	车灯干扰	I.book
+主题	桥面宽度	J.book
+日期	2024年1月17日	A.video
+日期	2024-02-09	B.video
+日期	2024年3月	C.video
+日期	2024年4月11日	D.video
+日期	2024-05-28	E.video
+日期	2024年6月	F.video
+日期	2024-07-03	G.video
+日期	2024年8月22日	H.video
+日期	2024年9月	I.video
+日期	2024-10-30	J.video
+跨媒体	沈遥 暗房	A.video,A.book,A.note
+跨媒体	五重奏 座位	B.book
+跨媒体	河口 潮汐表	C.book,C.note
+跨媒体	何青 水印	D.note
+跨媒体	唐禾 采茶山歌	E.note
+跨媒体	胡桃木 盒盖	F.note
+跨媒体	城市声音档案	G.video,G.book
+跨媒体	湿画法	H.book,H.note
+跨媒体	方竹 备用电池	I.note
+跨媒体	古桥测绘	J.video,J.book

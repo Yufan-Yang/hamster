@@ -1,0 +1,28 @@
+{
+  "start": "2026-12-13T11:02:27.552018+08:00",
+  "method": "Pi to client, fresh SSH, compression off, synthetic bytes including handshake time",
+  "device": [
+    "Raspberry Pi 4 Model B Rev 1.1",
+    "MemTotal:        3886836 kB",
+    "aarch64",
+    "/dev/mmcblk0p2 ext4    30178492 9904140  19005604      35% /",
+    "0278960666d1c5c67d7bd76dddae3c91be71632d"
+  ],
+  "rtt_ms": [
+    3.954,
+    4.366,
+    3.859,
+    4.435,
+    4.628,
+    4.47
+  ],
+  "sent": 6,
+  "rtt_ok": true,
+  "bytes": 33554432,
+  "seconds": 0.9916512500494719,
+  "mbps": 270.6954244111609,
+  "transfer_ok": true,
+  "end": "2026-12-13T11:02:33.947114+08:00",
+  "completed_before_ready": true,
+  "storage_mount": "/dev/sda1 ext4 /mnt/disk1"
+}

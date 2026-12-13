@@ -1,0 +1,365 @@
+{
+  "revision": "abd4578604cfd01c03592e6528aefd9838273b5c",
+  "complete": true,
+  "checks": {
+    "source": true,
+    "manifest": true,
+    "client": true,
+    "source_manifest": true,
+    "harness": true,
+    "dataset": true
+  },
+  "runs": [
+    {
+      "round": 1,
+      "tasks": 0,
+      "limit_ms": 1000,
+      "groups": {
+        "390/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 655.3500001430511,
+          "p95": 885.3000001907349,
+          "maximum": 966.9000000953674
+        },
+        "390/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 592.3000001907349,
+          "p95": 789.0999999046326,
+          "maximum": 830.5999999046326
+        },
+        "768/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 622.5999999046326,
+          "p95": 845,
+          "maximum": 947.9000000953674
+        },
+        "768/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 617.7499997615814,
+          "p95": 772.9000000953674,
+          "maximum": 847.8000001907349
+        },
+        "1440/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 622.3000001907349,
+          "p95": 784.3000001907349,
+          "maximum": 897.9000000953674
+        },
+        "1440/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 599.0999999046326,
+          "p95": 764.2000002861023,
+          "maximum": 854.8000001907349
+        }
+      },
+      "unmet": []
+    },
+    {
+      "round": 1,
+      "tasks": 4,
+      "limit_ms": 2000,
+      "groups": {
+        "390/keyword": {
+          "n": 100,
+          "failures": 2,
+          "p50": 997.25,
+          "p95": 2296.2999997138977,
+          "maximum": 10000
+        },
+        "390/filter": {
+          "n": 100,
+          "failures": 1,
+          "p50": 891.5999999046326,
+          "p95": 2113,
+          "maximum": 10000
+        },
+        "768/keyword": {
+          "n": 100,
+          "failures": 2,
+          "p50": 1013.2999999523163,
+          "p95": 2280.2999997138977,
+          "maximum": 10000
+        },
+        "768/filter": {
+          "n": 100,
+          "failures": 1,
+          "p50": 922.6999998092651,
+          "p95": 2061,
+          "maximum": 10000
+        },
+        "1440/keyword": {
+          "n": 100,
+          "failures": 2,
+          "p50": 1051.1499998569489,
+          "p95": 2506,
+          "maximum": 10000
+        },
+        "1440/filter": {
+          "n": 100,
+          "failures": 1,
+          "p50": 953.7000000476837,
+          "p95": 2021.5999999046326,
+          "maximum": 10000
+        }
+      },
+      "unmet": [
+        "1440/filter",
+        "1440/filter/render_state",
+        "1440/keyword",
+        "1440/keyword/render_state",
+        "390/filter",
+        "390/filter/render_state",
+        "390/keyword",
+        "390/keyword/render_state",
+        "768/filter",
+        "768/filter/render_state",
+        "768/keyword",
+        "768/keyword/render_state",
+        "no_errors",
+        "query_latency",
+        "warmups"
+      ]
+    },
+    {
+      "round": 2,
+      "tasks": 4,
+      "limit_ms": 2000,
+      "groups": {
+        "390/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 713.6999998092651,
+          "p95": 1364.3999996185303,
+          "maximum": 1872.2999997138977
+        },
+        "390/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 688.2000000476837,
+          "p95": 1471.0999999046326,
+          "maximum": 2014.0999999046326
+        },
+        "768/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 716.2999999523163,
+          "p95": 1269.9000000953674,
+          "maximum": 1799.6999998092651
+        },
+        "768/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 673.9500000476837,
+          "p95": 1555.5,
+          "maximum": 1964.5
+        },
+        "1440/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 724.4000000953674,
+          "p95": 1404.7000002861023,
+          "maximum": 1587.2000002861023
+        },
+        "1440/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 696.8000001907349,
+          "p95": 1507.5999999046326,
+          "maximum": 1739.0999999046326
+        }
+      },
+      "unmet": [
+        "baseline/four_downloads_not_admitted",
+        "downloads_advance",
+        "end/four_downloads_not_admitted",
+        "no_errors",
+        "warmups"
+      ]
+    },
+    {
+      "round": 2,
+      "tasks": 0,
+      "limit_ms": 1000,
+      "groups": {
+        "390/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 627.0499999523163,
+          "p95": 1180.3000001907349,
+          "maximum": 1879.9000000953674
+        },
+        "390/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 588.5999999046326,
+          "p95": 848.1999998092651,
+          "maximum": 1959.5
+        },
+        "768/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 630.8500001430511,
+          "p95": 1079.8000001907349,
+          "maximum": 2055.800000190735
+        },
+        "768/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 604.3000001907349,
+          "p95": 889.8000001907349,
+          "maximum": 1775.7000002861023
+        },
+        "1440/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 621.6500000953674,
+          "p95": 1179.8999996185303,
+          "maximum": 1946.9000000953674
+        },
+        "1440/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 576.0999999046326,
+          "p95": 814.0999999046326,
+          "maximum": 2043.4000000953674
+        }
+      },
+      "unmet": [
+        "1440/keyword",
+        "390/keyword",
+        "768/keyword",
+        "no_errors",
+        "query_latency",
+        "warmups"
+      ]
+    },
+    {
+      "round": 3,
+      "tasks": 0,
+      "limit_ms": 1000,
+      "groups": {
+        "390/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 628.6999998092651,
+          "p95": 1390.2999997138977,
+          "maximum": 1647.0999999046326
+        },
+        "390/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 564.5999999046326,
+          "p95": 1426,
+          "maximum": 1846
+        },
+        "768/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 635.8499999046326,
+          "p95": 1451.5,
+          "maximum": 1852.5
+        },
+        "768/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 555.2000002861023,
+          "p95": 1279.5999999046326,
+          "maximum": 1765.5
+        },
+        "1440/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 651.1499998569489,
+          "p95": 1403.9000000953674,
+          "maximum": 1751.4000000953674
+        },
+        "1440/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 563.3499999046326,
+          "p95": 1346.6999998092651,
+          "maximum": 1882
+        }
+      },
+      "unmet": [
+        "1440/filter",
+        "1440/keyword",
+        "390/filter",
+        "390/keyword",
+        "768/filter",
+        "768/keyword",
+        "query_latency"
+      ]
+    },
+    {
+      "round": 3,
+      "tasks": 4,
+      "limit_ms": 2000,
+      "groups": {
+        "390/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 820.8500001430511,
+          "p95": 2015.1000003814697,
+          "maximum": 2310.0999999046326
+        },
+        "390/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 695.3999998569489,
+          "p95": 1826.3999996185303,
+          "maximum": 2225
+        },
+        "768/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 846.8500001430511,
+          "p95": 1854.0999999046326,
+          "maximum": 2514.9000000953674
+        },
+        "768/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 733.7999999523163,
+          "p95": 1766,
+          "maximum": 2114
+        },
+        "1440/keyword": {
+          "n": 100,
+          "failures": 0,
+          "p50": 832.5499999523163,
+          "p95": 2054.5,
+          "maximum": 2397.9000000953674
+        },
+        "1440/filter": {
+          "n": 100,
+          "failures": 0,
+          "p50": 714.8500001430511,
+          "p95": 1863.5,
+          "maximum": 2236.4000000953674
+        }
+      },
+      "unmet": [
+        "1440/keyword",
+        "390/keyword",
+        "baseline/four_downloads_not_admitted",
+        "downloads_advance",
+        "end/four_downloads_not_admitted",
+        "no_errors",
+        "query_latency",
+        "warmups"
+      ]
+    }
+  ],
+  "pending": [],
+  "passed": false,
+  "scope": "Chromium, 390/768/1440, synthetic expanded library. No iPhone or search relevance claim.",
+  "report_sha256": "bd506a62321d819e1b2b0c00c06a98ef3cf0e9bc36d4aa21d028d878d95fe2dc",
+  "auditor_sha256": "eb1433c54c7c69a25417b7ed29b04de96ef7433dae353a0ec6cfddb4faaaa4ee"
+}

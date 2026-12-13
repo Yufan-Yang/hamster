@@ -100,7 +100,10 @@ case "$1" in
         printf '{"revision":"%s","checks":["mock-services"]}\\n' "$(cat "$DEPLOY_TEST_APP/REVISION")"
         exit 0;;
     esac;;
-  tests/*.py) exit 0;;
+  tests/*.py)
+    # A media subprocess polling stdin must never see the next deployment command.
+    if IFS= read -r line; then echo "test inherited deployment input" >&2; exit 95; fi
+    exit 0;;
 esac
 printf 'unexpected python invocation: %s\\n' "$*" >&2
 exit 97
@@ -180,6 +183,7 @@ exit 97
         self.assertEqual(log.count("systemctl restart grabber-worker\n"), 2)
         receipts = list((self.root / "app-release-incidents").glob(f"{NEW_REVISION}.*"))
         self.assertEqual(len(receipts), 1)
+        self.assertEqual(receipts[0].stat().st_mode & 0o777, 0o600)
         self.assertEqual(receipts[0].read_text(), f"{NEW_REVISION} health_checks\n")
 
     def test_slow_worker_still_requires_three_consecutive_fresh_heartbeats(self):

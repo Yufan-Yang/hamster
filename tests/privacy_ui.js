@@ -18,7 +18,9 @@ function harness() {
       focus() {}, select() {}, querySelector: () => button});
     return elements.get(selector);
   };
-  const context = vm.createContext({$, storageOwner: 'user:one', privacyToken: 'token', privacyTimer: null,
+  const context = vm.createContext({
+    readerOpenEpoch:0, rd:{}, clearPrivateWatch(){}, resetLibraryMetadata(){}, resetLibraryPages(){},
+$, storageOwner: 'user:one', privacyToken: 'token', privacyTimer: null,
     state: {user: 'one', privacy: {revealed: false}, jobs: [{id: 1, privacy_editable: true}]},
     refreshEpoch: 0, refreshController: null, workspaceLoading: false, shown: [], cardHtml: [], lastBody: '',
     digestState: {digests: [], pending: false, at: 0}, digestPick: 0, weeklyData: null, weeklyPick: 0,

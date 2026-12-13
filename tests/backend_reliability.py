@@ -167,6 +167,18 @@ class BackendReliability(unittest.TestCase):
         self.assertEqual(response.get_json()["jobs"], [])
         self.assertFalse(any("FROM seg " in call.args[0] for call in query.call_args_list))
 
+    def test_home_rollout_by_login(self):
+        with patch.dict(os.environ, GRABBER_WORKSPACE_USERS='["alice"]'):
+            self.assertTrue(web.workspace_shell_available("alice"))
+            self.assertFalse(web.workspace_shell_available("bob"))
+            response = self.client.get("/api/jobs?compact=1")
+            self.assertIs(response.get_json()["features"]["workspace_shell"], False)
+            for raw in ('', 'null', '"alice"', '["alice", 4]', '["alice"," "]', '[]'):
+                os.environ["GRABBER_WORKSPACE_USERS"] = raw
+                self.assertFalse(web.workspace_shell_available("alice"))
+            del os.environ["GRABBER_WORKSPACE_USERS"]
+            self.assertTrue(web.workspace_shell_available("alice"))
+
     def test_linked_progress_is_fetched_once_for_all_cards(self):
         source = self.job(owner="another-account", status="downloading", title="共享下载",
                           stage="下载中", progress=42, speed="1 MB/s")
@@ -184,8 +196,10 @@ class BackendReliability(unittest.TestCase):
             else:
                 self.assertEqual((job["status"], job["title"]), ("linked", "原文件已删除"))
         source_queries = [call for call in query.call_args_list
-                          if "status, stage, progress, speed, title, thumb FROM jobs" in call.args[0]]
+                          if "status, stage, progress, speed" in call.args[0]
+                          and "FROM jobs WHERE id IN (" in " ".join(call.args[0].split())]
         self.assertEqual(len(source_queries), 1)
+        self.assertCountEqual(source_queries[0].args[1], [source, 99999])
 
 
 if __name__ == "__main__":

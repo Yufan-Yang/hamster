@@ -37,6 +37,8 @@ scp -q "$TMP/release.tgz" "$PI:$REMOTE"
 # One lock covers staging, tests, promotion, verification and rollback. A second
 # deploy cannot replace .next/.prev while the first deployment is checking them.
 ssh "$PI" "sudo flock -n /opt/grabber.deploy.lock sh -s -- '$REMOTE' '$REV' '$EXPECTED'" <<'REMOTE_SCRIPT'
+# Parse the entire transaction before any child can consume the SSH script.
+{
 set -e
 archive=$1
 revision=$2
@@ -52,10 +54,10 @@ phase=staging
 record_failure() {
   (
     umask 027
-    install -d -m 0770 -o root -g grabber "$incident_dir" &&
+    install -d -m 0700 -o grabber -g grabber "$incident_dir" &&
     tmp=$(mktemp "$incident_dir/.release.XXXXXX") &&
     printf '%s %s\n' "$revision" "$phase" > "$tmp" &&
-    chgrp grabber "$tmp" && chmod 660 "$tmp" &&
+    chown grabber:grabber "$tmp" && chmod 600 "$tmp" &&
     mv -fT "$tmp" "$incident_dir/$revision.${tmp##*.}"
   ) || echo "Could not record release failure" >&2
 }
@@ -89,14 +91,15 @@ node --check static/library_updates.js
 node --check static/steward.js
 node --check static/health_monitor.js
 node --check static/playback_assist.js
-for test in playback_cache_ui workspace live_interactions live_recordings series trash_ui personal_collections_ui privacy_ui main_search_ui search_evidence_ui saved_search_ui sources_ui ai_activity_ui download_retry_ui intro_ui player_series_ui library_updates_ui steward_ui health_monitor playback_assist_ui; do node "tests/$test.js"; done
-for test in speech subtitle_gaps playback_cache backend_reliability intelligence live_assistant live_finalization live_review live_result task_lifecycle television device_routes cast_protocol directory_retired retirement_trash native_series steward housekeeping health_audit playback_agents crawl crawl_extract crawl_duration crawl_search crawl_refresh crawl_network crawl_source crawl_sources crawl_home_search library_search search_index crawl_result_privacy crawl_metadata_privacy crawl_management crawl_health saved_search sources ai_activity intro player_series learning_map learning_map_policy download_retry_api crawl_retry crawl_heal trash trash_review trash_privacy trash_source trash_performance personal_collections privacy_modes privacy_selection report_privacy; do
+for test in playback_cache_ui workspace live_interactions live_recordings series trash_ui personal_collections_ui privacy_ui main_search_ui search_evidence_ui saved_search_ui sources_ui ai_activity_ui download_retry_ui intro_ui player_series_ui library_updates_ui steward_ui health_monitor playback_assist_ui sub_pause_ui playback_progress_ui; do node "tests/$test.js"; done
+for test in main_schema_bridge speech speech_engine subtitle_gaps qwen4 playback_cache_legacy playback_cache backend_reliability intelligence live_assistant live_finalization live_review live_result task_lifecycle television device_routes cast_protocol directory_retired retirement_trash native_series steward housekeeping health_audit playback_agents crawl crawl_extract crawl_duration crawl_search crawl_refresh crawl_network crawl_source crawl_sources crawl_home_search library_search search_index crawl_result_privacy crawl_metadata_privacy crawl_management crawl_health saved_search sources ai_activity intro player_series learning_map learning_map_policy download_retry_api crawl_retry crawl_heal trash trash_review trash_privacy trash_source trash_performance personal_collections privacy_modes privacy_selection report_privacy library_watch_projection library_query_identity library_reader library_query sub_pause; do
   sudo -u grabber "$APP/venv/bin/python" "tests/$test.py"
 done
 sudo -u grabber "$APP/venv/bin/python" tests/devices_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/steward_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/playback_agents_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/personal_collections_browser.py
+sudo -u grabber "$APP/venv/bin/python" tests/sub_pause_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/casting_browser.py "$APP.next"
 sudo -u grabber "$APP/venv/bin/python" tests/download_fallback.py --local-http
 for test in tests/heal_regression_*.py; do
@@ -165,9 +168,10 @@ done
 mv "$APP/VERIFICATION.json.tmp" "$APP/VERIFICATION.json"
 trap - 0 HUP INT TERM
 echo "Verified release $revision (three consecutive checks)"
+} </dev/null
 REMOTE_SCRIPT
 
-if [ "${1:-}" != "--no-mac" ] && ! diff -q mac/mac_worker.py "$HOME/shiguang-compute/mac_worker.py" >/dev/null 2>&1; then
+if [ "${1:-}" != "--no-mac" ] && { ! cmp -s mac/mac_worker.py "$HOME/shiguang-compute/mac_worker.py" || ! cmp -s mac/compat_video.py "$HOME/shiguang-compute/compat_video.py"; }; then
   echo "== Mac worker"
   ./mac/install.sh | tail -1
 fi

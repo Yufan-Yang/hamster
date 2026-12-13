@@ -30,7 +30,7 @@ def add_job_ex(url, source="web", chat_id=None, msg_id=None, owner=None, device=
     """Queue a link. Returns (job id, how): "new", "duplicate" when this owner already has it queued,
     downloading or downloaded (the existing job is returned), or "linked" when someone else already has it:
     then this owner gets their own entry that points at the same files instead of a second download.
-    on_queued(db, id, how) may record related metadata in the same transaction."""
+    on_queued(db, id, how) may validate and record the discovery before any changes are committed."""
     url = url.strip()
     key = link_key(url)
     from .crawl import identity, MEDIA_EXT
@@ -93,14 +93,15 @@ def add_job_ex(url, source="web", chat_id=None, msg_id=None, owner=None, device=
                     db.execute("UPDATE jobs SET ref=?,status='linked' WHERE id=?", (source_job['id'], job_id))
             if download_context:
                 db.execute('INSERT INTO crawl_downloads(job_id,context) VALUES(?,?)', (job_id, json.dumps(download_context)))
+            how = 'linked' if source_job else 'new'
             if on_queued is not None:
-                on_queued(db, job_id, 'linked' if source_job else 'new')
+                on_queued(db, job_id, how)
             db.commit()
         except BaseException:
             db.rollback()
             raise
     ring("jobs")
-    return job_id, 'linked' if source_job else 'new'
+    return job_id, how
 
 
 def finish_links(source_id):
@@ -553,15 +554,12 @@ def process(job_id):
         board.publish_job_work(job_id, 10 if job.get("backfill") else 50, force=True)
     except Exception:
         traceback.print_exc()
-    for f in final_files:  # so the list doesn't have to ffprobe it later
-        if Path(f).suffix.lower() in VIDEO_EXT | AUDIO_EXT:
-            library.probe_of(f)
+    # The durable metadata queue is populated by the completed job/file write.
+    # Its single background consumer fills both the rich and legacy probe cache.
     library.plex_refresh()
     finishing_touch(library.plex_set_metadata, plex_items)
     finishing_touch(llm.merge_tags_if_new)
-    for f in final_files:
-        if Path(f).suffix.lower() in (VIDEO_EXT | AUDIO_EXT) - library.BROWSER_DIRECT:
-            finishing_touch(library.remux_for_browser, Path(f))
+    # Browser remux is queued on demand by the authorized playback route.
 
 
 @once("bangumi_extras", background=True)
@@ -607,7 +605,17 @@ def run_job(job_id):
         update(job_id, status="cancelled", stage="", speed="")
         shutil.rmtree(INCOMPLETE / str(job_id), ignore_errors=True)
     except Exception as e:
-        traceback.print_exc()
+        from .diagnostics import redact
+        # Classification still uses the original exception, before sanitization.
+        print(redact(traceback.format_exc()), file=sys.stderr, flush=True)
+        safe_error = download.terminal_download_reason(e) or redact(e)
+        if not download.terminal_download_reason(e):
+            if re.search(r"TLS|SSL|UNEXPECTED_EOF|EOF occurred", str(e), re.I):
+                safe_error = "安全连接中断，请稍后重试：" + safe_error
+            elif re.search(r"\b50[0234]\b", str(e)):
+                safe_error = "源站暂时不可用，请稍后重试：" + safe_error
+            elif re.search(r"connection|timed? out|timeout|network", str(e), re.I):
+                safe_error = "网络连接中断或超时，请检查网络后重试：" + safe_error
         # Keep the partial download so a retry continues where it stopped. Network trouble is retried
         # automatically a few times (1, 5, then 15 minutes later); errors that won't fix themselves aren't.
         attempts = (q("SELECT attempts FROM jobs WHERE id=?", (job_id,), one=True)["attempts"] or 0) + 1
@@ -622,9 +630,9 @@ def run_job(job_id):
             delay = delays[attempts - 1]
             wait = f"{delay // 3600} 小时" if delay >= 3600 else f"{delay // 60} 分钟"
             failure = dict(status="failed", stage="", speed="", attempts=attempts, retry_at=time.time() + delay,
-                           error=f"{str(e)[:900]}\n（{wait}后自动重试，第 {attempts}/{len(delays)} 次，可续传的部分会保留）")
+                           error=f"{safe_error[:900]}\n（{wait}后自动重试，第 {attempts}/{len(delays)} 次，可续传的部分会保留）")
         else:
-            failure = dict(status="failed", stage="", speed="", attempts=attempts, retry_at=None, error=str(e)[:1000], advice="")
+            failure = dict(status="failed", stage="", speed="", attempts=attempts, retry_at=None, error=safe_error[:1000], advice="")
         cancelled = _commit_job_failure(job_id, **failure)
         outcome = 'cancelled' if cancelled else 'retry_scheduled' if failure['retry_at'] else 'failed'
         print(f'download_attempt job={job_id} attempt={attempts} outcome={outcome} '
@@ -644,11 +652,14 @@ claim_lock = threading.Lock()
 
 
 def _claim_job(jid):
-    """A previously selected queue row may have been cancelled in another process."""
+    """Atomically enforce cancellation and the download cap across worker processes."""
+    from . import resource_budget
+    capacity = resource_budget.capacity()
     with db_lock:
         changed = core.DB.execute("UPDATE jobs SET status='downloading',stage='starting',updated=? "
-                                  "WHERE id=? AND status='queued' AND COALESCE(cancel,0)=0",
-                                  (time.time(), jid)).rowcount
+                                  "WHERE id=? AND status='queued' AND COALESCE(cancel,0)=0 "
+                                  "AND (SELECT COUNT(*) FROM jobs WHERE status IN ('downloading','processing')) < ?",
+                                  (time.time(), jid, capacity)).rowcount
         core.DB.commit()
     return bool(changed)
 
@@ -746,7 +757,7 @@ def worker_loop():
 
 # ---------------------------------------------------------------- job control
 
-def cancel_job(jid):
+def cancel_job(jid, *, pending_guard=None):
     finish = False
     with db_lock:
         # Serialize with the due-retry claim, so a waiting retry cannot revive
@@ -754,10 +765,13 @@ def cancel_job(jid):
         db = core.DB
         db.execute('BEGIN IMMEDIATE')
         try:
-            row = db.execute('SELECT status,retry_at FROM jobs WHERE id=?', (jid,)).fetchone()
+            row = db.execute('SELECT status,retry_at,owner,source FROM jobs WHERE id=?', (jid,)).fetchone()
             if not row:
                 db.rollback()
                 return f"No job #{jid}"
+            if pending_guard is not None and (not pending_guard(db, row) or row['status'] not in ('queued', 'linked')):
+                db.rollback()
+                return f"#{jid} is no longer pending for this subscription"
             if row['status'] in ('queued', 'linked') or row['status'] == 'failed' and row['retry_at'] is not None:
                 db.execute("UPDATE jobs SET status='cancelled',retry_at=NULL,cancel=1,stage='',speed='',updated=? WHERE id=?",
                            (time.time(), jid))
@@ -779,10 +793,15 @@ def cancel_job(jid):
 
 
 def retry_job(jid):
-    row = q("SELECT status FROM jobs WHERE id=?", (jid,), one=True)
-    if not row or row["status"] not in ("failed", "cancelled"):
+    # A second retry must not put a newly claimed task back in the queue.
+    with db_lock:
+        changed = core.DB.execute("UPDATE jobs SET status='queued',error='',progress=0,stage='',speed='',ref=NULL,"
+                                  "attempts=0,retry_at=NULL,cancel=0,updated=? WHERE id=? AND status IN ('failed','cancelled')",
+                                  (time.time(),jid)).rowcount
+        core.DB.commit()
+    if not changed:
         return f"#{jid} can't be retried"
-    update(jid, status="queued", error="", progress=0, stage="", ref=None, attempts=0, retry_at=None, cancel=0)
+    ring('jobs')
     return f"Retrying #{jid}"
 
 

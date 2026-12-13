@@ -1,0 +1,17 @@
+[
+  {
+    "caps": [
+      "compat_video",
+      "cover",
+      "frames",
+      "gpu",
+      "live_render",
+      "live_transcribe",
+      "note_media",
+      "transcribe"
+    ],
+    "heartbeat_age_seconds": 13.509236574172974,
+    "active_task": false,
+    "paused": false
+  }
+]

@@ -855,28 +855,33 @@ check("subtitles translated: other languages, not English", lambda: (
 def heal_incidents():
     """A task failing for good becomes one incident (however often), goes to the Mac once, and a fix with retry puts
     its failed tasks back on the board."""
-    B = shiguang.board
-    B.task("heal_test_dummy", "测试", "light")(lambda task, beat: 1 / 0)
-    tids = [B.publish("heal_test_dummy", f"heal-test:{i}", payload={"title": "t"}) for i in range(2)]
-    for tid in tids:
-        G.q("UPDATE tasks SET state='running', worker='w', attempts=5 WHERE id=?", (tid,))
-        assert B.fail_task(tid, "w", "ZeroDivisionError: division by zero", trace=f'File "/opt/grabber/shiguang/x.py", line {tid}, in f')
-    inc = G.q("SELECT * FROM incidents WHERE kind='heal_test_dummy'", one=True)
-    assert inc and inc["count"] == 2 and inc["state"] == "healing", dict(inc or {})
-    sent = G.q("SELECT * FROM tasks WHERE kind='heal' AND target=?", (f"incident:{inc['id']}",), one=True)
-    assert sent and json.loads(sent["payload"])["error"].startswith("ZeroDivisionError")
-    G.q("UPDATE tasks SET state='running', worker='mac' WHERE id=?", (sent["id"],))
-    assert B.complete_task(sent["id"], "mac", {"state": "fixed", "diagnosis": "d", "summary": "s", "retry": True,
-        "commit": "a" * 10, "review": {"approved": True, "evidence": "isolated smoke fixture"}, "verification": {"status": "passed", "revision": "a" * 40,
-        "checks": ["source_hashes", "page", "task_api", "fresh_pi_cpu"]}})
-    assert G.q("SELECT state FROM incidents WHERE id=?", (inc["id"],), one=True)["state"] == "fixed"
-    assert all(G.q("SELECT state FROM tasks WHERE id=?", (t,), one=True)["state"] == "queued" for t in tids)
-    B.fail_task(tids[0], None, "x", expected=True)  # (not running: nothing happens)
-    assert get("/api/tasks")["heal"][0]["state"] == "fixed"
-    G.q("DELETE FROM tasks WHERE kind IN ('heal_test_dummy', 'heal')")
-    G.q("DELETE FROM incidents WHERE kind='heal_test_dummy'")
-    del B.TASK_KINDS["heal_test_dummy"]
-
+    from unittest.mock import patch
+    # The copied production database may already have exhausted today's quota.
+    # Reserve room only in this test process, leaving live limits untouched.
+    used = G.q("SELECT COUNT(*) n FROM tasks WHERE kind IN ('heal','repair_agent') AND created>?",
+               (time.time()-86400,), one=True)['n']
+    with patch.object(shiguang.heal, 'HEAL_PER_DAY', max(shiguang.heal.HEAL_PER_DAY, used+2)):
+        B = shiguang.board
+        B.task("heal_test_dummy", "测试", "light")(lambda task, beat: 1 / 0)
+        tids = [B.publish("heal_test_dummy", f"heal-test:{i}", payload={"title": "t"}) for i in range(2)]
+        for tid in tids:
+            G.q("UPDATE tasks SET state='running', worker='w', attempts=5 WHERE id=?", (tid,))
+            assert B.fail_task(tid, "w", "ZeroDivisionError: division by zero", trace=f'File "/opt/grabber/shiguang/x.py", line {tid}, in f')
+        inc = G.q("SELECT * FROM incidents WHERE kind='heal_test_dummy'", one=True)
+        assert inc and inc["count"] == 2 and inc["state"] == "healing", dict(inc or {})
+        sent = G.q("SELECT * FROM tasks WHERE kind='heal' AND target=?", (f"incident:{inc['id']}",), one=True)
+        assert sent and json.loads(sent["payload"])["error"].startswith("ZeroDivisionError")
+        G.q("UPDATE tasks SET state='running', worker='mac' WHERE id=?", (sent["id"],))
+        assert B.complete_task(sent["id"], "mac", {"state": "fixed", "diagnosis": "d", "summary": "s", "retry": True,
+            "commit": "a" * 10, "review": {"approved": True, "evidence": "isolated smoke fixture"}, "verification": {"status": "passed", "revision": "a" * 40,
+            "checks": ["source_hashes", "page", "task_api", "fresh_pi_cpu"]}})
+        assert G.q("SELECT state FROM incidents WHERE id=?", (inc["id"],), one=True)["state"] == "fixed"
+        assert all(G.q("SELECT state FROM tasks WHERE id=?", (t,), one=True)["state"] == "queued" for t in tids)
+        B.fail_task(tids[0], None, "x", expected=True)  # (not running: nothing happens)
+        assert get("/api/tasks")["heal"][0]["state"] == "fixed"
+        G.q("DELETE FROM tasks WHERE kind IN ('heal_test_dummy', 'heal')")
+        G.q("DELETE FROM incidents WHERE kind='heal_test_dummy'")
+        del B.TASK_KINDS["heal_test_dummy"]
 
 check("自修复: failures become incidents, a fix retries them", heal_incidents)
 

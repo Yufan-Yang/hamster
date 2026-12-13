@@ -267,6 +267,10 @@ def claim_task(worker, caps):
     marks = ",".join("?" * len(kinds))
     cond = f"state='queued' AND kind IN ({marks}) AND COALESCE(not_before, 0) <= ?"
     args = [*kinds, now]
+    if worker in PI_WORKERS.values():
+        from . import resource_budget
+        if resource_budget.defer_nonurgent('media-task'):
+            cond += " AND NOT (kind IN ('index_subs','frames','cover') AND priority<50)"
     for k in waived:  # until it has waited that kind's prefer_wait
         cond += " AND NOT (kind = ? AND created > ?)"
         args += [k, now - TASK_KINDS[k]["prefer_wait"]]

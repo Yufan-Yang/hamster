@@ -6,7 +6,20 @@ function newSavedSearchView() {
 let savedSearchView = newSavedSearchView(), savedSearchEpoch = 0, savedSearchListEpoch = 0;
 let savedSearchPrivateQuery = false;
 const savedSearchRequests = new Set();
-const SAVED_SEARCH_MODES = {exact: '精准', wildcard: '通配', regex: '正则', ai: 'AI 语义'};
+const SAVED_SEARCH_MODES = {exact: '精准', wildcard: '通配', regex: '正则', ai: 'AI 语义', library:'智能合集'};
+function savedSmartSummary(rule) {
+  if(!rule || rule.version!==1)return '此合集需要更新后才能打开';
+  const f=rule.filters || {},parts=[];
+  if(f.recent_days)parts.push(`最近 ${Number(f.recent_days)} 天`);
+  if(f.watch?.length)parts.push(f.watch.map(value=>({unwatched:'未观看',in_progress:'观看中',watched:'已看完'}[value] || '')).filter(Boolean).join('或'));
+  if(typeof f.subtitles==='boolean')parts.push(f.subtitles?'有字幕':'无字幕');
+  for(const [key,label] of [['author','作者'],['source','来源'],['tags','标签']])if(Array.isArray(f[key]) && f[key].length)parts.push(label+'：'+f[key].join('、'));
+  if(f.type?.length)parts.push(f.type.map(value=>({video:'视频',audio:'音频',unknown:'类型未知'}[value] || '')).filter(Boolean).join('或'));
+  for(const [key,label] of [['duration','时长'],['size','大小'],['added','添加日期']])if(f[key])parts.push(label+'已筛选');
+  if(f.q)parts.push('标题包含：'+f.q);
+  if(f.text)parts.push('关键词：'+f.text);
+  return parts.join(' · ') || '全部可见内容';
+}
 function savedSearchToken() { return {epoch: savedSearchEpoch, owner: storageOwner}; }
 function currentSavedSearch(token) { return token.epoch === savedSearchEpoch && token.owner === storageOwner; }
 function savedSearchRevealed() { return !!state.privacy?.revealed && !!privacyToken; }
@@ -152,8 +165,16 @@ async function restoreSavedSearch(id) {
     const data = await savedSearchApi('/' + encodeURIComponent(id));
     if (!currentSavedSearch(token)) return;
     const item = data.item;
+    if(item?.mode==='library') {
+      if(item.private && !savedSearchRevealed())throw Error('先解锁隐私菜单并显示隐藏内容。');
+      if(!item.rule || typeof openLibraryQuery!=='function')throw Error('智能合集视图尚未准备好，请稍后重试。');
+      await openLibraryQuery(item.rule,{collectionId:item.id,collectionName:item.name,private:!!item.private});
+      if(currentSavedSearch(token))closeSavedSearches();
+      return;
+    }
     if (!item || !SAVED_SEARCH_MODES[item.mode] || typeof item.q !== 'string' || !item.q.trim()) throw Error('搜索记录已变化，请刷新后重试。');
     if (item.private && !savedSearchRevealed()) throw Error('先解锁隐私菜单并显示隐藏内容。');
+    if (typeof leaveLibraryQueryForSearch==='function') leaveLibraryQueryForSearch();
     // Set this before any navigation write; private query text must never enter browser history.
     savedSearchPrivateQuery = !!item.private;
     chip = 'all'; deviceFilter = null; pageLimit = 100;
@@ -167,13 +188,13 @@ function renderSavedSearches() {
   const v = savedSearchView, form = v.form, busy = v.busy || v.loading;
   $('#savedSearchForm').hidden = !form;
   $('#savedSearchFormTitle').textContent = form?.kind === 'rename' ? '重命名搜索' : '保存当前搜索';
-  $('#savedSearchPreview').textContent = form ? `${SAVED_SEARCH_MODES[form.mode] || ''} · ${form.q}` : '';
+  $('#savedSearchPreview').textContent = form ? (form.mode==='library'?savedSmartSummary(form.rule):`${SAVED_SEARCH_MODES[form.mode] || ''} · ${form.q}`) : '';
   $('#savedSearchPrivacyHint').textContent = form?.private ? '这条搜索仅在解锁隐私并显示隐藏内容时可见。' : '保存名称、搜索词和模式，供当前账号再次使用。';
   $('#savedSearchName').disabled = $('#savedSearchFormSave').disabled = $('#savedSearchFormCancel').disabled = busy;
   $('#savedSearchFormSave').textContent = v.busy ? '保存中…' : form?.kind === 'rename' ? '保存名称' : '保存搜索';
   $('#savedSearchError').textContent = v.error; $('#savedSearchError').hidden = !v.error;
   $('#savedSearchCount').textContent = v.loading ? '正在加载…' : `当前可见 ${v.total} 条 · 每个账号最多保存 ${v.limitPerOwner} 条`;
-  $('#savedSearchList').innerHTML = v.items.map(item => `<article class="saved-search-item"><div class="saved-search-item-heading"><button type="button" class="link saved-search-use" data-saved-action="restore" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>${esc(item.name)}</button><span>${esc(SAVED_SEARCH_MODES[item.mode] || item.mode)}${item.private ? ' · 私密' : ''}</span></div><p class="saved-search-query">${esc(item.q)}</p><div class="saved-search-item-actions">${v.pendingDelete === String(item.id) ? `<span>删除这条搜索？</span><button type="button" class="link" data-saved-action="cancel-delete"${busy ? ' disabled' : ''}>取消</button><button type="button" class="link" data-saved-action="confirm-delete" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>确认删除</button>` : `<button type="button" class="link" data-saved-action="rename" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>重命名</button><button type="button" class="link" data-saved-action="delete" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>删除</button>`}</div></article>`).join('') || `<p class="hint">${v.loading ? '正在读取常用搜索…' : '暂无可见的常用搜索。在首页输入搜索词后，点击“保存搜索”。'}</p>`;
+  $('#savedSearchList').innerHTML = v.items.map(item => `<article class="saved-search-item"><div class="saved-search-item-heading"><button type="button" class="link saved-search-use" data-saved-action="restore" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>${esc(item.name)}</button><span>${esc(SAVED_SEARCH_MODES[item.mode] || item.mode)}${item.private ? ' · 私密' : ''}</span></div><p class="saved-search-query">${esc(item.mode==='library'?savedSmartSummary(item.rule):item.q)}</p><div class="saved-search-item-actions">${v.pendingDelete === String(item.id) ? `<span>删除这条搜索？</span><button type="button" class="link" data-saved-action="cancel-delete"${busy ? ' disabled' : ''}>取消</button><button type="button" class="link" data-saved-action="confirm-delete" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>确认删除</button>` : `<button type="button" class="link" data-saved-action="rename" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>重命名</button><button type="button" class="link" data-saved-action="delete" data-saved-id="${Number(item.id)}"${busy ? ' disabled' : ''}>删除</button>`}</div></article>`).join('') || `<p class="hint">${v.loading ? '正在读取常用搜索…' : '暂无可见的常用搜索。在首页输入搜索词后，点击“保存搜索”。'}</p>`;
   $('#savedSearchRefresh').disabled = busy;
   $('#savedSearchMore').hidden = !v.more; $('#savedSearchMore').disabled = busy;
 }

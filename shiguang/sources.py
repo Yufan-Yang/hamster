@@ -89,9 +89,9 @@ def record_crawl(db, cid, item_id):
             source['generation'] <= baseline_generation or item['created'] <= started)
 
 
-def record_sub(sub_id, job_id, entry, baseline=False):
+def record_sub(sub_id, job_id, entry, baseline=False, *, db=None):
     from .crawl import identity
-    with transaction() as db:
+    with (transaction() if db is None else contextlib.nullcontext(db)) as db:
         source = db.execute('SELECT * FROM subs WHERE id=?', (sub_id,)).fetchone()
         job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
         if not source or not job or source['owner'] != job['owner']:
@@ -198,10 +198,11 @@ def _snapshot(owner, reveal, *, unread_only=False, ids=None):
             continue
         key = f"sub:{row['id']}"
         sub_rows[row['id']] = row
+        status = 'queued' if row['checked'] is None else 'failed' if row['error'] else 'done'
         sources[key] = {'key': key, 'type': 'sub', 'id': row['id'], 'title': row['name'] or row['url'],
-                        'url': row['url'], 'status': 'failed' if row['error'] else 'queued' if row['checked'] is None else 'done',
+                        'url': row['url'], 'status': 'paused' if row['paused'] else status,
                         'unread': 0, 'found': 0, 'last_checked': row['checked'],
-                        'next_refresh': (row['checked'] or time.time()) + (channels.SUB_RETRY if row['error'] else channels.SUB_INTERVAL)}
+                        'next_refresh': channels.next_check(row)}
     # The library reminder only needs incremental discoveries, not every archived
     # page or every video's full transcript. Keep the detailed management view separate.
     narrow = unread_only or ids is not None

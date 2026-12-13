@@ -131,9 +131,12 @@ class SearchIndexTests(unittest.TestCase):
         jid = self.job('user:alice', 'stable lesson')
         sid = self.segment('stable subtitle', jid)
         self.build()
+        seq = core.DB.execute('SELECT coalesce(max(seq),0) FROM job_changes').fetchone()[0]
         before = core.DB.total_changes
         core.q('UPDATE jobs SET progress=30,stage=?,updated=123 WHERE id=?', ('downloading', jid))
-        self.assertEqual(core.DB.total_changes - before, 1)
+        self.assertEqual(core.DB.total_changes - before, 2)  # job and progress event only
+        events = core.DB.execute('SELECT job_id,structural FROM job_changes WHERE seq>?', (seq,))
+        self.assertEqual([tuple(row) for row in events], [(jid, 0)])
         before = core.DB.total_changes
         core.q('UPDATE jobs SET title=title,analysis=analysis WHERE id=?', (jid,))
         self.assertEqual(core.DB.total_changes - before, 1)

@@ -5,7 +5,7 @@ import time
 
 from flask import g, jsonify, request
 
-from . import core, web
+from . import core, web, read_connection
 from .core import app, q
 
 MODES = {'exact', 'wildcard', 'regex', 'ai'}
@@ -18,7 +18,8 @@ def _transaction():
         db = core.DB
         db.execute('BEGIN IMMEDIATE')
         try:
-            yield db
+            with read_connection.using(db):
+                yield db
             db.commit()
         except BaseException:
             db.rollback()
@@ -70,12 +71,24 @@ def _context():
     return g.owner, web.revealed()
 
 
-def _guard(owner, revealed):
+def _guard(owner, revealed, db=None):
     if _context() != (owner, revealed):
         raise PermissionError('账号或隐私权限已变化，请刷新后重试')
+    from .transfers import authorize
+    active=db if db is not None else read_connection.connection()
+    if active is not None:authorize(active)
+    else:
+        with core.db_lock:authorize(core.DB)
 
 
 def _item(row):
+    if row['mode']=='library':
+        from .library_query import normalize
+        import json
+        try:rule=normalize(json.loads(row['query']))
+        except (ValueError,TypeError):rule=None
+        return {'id':row['id'],'name':row['name'],'q':'','mode':'library','rule':rule,
+                'private':bool(row['private']),'created':row['created'],'updated':row['updated']}
     return {'id': row['id'], 'name': row['name'], 'q': row['query'], 'mode': row['mode'],
             'private': bool(row['private']), 'created': row['created'], 'updated': row['updated']}
 

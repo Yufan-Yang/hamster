@@ -150,6 +150,26 @@ class HealWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'reviewer rejected'):scope['ask_healer']({},Mock(),True)
         apply.assert_not_called()
 
+    def test_unreadable_old_receipt_does_not_block_new_failure(self):
+        inaccessible = Mock()
+        inaccessible.name = 'a'*40 + '.older'
+        inaccessible.is_symlink.return_value = False
+        inaccessible.is_file.return_value = True
+        inaccessible.open.side_effect = PermissionError()
+        fresh = self.root / ('b'*40 + '.new')
+        fresh.write_text('b'*40 + ' staging')
+        folder = Mock()
+        folder.iterdir.return_value = [inaccessible, fresh]
+        report = Mock()
+        scope = load_functions('shiguang/heal.py', {'collect_release_failures'},
+                               signature=Mock(return_value='sig'), report=report, q=Mock(return_value=True))
+        with self.assertRaises(PermissionError):
+            scope['collect_release_failures'](folder)
+        self.assertEqual(report.call_count, 1)
+        self.assertEqual(report.call_args.kwargs['context']['revision'], 'b'*40)
+        inaccessible.unlink.assert_not_called()
+        self.assertFalse(fresh.exists())
+
     def test_deployment_receipt_without_independent_review_is_not_fixed(self):
         write=Mock()
         scope=load_functions('shiguang/heal.py',{'heal_done'},_write=write,q=Mock(),board=Mock())

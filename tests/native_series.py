@@ -11,7 +11,7 @@ from flask import g
 spec = importlib.util.spec_from_file_location('native_fixtures', Path(__file__).with_name('crawl_home_search.py'))
 fixtures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
-from shiguang import core, heal, native_series as native, pipeline, series, web  # noqa: E402
+from shiguang import channels, core, heal, native_series as native, pipeline, series, web  # noqa: E402
 
 
 class NativeSeriesTests(unittest.TestCase):
@@ -461,6 +461,70 @@ class NativeSeriesTests(unittest.TestCase):
         self.assertEqual(result['groups']['season:4']['error'], 'TimeoutError')
         self.assertEqual(result['groups']['season:5']['members'], ['bilibili:BV5555555555:p'])
         self.assertNotIn('secret', str(result))
+
+    def test_paused_channel_keeps_known_series_and_other_channels_still_refresh(self):
+        paused = self.subscription()
+        job = self.member(paused)
+        key = native.cache_key(paused['owner'], paused['key'])
+        data = self.snapshot(paused)
+        data.update(catalog_due=0)
+        core.kv_set(key, data)
+        self.subscription(key='youtube:@lessons')
+        channels.set_paused(paused['id'], True)
+        with patch.object(native, '_bili_catalogue') as catalogue, patch.object(native, '_bili_members') as members, \
+                patch.object(native, '_youtube_catalogue', return_value=([], False)) as active:
+            self.tick()
+            native.sync_sub(paused)
+        catalogue.assert_not_called()
+        members.assert_not_called()
+        active.assert_called_once()
+        self.assertEqual(core.kv_get(key), data)
+        self.assertEqual(native.attach([job])[0]['series'], 'Original playlist')
+        channels.set_paused(paused['id'], False)
+        entry = {'id': 'season:4', 'title': 'Updated catalogue', 'members': data['groups']['season:4']['members'],
+                 'complete': True}
+        with patch.object(native, '_bili_catalogue', return_value=([entry], False)) as catalogue:
+            native.sync_sub(paused)  # stale scheduler row from before the pause
+            catalogue.assert_not_called()
+            legacy = {key: paused[key] for key in ('id', 'owner', 'key', 'url', 'platform')}
+            native.sync_sub(legacy)
+            catalogue.assert_called_once()
+        self.assertEqual(native.attach([job])[0]['series'], 'Updated catalogue')
+
+    def test_late_member_page_after_pause_resume_cannot_schedule_more_or_replace_new_cache(self):
+        sub = self.subscription(key='youtube:@lessons')
+        key = native.cache_key(sub['owner'], sub['key'])
+        data = self.snapshot(sub, ident='PLabcdefghijkl')
+        data['groups']['PLabcdefghijkl']['updated'] = 0
+        core.kv_set(key, data)
+        def pause_resume(*args):
+            channels.set_paused(sub['id'], True)
+            channels.set_paused(sub['id'], False)
+            self.snapshot(sub, ident='PLabcdefghijkl', title='New generation')
+            return ['youtube:abcdefghijk'], True, []
+        with patch.object(native, '_youtube_members', side_effect=pause_resume) as members:
+            self.tick()
+        members.assert_called_once()
+        self.assertEqual(core.kv_get(key)['groups']['PLabcdefghijkl']['title'], 'New generation')
+
+    def test_late_catalogue_result_or_failure_does_not_overwrite_snapshot_after_resume(self):
+        sub = self.subscription()
+        data = self.snapshot(sub)
+        data.update(catalog_due=0)
+        key = native.cache_key(sub['owner'], sub['key'])
+        core.kv_set(key, data)
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                def change(*args):
+                    channels.set_paused(sub['id'], True)
+                    channels.set_paused(sub['id'], False)
+                    if failed:
+                        raise TimeoutError('late catalogue timeout')
+                    return [], False
+                with patch.object(native, '_bili_catalogue', side_effect=change) as catalogue:
+                    self.tick()
+                catalogue.assert_called_once()
+                self.assertEqual(core.kv_get(key), data)
 
     def test_deleted_or_replaced_subscription_cannot_receive_late_snapshot(self):
         sub = self.subscription()

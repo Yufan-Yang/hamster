@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const c={libraryQueryView:{rule:{version:1,filters:{},sort:{field:'added',direction:'desc'}},snapshot:'opaque-snapshot',total:30000,cache:new Map([[0,{items:[{id:1},{id:2}]}],[1,{items:[{id:3},{id:4}]}]])},document:{querySelector:()=>null,querySelectorAll:()=>[]},Set,Number,structuredClone,esc:String};
+vm.createContext(c);vm.runInContext(fs.readFileSync('static/library_selection.js','utf8'),c);const run=code=>vm.runInContext(code,c);
+run('libraryQueryView.selection=newLibrarySelection()');
+c.selectLibraryQueryPage(0);assert.equal(c.librarySelectionCount(),2);assert.equal(c.selectedLibraryItem(3),false);
+c.selectLibraryQueryPage(1);assert.equal(c.librarySelectionCount(),4);c.toggleLibrarySelection(1,false);assert.equal(c.librarySelectionCount(),3);
+c.selectAllLibraryMatches();assert.equal(c.librarySelectionCount(),30000);assert.equal(c.selectedLibraryItem(25000),true);
+c.toggleLibrarySelection(3,false);assert.equal(c.librarySelectionCount(),29999);assert.equal(c.selectedLibraryItem(3),false);
+c.selectLibraryQueryPage(1);assert.equal(c.librarySelectionCount(),30000);
+run('libraryQueryView.selection.review={confirmation:"old"};libraryQueryView.selection.commitBody={request_id:"old"}');
+c.toggleLibrarySelection(4,false);assert.equal(run('libraryQueryView.selection.review'),null);assert.equal(run('libraryQueryView.selection.commitBody'),null);
+const value=run('librarySelectionValue(libraryQueryView,libraryQueryView.selection)');assert.deepEqual(JSON.parse(JSON.stringify(value.selection)),{mode:'all',exclude:[4]});assert.equal(value.snapshot,'opaque-snapshot');assert.equal(value.target,'later');
+run('libraryQueryView.selection.busy=true');c.toggleLibrarySelection(3,false);assert.equal(c.librarySelectionCount(),29999);
+run('libraryQueryView.selection.busy=false');c.clearLibrarySelection();assert.equal(c.librarySelectionCount(),0);assert.equal(c.selectedLibraryItem(2),false);
+console.log('PASS explicit page IDs, across-page choices, 30k all-minus-exclusions, confirmation invalidation, immutable busy range, scope payload and reset');

@@ -386,17 +386,24 @@ def pi_similar(task, beat):
        0 if frames is None else len(frames), dur, time.time()))
     q("DELETE FROM similar WHERE a=? OR b=?", (jid, jid))
     found = 0
+    grams = None
     for o in q("SELECT * FROM fingerprints WHERE job_id != ? AND job_id IN (SELECT id FROM jobs WHERE status='done' AND ref IS NULL)", (jid,)):
-        said_ab = said_ba = 0.0
+        candidate = False
         if sig is not None and o["minhash"]:
             jac = float((sig == np.frombuffer(o["minhash"], np.uint32)).mean())
-            if jac > 0.02:  # containment from Jaccard and the two set sizes
-                said_ab = min(1, jac * (nsh + o["shingles"]) / ((1 + jac) * nsh))
-                said_ba = min(1, jac * (nsh + o["shingles"]) / ((1 + jac) * o["shingles"]))
+            candidate = jac > 0.02
         # What's said decides when both have enough of it (a talk show's episodes share a studio: their frames look
         # alike). Frames decide only for videos with little speech, and must match more (0.8 against 0.6).
         if nsh >= 300 and o["shingles"] >= 300:
-            ab, ba, need = said_ab, said_ba, 0.6
+            if not candidate:
+                continue
+            if grams is None:
+                grams = search.transcript_grams(row["transcript"])
+            peer = q("SELECT transcript FROM jobs WHERE id=?", (o["job_id"],), one=True)
+            match = peer and search.transcript_match(grams, search.transcript_grams(peer["transcript"]))
+            if not match:
+                continue
+            ab, ba, need = match["mine"], match["theirs"], 0.6
         else:
             if not (mean is not None and o["frames"] and len(frames) >= 10 and o["nframes"] >= 10
                     and float(mean @ np.frombuffer(o["frames"], np.float32)) > 0.85):

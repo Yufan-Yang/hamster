@@ -4,6 +4,8 @@
 The optional integration tests generate tiny synthetic videos and serve only localhost.
 No external sites, credentials, production database or media are used.
 """
+import atexit
+import os
 import errno
 import functools
 import http.server
@@ -18,6 +20,13 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+
+# Resolve worker locks and cookie paths only inside this test process's fixture.
+if __name__ == "__main__":
+    _root = tempfile.TemporaryDirectory(prefix="grabber-http-state-")
+    atexit.register(_root.cleanup)
+    os.environ.update(STATE_DIR=_root.name, DB_PATH=str(Path(_root.name) / "test.db"),
+                      MEDIA_ROOT=str(Path(_root.name) / "media"), COMPUTE_TOKEN="qa-only")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shiguang import download, pipeline  # noqa: E402
@@ -263,6 +272,23 @@ class DownloadFallback(unittest.TestCase):
         self.assertEqual(meta["source"], "sniffed-parallel")
         self.assertEqual(ytdlp.call_count, 1)
 
+    def test_manifest_transport_fallback_reuses_exit_for_fragments(self):
+        def manifest(url, referer, cookies, proxy=None):
+            if proxy is None:
+                raise download.requests.exceptions.SSLError("UNEXPECTED_EOF_WHILE_READING")
+
+        def fetch(job, url, directory, opts):
+            self.assertEqual(opts["proxy"], "socks5h://127.0.0.1:10821")
+            (directory / "video.mp4").write_bytes(b"video")
+            return {"duration": 1}
+
+        with patch.object(download, "check_manifest", side_effect=manifest) as inspect, \
+             patch.object(download, "EXITS", ["socks5h://127.0.0.1:10821"]), \
+             patch.object(download, "ytdlp_download", side_effect=fetch):
+            result = download.fast_stream_download(1, "https://media.test/v.m3u8", self.work, "https://page.test")
+        self.assertEqual(result["source"], "sniffed-parallel")
+        self.assertEqual(inspect.call_count, 2)
+
     def test_parallel_stream_failure_uses_clean_independent_fallback(self):
         def broken(job, url, directory, opts):
             (directory / "partial.mp4").write_bytes(b"broken")
@@ -492,8 +518,8 @@ class DownloadFallback(unittest.TestCase):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
         db.row_factory = sqlite3.Row
-        db.execute('CREATE TABLE jobs(id INTEGER PRIMARY KEY,status TEXT,retry_at REAL,cancel INTEGER,stage TEXT,speed TEXT,updated REAL,attempts INTEGER)')
-        db.execute("INSERT INTO jobs VALUES(1,'failed',1000,0,'','',0,2)")
+        db.execute('CREATE TABLE jobs(id INTEGER PRIMARY KEY,status TEXT,retry_at REAL,cancel INTEGER,stage TEXT,speed TEXT,updated REAL,attempts INTEGER,owner TEXT,source TEXT)')
+        db.execute("INSERT INTO jobs(id,status,retry_at,cancel,stage,speed,updated,attempts) VALUES(1,'failed',1000,0,'','',0,2)")
         db.commit()
         partial = pipeline.INCOMPLETE / '1' / '.resume' / 'exact-candidate'
         partial.mkdir(parents=True)
@@ -512,8 +538,8 @@ class DownloadFallback(unittest.TestCase):
         worker, browser = sqlite3.connect(path), sqlite3.connect(path)
         self.addCleanup(worker.close); self.addCleanup(browser.close)
         worker.row_factory = browser.row_factory = sqlite3.Row
-        worker.execute('CREATE TABLE jobs(id INTEGER PRIMARY KEY,status TEXT,retry_at REAL,cancel INTEGER,stage TEXT,speed TEXT,updated REAL,attempts INTEGER)')
-        worker.execute("INSERT INTO jobs VALUES(1,'failed',1000,0,'','',0,2)")
+        worker.execute('CREATE TABLE jobs(id INTEGER PRIMARY KEY,status TEXT,retry_at REAL,cancel INTEGER,stage TEXT,speed TEXT,updated REAL,attempts INTEGER,owner TEXT,source TEXT)')
+        worker.execute("INSERT INTO jobs(id,status,retry_at,cancel,stage,speed,updated,attempts) VALUES(1,'failed',1000,0,'','',0,2)")
         worker.execute("UPDATE jobs SET status='queued',retry_at=NULL WHERE status='failed' AND retry_at<=2000")
         worker.commit()
         selected = worker.execute("SELECT id FROM jobs WHERE status='queued'").fetchone()

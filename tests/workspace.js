@@ -12,7 +12,7 @@ function element() {
 }
 function pageContext(extra = {}) {
   const nodes = new Map();
-  return vm.createContext({
+  return vm.createContext({libraryPages:{pending:false},workspaceSlow:false,
     $: key => { if (!nodes.has(key)) nodes.set(key, element()); return nodes.get(key); },
     URLSearchParams, clearTimeout() {}, setTimeout, ...extra,
   });
@@ -45,7 +45,7 @@ assert.ok(page.$("#search").placeholder.includes("主播"));
 assert.equal(page.$("#chips").hidden, true);
 assert.equal(page.$("#viewTools").innerHTML, "");
 assert.deepEqual(calls, ["refresh"]); // First live load belongs to the bootstrap response.
-assert.equal(page.pageLimit, 100);
+assert.equal(page.pageLimit, 30);
 page.query = "保留的搜索";
 page.setChip("books");
 assert.equal(page.$("#search").disabled, false);
@@ -177,7 +177,7 @@ learningPlans().catch(error => { console.error(error); process.exitCode = 1; });
 async function learningSourceNavigation() {
   const requests = [], messages = [];
   const ctx = pageContext({
-    state: {jobs: []}, query: '', watchOpenEpoch: 0, storageOwner: "user:one", watching: null, casting: null,
+    state: {jobs: []}, query: '', watchOpenEpoch: 0, chip:"all",videoSort:"new",privateViewEpoch:0,privacyToken:"",window:{scrollY:0}, storageOwner: "user:one", watching: null, casting: null,
     document: {body: {style: {}}}, ACTIVE: [],
     esc: String, hl: String, category: () => null, phone: () => "", ago: () => "刚刚",
     episodeOf: () => "", titleOf: j => j.title, hitList: () => "",
@@ -190,13 +190,14 @@ async function learningSourceNavigation() {
   vm.runInContext(html.slice(html.indexOf("function waitingDownloadRetry("), html.indexOf("\nfunction card(")), ctx);
   vm.runInContext(html.slice(html.indexOf("async function openWatch("), html.indexOf("async function loadPointTimes(")), ctx);
   vm.runInContext(html.match(/^function openLearningSource\(.*$/m)[0], ctx);
+  vm.runInContext(html.slice(html.indexOf("async function openJob("), html.indexOf("function renderSubs(")), ctx);
   const job = id => ({id, title: `课程 ${id}`, url: "https://example.invalid/video", created: 1, status: "done", analysis: {}, media: []});
   const response = jobs => ({ok: true, json: async () => ({jobs})});
 
   ctx.$("#watch").hidden = true;
   ctx.openLearningSource(7);
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, "/api/jobs?only=1&ids=7");
+  assert.equal(requests[0].url, "/api/jobs?only=1&ids=7&detail=1");
   // A background refresh may load the same source before its detail request returns.
   ctx.state.jobs = [job(2), {...job(7), compact: true}];
   requests[0].resolve(response([job(7)]));
@@ -229,6 +230,13 @@ async function learningSourceNavigation() {
   assert.equal(ctx.watching.id, 12);
   assert.deepEqual(Array.from(ctx.state.jobs, j => j.id), [12]);
   assert.equal(messages.length, 0);
+  const linked = ctx.openJob(13);
+  assert.equal(requests[6].url, "/api/jobs?only=1&ids=13&detail=1");
+  ctx.privateViewEpoch++;
+  requests[6].resolve(response([job(13)]));
+  await linked;
+  assert.deepEqual(Array.from(ctx.state.jobs, j => j.id), [12]);
+  assert.equal(ctx.watching.id, 12);
   console.log("PASS unloaded learning sources open by ID, deduplicate refreshes and reject missing/failed/stale responses");
 }
 learningSourceNavigation().catch(error => { console.error(error); process.exitCode = 1; });

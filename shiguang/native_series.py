@@ -434,9 +434,8 @@ def _youtube_members(sub, group, page):
     return ['youtube:' + entry['id'] for entry in entries], more, _numbered_families(entries)
 
 
-def _same_sub(sub):
-    row = q('SELECT owner,key,platform,url FROM subs WHERE id=?', (sub['id'],), one=True)
-    return row is not None and all(row[key] == sub[key] for key in ('owner', 'key', 'platform', 'url'))
+_ACTIVE_SUB = 'id=:id AND owner=:owner AND key=:key AND platform=:platform AND url IS :url AND paused=0'
+_CURRENT_CHECK = _ACTIVE_SUB + ' AND schedule_version=:schedule_version'
 
 
 def _subscription_changed(sub, data):
@@ -451,6 +450,11 @@ def sync_sub(sub):
     """
     if sub['platform'] not in ('bilibili', 'youtube') or not _valid_scope(sub['owner'], sub['key']):
         return
+    sub = dict(sub)
+    current = q('SELECT schedule_version,checked FROM subs WHERE ' + _ACTIVE_SUB, sub, one=True)
+    if current is None or sub.get('schedule_version', current['schedule_version']) != current['schedule_version']:
+        return
+    sub.update(current)  # callers with older subscription dictionaries inherit the current generation
     key = cache_key(sub['owner'], sub['key'])
     data = kv_get(key, {})
     if data.get('owner') != sub['owner'] or data.get('sub_key') != sub['key']:
@@ -469,6 +473,8 @@ def sync_sub(sub):
     members = _bili_members if sub['platform'] == 'bilibili' else _youtube_members
     try:
         if data.get('catalog_due', 0) <= now:
+            if not q('SELECT 1 FROM subs WHERE ' + _CURRENT_CHECK, sub, one=True):
+                return
             page = data.get('catalog_page', 1)
             entries, more = catalogue(sub, page)
             work = {group['id']: group for group in data.get('catalog_work', [])}
@@ -496,6 +502,8 @@ def sync_sub(sub):
                          key=lambda group: (not bool(data['groups'][group['id']].get('pending')), data['groups'][group['id']].get('updated', 0), group['id']))
             if not due:
                 break
+            if not q('SELECT 1 FROM subs WHERE ' + _CURRENT_CHECK, sub, one=True):
+                return
             group = due[0]; stored = data['groups'][group['id']]
             pending = stored.get('pending') or {'page': 1, 'members': []}
             try:
@@ -523,8 +531,10 @@ def sync_sub(sub):
         # signed URLs, or private platform metadata.
         data['error'] = type(exc).__name__
         data['next'] = now + RETRY
-    if _same_sub(sub):
-        kv_set(key, data)
+    # The check and write share a statement: pause/resume, deletion or account
+    # changes while the final page was loading cannot publish an old snapshot.
+    q('INSERT OR REPLACE INTO kv(k,v) SELECT :cache_key,:cache_data FROM subs WHERE ' + _CURRENT_CHECK,
+      {**sub, 'cache_key': key, 'cache_data': json.dumps(data)})
 
 
 def move_owner(old, new):
@@ -566,7 +576,8 @@ def loop():
             if next_titles <= time.time():
                 next_titles = time.time() + 300
                 refresh_multipart_titles()
-            for row in q("SELECT id,owner,key,platform,url,checked FROM subs WHERE platform IN ('bilibili','youtube') ORDER BY id"):
+            for row in q("SELECT id,owner,key,platform,url,checked,schedule_version FROM subs "
+                         "WHERE paused=0 AND platform IN ('bilibili','youtube') ORDER BY id"):
                 sub = dict(row)
                 if not _valid_scope(sub['owner'], sub['key']):
                     continue

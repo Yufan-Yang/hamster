@@ -1,0 +1,73 @@
+{
+  "revision": "0278960666d1c5c67d7bd76dddae3c91be71632d",
+  "input_sha256": "a3707f5b1bfc163817fd6de827e4a5adae977dcafdc13948369efaa642c0f737",
+  "checks": {
+    "revision": true,
+    "source": true,
+    "harness": true,
+    "client": true,
+    "pi_runtime": true,
+    "standard": true,
+    "browser_checks": true,
+    "duration": true,
+    "volume": true,
+    "observed": true,
+    "failure_rate": true,
+    "background": true,
+    "widths": true,
+    "no_over_10s": true,
+    "390_shell_ready": true,
+    "390_painted": true,
+    "768_shell_ready": true,
+    "768_painted": true,
+    "1440_shell_ready": true,
+    "1440_painted": true
+  },
+  "source_files": 134,
+  "slow_or_failed": [],
+  "metrics": {
+    "390": {
+      "n": 450,
+      "failures": 0,
+      "shell_ready": {
+        "p50": 82.19999980926514,
+        "p95": 157.19999980926514,
+        "maximum": 311.5
+      },
+      "painted": {
+        "p50": 633.9000000953674,
+        "p95": 1075.8000001907349,
+        "maximum": 2417.9000000953674
+      }
+    },
+    "768": {
+      "n": 450,
+      "failures": 0,
+      "shell_ready": {
+        "p50": 84,
+        "p95": 164.89999961853027,
+        "maximum": 360
+      },
+      "painted": {
+        "p50": 646.1999998092651,
+        "p95": 1128.8000001907349,
+        "maximum": 2441.300000190735
+      }
+    },
+    "1440": {
+      "n": 450,
+      "failures": 0,
+      "shell_ready": {
+        "p50": 83.30000019073486,
+        "p95": 162.69999980926514,
+        "maximum": 541.4000000953674
+      },
+      "painted": {
+        "p50": 641.1999998092651,
+        "p95": 1173.0999999046326,
+        "maximum": 2398.9000000953674
+      }
+    }
+  },
+  "unmet": []
+}

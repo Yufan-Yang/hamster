@@ -2,7 +2,10 @@
 import json
 import re
 import secrets
+import tempfile
 import time
+import uuid
+from contextlib import nullcontext
 
 from flask import g
 from pathlib import Path
@@ -105,6 +108,11 @@ def note_dict(r, marks=None, seen=None):
          "media": [{"kind": m["kind"], "duration": m.get("duration"), "poster": bool(m.get("poster")),
                     "transcript": m.get("tidy") or m.get("transcript", ""), "place": m.get("place")} for m in media],
          "place": next((m["place"] for m in media if m.get("place")), None)}
+    if "source_position" in r.keys() and r["source_position"]:
+        from . import note_sources
+        source = note_sources.read(r)
+        if source is not None:
+            d["source"] = source
     if marks:
         d["marks"] = marks
         missing = [k for k in marks if k not in r["text"]]
@@ -119,6 +127,10 @@ def note_dict(r, marks=None, seen=None):
     return d
 
 
+def _note_extension(f, kind):
+    return (Path(f.filename or "").suffix.lower() or {"image": ".jpg", "video": ".mp4", "audio": ".m4a"}[kind])[:8]
+
+
 def save_note_files(nid, files):
     NOTES_DIR.mkdir(mode=0o700, exist_ok=True)
     out = []
@@ -126,11 +138,69 @@ def save_note_files(nid, files):
         kind = note_kind(f)
         if not kind:
             continue
-        ext = (Path(f.filename or "").suffix.lower() or {"image": ".jpg", "video": ".mp4", "audio": ".m4a"}[kind])[:8]
+        ext = _note_extension(f, kind)
         name = f"{nid}-{secrets.token_hex(4)}{ext}"
         f.save(NOTES_DIR / name)
         out.append({"kind": kind, "file": name, "todo": True})
     return out
+
+
+def ordinary_note_key(value):
+    return "ordinary:" + str(uuid.UUID(value)) if value is not None else None
+
+
+def create_note(text, files, created, key=None):
+    from . import core
+
+    owner = g.owner
+    if key is not None:
+        if previous := q("SELECT * FROM notes WHERE owner=? AND capture_id=?", (owner, key), one=True):
+            return previous, False
+    media_input = [(f, kind) for f in files if (kind := note_kind(f))]
+    if not text and not media_input:
+        raise ValueError("请填写文字或添加支持的附件")
+    if media_input:
+        NOTES_DIR.mkdir(mode=0o700, exist_ok=True)
+    staging = tempfile.TemporaryDirectory(prefix=".note-upload-", dir=NOTES_DIR) if media_input else nullcontext(None)
+    with staging as directory:
+        staged = []
+        for i, (src, kind) in enumerate(media_input):
+            partial = Path(directory) / str(i)
+            src.save(partial)
+            staged.append((partial, kind, _note_extension(src, kind)))
+        # Copy the potentially large upload before taking the shared database lock. Only the
+        # final renames and the row commit are serialized, so retries don't publish half a note.
+        moved = []
+        with core.db_lock:
+            try:
+                now = time.time()
+                cursor = core.DB.execute(
+                    "INSERT INTO notes(owner,text,device,created,updated,capture_id) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(owner,capture_id) DO NOTHING",
+                    (owner, text, g.device_label, created or now, now, key))
+                if cursor.rowcount == 0:
+                    previous = core.DB.execute("SELECT * FROM notes WHERE owner=? AND capture_id=?", (owner, key)).fetchone()
+                    core.DB.commit()
+                    return previous, False
+                nid = cursor.lastrowid
+                attached = []
+                for partial, kind, ext in staged:
+                    name = f"{nid}-{secrets.token_hex(8)}{ext}"
+                    final = NOTES_DIR / name
+                    partial.replace(final)
+                    moved.append(final)
+                    attached.append({"kind": kind, "file": name, "todo": True})
+                if attached:
+                    core.DB.execute("UPDATE notes SET media=?, pending=1 WHERE id=?",
+                                    (json.dumps(attached, ensure_ascii=False), nid))
+                row = core.DB.execute("SELECT * FROM notes WHERE id=?", (nid,)).fetchone()
+                core.DB.commit()
+                return row, True
+            except BaseException:
+                core.DB.rollback()
+                for final in moved:
+                    final.unlink(missing_ok=True)
+                raise
 
 
 def note_time(v):

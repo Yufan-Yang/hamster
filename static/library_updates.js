@@ -23,6 +23,7 @@ function renderLibraryUpdates() {
 }
 async function refreshLibraryUpdates(force = false) {
   const s = libraryUpdates;
+  if (typeof shellWantsUpdates === 'function' && !shellWantsUpdates()) return;
   if (!storageOwner || storageOwner === 'unidentified' || state.login_required || document.hidden || chip !== 'all' || query || s.busy || s.controller || !force && Date.now() - s.at < 60000) return;
   if (s.owner && s.owner !== storageOwner) { resetLibraryUpdates(); return refreshLibraryUpdates(force); }
   s.owner = storageOwner; const epoch = privateViewEpoch, controller = s.controller = new AbortController();

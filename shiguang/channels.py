@@ -1,4 +1,6 @@
 """Following uploaders (追更): listing their videos, weekly checks."""
+from contextlib import nullcontext
+from functools import partial
 import hashlib
 import http.cookiejar
 import json
@@ -9,7 +11,7 @@ import time
 import traceback
 import urllib.parse
 from copy import copy
-from .core import (COOKIES, STATE, UA, db_lock, link_key, q, update)
+from .core import (COOKIES, STATE, UA, db_lock, link_key, q)
 
 
 # ---------------------------------------------------------------- following channels (追更)
@@ -177,8 +179,25 @@ def search_keyword(f):
 def set_filter(sub_id, flt):
     """Change what's cached of this uploader: the next check (within a minute) looks through the latest videos again,
     queues the ones that now pass and drops the queued ones that no longer do."""
-    q("UPDATE subs SET filter=?, refilter=1, checked=NULL WHERE id=?",
+    q("UPDATE subs SET filter=?, refilter=1, checked=CASE WHEN paused THEN checked ELSE NULL END, "
+      "schedule_version=schedule_version+1 WHERE id=?",
       (json.dumps(flt, ensure_ascii=False) if flt else "", sub_id))
+
+
+def next_check(sub):
+    if sub['paused'] or sub['checked'] is None:
+        return None
+    return sub['checked'] + (SUB_RETRY if sub['error'] else SUB_INTERVAL)
+
+
+def set_paused(sub_id, paused, *, db=None):
+    """Stop or resume discovery. Existing queued downloads keep their place."""
+    if type(paused) is not bool:
+        raise ValueError('暂停状态无效')
+    with (board.mutation() if db is None else nullcontext(db)) as conn:
+        return bool(conn.execute('UPDATE subs SET paused=?, schedule_version=schedule_version+1, '
+                                 'checked=CASE WHEN ? THEN checked ELSE NULL END WHERE id=? AND paused!=?',
+                                 (paused, paused, sub_id, paused)).rowcount)
 
 
 MIXIN_KEY = [46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39,
@@ -279,8 +298,10 @@ def bili_signed(s, params):
     return {**params, "w_rid": hashlib.md5((urllib.parse.urlencode(params) + s.wbi_key).encode()).hexdigest()}
 
 
-def list_bilibili(mid, limit, keyword=None):
+def list_bilibili(mid, limit, keyword=None, *, check_current=lambda: None):
+    check_current()
     s = bili_session(mid)
+    check_current()
     card = s.get("https://api.bilibili.com/x/web-interface/card", params={"mid": mid}, timeout=15).json()["data"]
     out, total, pn = [], 0, 1
     while limit is None or len(out) < limit:
@@ -292,17 +313,22 @@ def list_bilibili(mid, limit, keyword=None):
         if keyword:
             params["keyword"] = keyword
         for attempt in range(6):
+            check_current()
             if attempt:
                 # 412 is bound to the fingerprint/session.  Reuse would only
                 # repeat it, so start again and re-fetch the rotating WBI key.
                 s = bili_session(mid)
+                check_current()
             r = s.get("https://api.bilibili.com/x/space/wbi/arc/search", params=bili_signed(s, params), timeout=15)
             body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"code": r.status_code}
             if body.get("code") == 0:
                 break
             if body.get("code") not in (-412, -352, 412) and r.status_code < 500:
                 raise RuntimeError(f"B站列表获取失败（{body.get('code')} {body.get('message') or ''}）")
-            time.sleep(min(30, 2 ** (attempt + 1)))
+            # A paused channel should release the shared polling worker during a long backoff.
+            for _ in range(min(30, 2 ** (attempt + 1))):
+                check_current()
+                time.sleep(1)
         else:
             raise RuntimeError(f"B站列表获取失败（{body.get('code')} {body.get('message') or ''}）")
         data = body["data"]
@@ -314,6 +340,7 @@ def list_bilibili(mid, limit, keyword=None):
         if not vlist or pn * 30 >= total:
             break
         pn += 1
+        check_current()
         time.sleep(1)
     return {"name": card["card"]["name"], "avatar": card["card"]["face"], "total": total,
             "entries": out[:limit] if limit else out}
@@ -365,7 +392,8 @@ def list_channel(sub, limit, flt=None):
     if sub["platform"] == "bangumi":
         return list_bangumi(sub["key"].split(":", 1)[1].removeprefix("ss"), limit)
     if sub["platform"] == "bilibili":
-        return list_bilibili(sub["key"].split(":", 1)[1], limit, search_keyword(flt))
+        return list_bilibili(sub["key"].split(":", 1)[1], limit, search_keyword(flt),
+                             check_current=partial(_require_current, sub))
     return list_ytdlp(sub["url"], limit)
 
 
@@ -378,15 +406,57 @@ def video_of(key):
     return m.group(1) if m else key
 
 
-def check_sub(sub_id, everything=False):
+class _ObsoleteCheck(Exception):
+    """Control settings or ownership changed while the listing was in flight."""
+
+
+def _require_current(sub, db=None):
+    read = db.execute if db is not None else q
+    if not any(read('SELECT 1 FROM subs WHERE id=? AND key IS ? AND owner IS ? AND paused=0 AND schedule_version=? AND checked IS ?',
+                    (sub['id'], sub['key'], sub['owner'], sub['schedule_version'], sub['checked']))):
+        raise _ObsoleteCheck
+
+
+class _PreviouslyRecorded(Exception):
+    """Another check admitted this item before our enqueue transaction began."""
+
+
+def _scan_seen(sub, db=None):
+    # subs.seen represents completed scans, so a partial first scan still gets the
+    # full backfill and read/unread baseline on restart. Apply its committed changes in order.
+    read = db.execute if db is not None else q
+    keys = dict.fromkeys(json.loads(sub['seen'] or '[]'))
+    for row in read('SELECT video_key,accepted FROM sub_scan_progress WHERE sub_id=? ORDER BY rowid', (sub['id'],)):
+        keys.pop(row['video_key'], None)
+        if row['accepted']:
+            keys[row['video_key']] = None
+    return keys
+
+
+def check_sub(sub_id, everything=None):
     """Queue the uploader's videos not seen yet that pass its filter. First check: the newest `backfill` (0 = all)
     of them, looking up to SUB_FILTER_SCAN back when there's a filter; later checks only look at the newest 30;
     everything=True goes through the whole list. After the filter changed (refilter) it's a first check again, and
     queued videos that no longer pass are dropped (they come back if a later filter lets them through).
     Returns how many were queued, or None if the list couldn't be fetched."""
     sub = q("SELECT * FROM subs WHERE id=?", (sub_id,), one=True)
-    if not sub:
+    if not sub or sub['paused']:
         return 0
+    try:
+        return _check_active(sub, bool(sub['everything']) if everything is None else everything)
+    except _ObsoleteCheck:
+        return 0
+
+
+def _check_active(sub, everything):
+    from . import sources
+    sub_id = sub['id']
+    source = f'sub:{sub_id}'
+
+    def owns_pending(db, job):
+        _require_current(sub, db)
+        return job['source'] == source and job['owner'] == sub['owner']
+
     flt = json.loads(sub["filter"]) if sub["filter"] else None
     first = sub["seen"] in (None, "[]")  # no successful check yet
     wide = first or bool(sub["refilter"])
@@ -394,11 +464,16 @@ def check_sub(sub_id, everything=False):
              (max(sub["backfill"], SUB_FILTER_SCAN) if flt else sub["backfill"]) if wide else 30)
     try:
         res = list_channel(sub, limit, flt)
+    except _ObsoleteCheck:
+        raise
     except Exception as e:
+        with board.mutation() as db:
+            _require_current(sub, db)
+            db.execute("UPDATE subs SET checked=?, error=? WHERE id=?", (time.time(), str(e)[:300], sub_id))
         traceback.print_exc()
-        q("UPDATE subs SET checked=?, error=? WHERE id=?", (time.time(), str(e)[:300], sub_id))
         return None
-    seen = json.loads(sub["seen"] or "[]")
+    _require_current(sub)
+    seen = _scan_seen(sub)
     passing = [e for e in res["entries"] if matches(flt, e)]
     if wide and not everything and sub["backfill"]:
         passing = passing[:sub["backfill"]]
@@ -411,64 +486,94 @@ def check_sub(sub_id, everything=False):
             listed = {video_of(link_key(e["url"])) for e in res["entries"]}
             drop |= {video_of(r["key"]) for r in q("SELECT key FROM jobs WHERE source=? AND status IN ('queued','linked')",
                                                    (f"sub:{sub_id}",)) if video_of(r["key"]) not in listed}
-        for r in q("SELECT id, key FROM jobs WHERE source=? AND status IN ('queued','linked')", (f"sub:{sub_id}",)):
+        forgotten = [key for key in seen if video_of(key) in drop]
+        if forgotten:
+            with board.mutation() as db:
+                _require_current(sub, db)
+                db.executemany('INSERT OR REPLACE INTO sub_scan_progress(sub_id,video_key,accepted) VALUES(?,?,0)',
+                               ((sub_id, key) for key in forgotten))
+            for key in forgotten:
+                seen.pop(key)
+        for r in q("SELECT id, key FROM jobs WHERE source=? AND status IN ('queued','linked')", (source,)):
             if video_of(r["key"]) in drop:
-                pipeline.cancel_job(r["id"])
-        drop |= {k for k in seen if video_of(k) in drop}
-        seen = [k for k in seen if k not in drop]
-    seen_set = set(seen)
-    new = [e for e in passing if link_key(e["url"]) not in seen_set]
+                pipeline.cancel_job(r["id"], pending_guard=owns_pending)
+    new = []
+    for entry in passing:
+        key = link_key(entry["url"])
+        if key not in seen:
+            new.append((key, entry))
+            seen[key] = None
     if flt and sub["platform"] == "bilibili":
         # a 番剧's list names a preview like an episode ("195 慕兰之战19"): the filter also judges the name its page
         # shows ("慕兰之战第19集预告"), so "不含 预告" keeps it out
-        for e in new:
+        for _, e in new:
+            _require_current(sub)
             ep = pipeline.bili_episode(e["url"])
             if ep and not matches(flt, {**e, "title": ep["title"]}):
                 e["skip"] = True
-        new = [e for e in new if not e.get("skip")]
+        new = [(key, e) for key, e in new if not e.get("skip")]
     # oldest first, so the newest video gets the highest id and sits at the top of the page
-    for e in reversed(new):
-        jid, how = pipeline.add_job_ex(e["url"], source=f"sub:{sub_id}", owner=sub["owner"], device=sub["device"])
-        if how == "new" and e["title"]:
-            update(jid, title=e["title"])  # the list already has the title: show it while the video waits
-        if how == "new" and (wide or everything):
-            update(jid, backfill=1)  # older videos: their subtitles are made in idle time
-        from . import sources
-        sources.record_sub(sub_id, jid, e, baseline=wide or everything)
-    seen = (seen + [link_key(e["url"]) for e in reversed(new)])[-SUB_SEEN_MAX:]
-    avatar = sub["avatar"] or ""
-    if res["avatar"] and not (AVATARS / f"{sub_id}.jpg").exists():
+    def record(db, jid, how, key, entry):
+        _require_current(sub, db)
+        db.execute('DELETE FROM sub_scan_progress WHERE sub_id=? AND video_key=? AND accepted=0', (sub_id, key))
+        inserted = db.execute('INSERT OR IGNORE INTO sub_scan_progress(sub_id,video_key,accepted) VALUES(?,?,1)',
+                              (sub_id, key)).rowcount
+        if not inserted:
+            raise _PreviouslyRecorded
+        if how == 'new':
+            db.execute('UPDATE jobs SET title=?, backfill=?, updated=? WHERE id=?',
+                       (entry.get('title') or '', int(wide or everything), time.time(), jid))
+        sources.record_sub(sub_id, jid, entry, baseline=wide or everything, db=db)
+
+    admitted = 0
+    for key, entry in reversed(new):
+        try:
+            pipeline.add_job_ex(entry["url"], source=source, owner=sub["owner"], device=sub["device"],
+                                on_queued=partial(record, key=key, entry=entry))
+        except _PreviouslyRecorded:
+            continue
+        admitted += 1
+    avatar_path = AVATARS / f"{sub_id}.jpg"
+    avatar_bytes = None
+    if res["avatar"] and not avatar_path.exists():
+        _require_current(sub)
         try:
             r = requests.get(res["avatar"], timeout=20, headers={"User-Agent": UA})
             if r.ok:
-                AVATARS.mkdir(parents=True, exist_ok=True)
-                (AVATARS / f"{sub_id}.jpg").write_bytes(r.content)
-                avatar = str(AVATARS / f"{sub_id}.jpg")
+                avatar_bytes = r.content
         except requests.RequestException:
             pass
     total = res["total"] if res["total"] is not None else sub["total"]
-    # with a list that's longer than what we fetched, `total` is still how many the uploader has
-    # (a filter changed while this check ran stays marked for the next one)
-    q("UPDATE subs SET name=?, avatar=?, total=?, seen=?, checked=?, error='', backfill=?, refilter=0 WHERE id=? AND filter IS ?",
-      (res["name"] or sub["name"], avatar, total or len(res["entries"]), json.dumps(seen), time.time(),
-       0 if everything else sub["backfill"], sub_id, sub["filter"]))
-    if new:
-        print(f"sub {sub_id} {res['name']}: queued {len(new)}")
-    return len(new)
+    with board.mutation() as db:
+        _require_current(sub, db)
+        avatar = sub["avatar"] or ""
+        if avatar_bytes is not None:
+            AVATARS.mkdir(parents=True, exist_ok=True)
+            avatar_path.write_bytes(avatar_bytes)
+            avatar = str(avatar_path)
+        seen = list(_scan_seen(sub, db))[-SUB_SEEN_MAX:]
+        db.execute('DELETE FROM sub_scan_progress WHERE sub_id=?', (sub_id,))
+        db.execute("UPDATE subs SET name=?, avatar=?, total=?, seen=?, checked=?, error='', backfill=?, "
+                   "refilter=0, everything=0 WHERE id=?",
+                   (res["name"] or sub["name"], avatar, total or len(res["entries"]), json.dumps(seen),
+                    time.time(), 0 if everything else sub["backfill"], sub_id))
+    if admitted:
+        print(f"sub {sub_id} {res['name']}: admitted {admitted}")
+    return admitted
 
 
 def sub_loop():
     """Worker: check followed channels that are due (new ones, refresh requests, and every SUB_INTERVAL)."""
     while True:
         try:
-            for r in q("SELECT id, everything FROM subs WHERE checked IS NULL OR checked < ? OR (error != '' AND checked < ?) "
+            for r in q("SELECT id FROM subs WHERE paused=0 AND "
+                       "(checked IS NULL OR checked < ? OR (error != '' AND checked < ?)) "
                        "ORDER BY checked IS NOT NULL, checked", (time.time() - SUB_INTERVAL, time.time() - SUB_RETRY)):
-                if check_sub(r["id"], everything=bool(r["everything"])) is not None:
-                    q("UPDATE subs SET everything=0 WHERE id=?", (r["id"],))
+                check_sub(r["id"])
         except Exception:
             traceback.print_exc()
         time.sleep(30)
 
 
 # The other modules, imported last: they import this one too, and are only used at run time
-from . import core, pipeline  # noqa: E402
+from . import board, core, pipeline  # noqa: E402

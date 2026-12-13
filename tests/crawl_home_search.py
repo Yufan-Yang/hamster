@@ -198,6 +198,8 @@ class HomeSearchTests(unittest.TestCase):
             offered.extend(payload['candidates'])
             return {'matches': [{'id': row['id'], 'score': 90, 'reason': 'The title contains lesson'} for row in payload['candidates']]}
 
+        # Use a multi-term query to exercise AI ranking even when short exact
+        # searches have a model-free path in the deployed search implementation.
         with patch.object(crawl_search, '_llm_json', side_effect=model) as llm:
             first = self.response(self.alice, '/api/jobs', q='public lesson', mode='ai')
             second = self.response(self.alice, '/api/jobs', q='public lesson', mode='ai')

@@ -46,6 +46,9 @@ def shares_list():
     from .web import visible
     if not visible(jid):
         return jsonify(error="not found"), 404
+    from . import thumbnail_access
+    try:thumbnail_access.check(jid,False)
+    except (PermissionError,ValueError):return jsonify(error='not found'),404
     rows = q("SELECT * FROM shares WHERE job_id=? AND revoked=0 ORDER BY created DESC", (jid,))
     return jsonify(shares=[share_dict(r) for r in rows if g.admin or r["owner"] == g.owner])
 
@@ -61,6 +64,9 @@ def share_create():
     row = q("SELECT * FROM jobs WHERE id=?", (jid,), one=True)
     if not row or not visible(jid):
         return jsonify(error="not found"), 404
+    from . import thumbnail_access
+    try:thumbnail_access.check(jid,False)
+    except (PermissionError,ValueError):return jsonify(error='not found'),404
     if row["status"] != "done" or not library.playable(job_dict(row)):
         return jsonify(error="下载完、能播放的视频才能分享"), 400
     code = secrets.token_urlsafe(CODE_LEN)
@@ -129,6 +135,10 @@ def share_open(code):
         state = share_state(row)
     if state not in ("mine", "own"):
         return jsonify(state=state), 403
+    if state=='own':
+        from . import thumbnail_access
+        try:thumbnail_access.check(row['job_id'],False)
+        except (PermissionError,ValueError):return jsonify(state='gone'),404
     if state == "mine":
         q("UPDATE shares SET opens=opens+1, seen=? WHERE code=?", (time.time(), code))
     job = job_dict(q("SELECT * FROM jobs WHERE id=?", (row["job_id"],), one=True))

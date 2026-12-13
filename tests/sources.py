@@ -61,6 +61,63 @@ class SourceTests(unittest.TestCase):
                (owner, platform, key, 'https://example.test/channel/' + key, 'Channel lessons', time.time(), time.time(), '[]'))
         return core.q('SELECT MAX(id) id FROM subs', one=True)['id']
 
+    def test_pause_is_consistent_between_subscription_card_and_source_center(self):
+        sid = self.subscription()
+        path = f'/api/subs/{sid}/'
+        self.assertEqual(self.alice.post(path + 'pause', json={}).json,
+                         {'ok': True, 'paused': True, 'storage_owner': 'user:alice'})
+        for action in ('refresh', 'all'):
+            self.assertEqual(self.alice.post(path + action).status_code, 409)
+        rule = {'f':'title', 'op':'not', 'v':'预告'}
+        self.assertEqual(self.alice.post(path + 'filter', json={'filter':rule}).status_code, 200)
+        card = next(s for s in self.alice.get('/api/jobs').json['subs'] if s['id'] == sid)
+        self.assertTrue(card['paused'])
+        self.assertEqual((card['pending'], card['next'], card['filter']), (False, None, rule))
+        source = next(s for s in self.alice.get('/api/sources').json['items'] if s['key'] == f'sub:{sid}')
+        self.assertEqual((source['status'], source['next_refresh']), ('paused', None))
+        self.assertFalse(self.alice.post(path + 'resume').json['paused'])
+        card = next(s for s in self.alice.get('/api/jobs').json['subs'] if s['id'] == sid)
+        self.assertEqual((card['paused'], card['pending'], card['filter']), (False, True, rule))
+        self.assertEqual(core.q('SELECT everything,refilter FROM subs WHERE id=?', (sid,), one=True)[:], (0, 1))
+
+    def test_pause_requires_current_owner_and_visible_channel(self):
+        sid = self.subscription()
+        url = f'/api/subs/{sid}/pause'
+        self.assertEqual(self.bob.post(url).status_code, 404)
+        self.assertEqual(self.alice.post(url, headers={'X-Storage-Owner':'user:bob'}).status_code, 409)
+        self.assertEqual(self.alice.post(url, headers={'X-Privacy-Token':'expired'}).status_code, 403)
+        jid = self.job('user:alice', 'Private subscription')
+        core.q('UPDATE jobs SET source=? WHERE id=?', (f'sub:{sid}',jid))
+        web.privacy_set('user:alice', [], [jid])
+        self.assertEqual(self.alice.post(url).status_code, 404)
+        self.assertEqual(core.q('SELECT paused FROM subs WHERE id=?', (sid,), one=True)[0], 0)
+        web.privacy_tokens['test-unlock'] = {'owner':'user:alice', 'expires':time.time()+60, 'reveal':True}
+        self.assertEqual(self.alice.post(url, headers={'X-Privacy-Token':'test-unlock'}).status_code, 200)
+
+    def test_pause_rechecks_visibility_at_the_write(self):
+        sid = self.subscription()
+        jid = self.job('user:alice', 'A channel video')
+        core.q('UPDATE jobs SET source=? WHERE id=?', (f'sub:{sid}', jid))
+        mutation = web.board.mutation
+
+        def concurrent_privacy_update():
+            self.assertNotIn(sid, web.hidden_subs())
+            web.privacy_set('user:alice', [], [jid])
+            return mutation()
+
+        with patch.object(web.board, 'mutation', side_effect=concurrent_privacy_update):
+            self.assertEqual(self.alice.post(f'/api/subs/{sid}/pause').status_code, 404)
+        self.assertEqual(core.q('SELECT paused FROM subs WHERE id=?', (sid,), one=True)[0], 0)
+
+    def test_bilibili_relogin_only_reschedules_enabled_channels(self):
+        active = self.subscription(key='bilibili:active', platform='bilibili')
+        paused = self.subscription(key='bilibili:paused', platform='bilibili')
+        self.alice.post(f'/api/subs/{paused}/pause')
+        core.q("UPDATE subs SET checked=123,error='old session' WHERE id IN (?,?)", (active, paused))
+        web.refresh_bili_subscriptions()
+        rows = core.q('SELECT checked,error,schedule_version FROM subs WHERE id IN (?,?) ORDER BY id', (active, paused))
+        self.assertEqual([tuple(row) for row in rows], [(None, '', 1), (123, 'old session', 1)])
+
     def test_initial_scan_and_preupgrade_history_are_read_then_incremental_is_unread(self):
         self.discover(title='Initial scan')
         self.assertEqual(self.inbox()['total'], 0)

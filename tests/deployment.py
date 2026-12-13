@@ -71,6 +71,24 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'mismatch'):
             release.verify(out)
 
+    def test_compatibility_handoff_ships_only_the_pinned_test_dependency(self):
+        worker = self.root / 'mac'
+        worker.mkdir()
+        (worker / 'compat_video.py').write_text('version = 7')
+        (worker / 'mac_worker.py').write_text('other worker code')
+        revision = release.pack(self.archive, root=self.root)
+        (worker / 'compat_video.py').write_text('version = 8')
+        out = self.unpack()
+        manifest = release.verify(out)
+        self.assertEqual(manifest['revision'], revision)
+        self.assertFalse((out / 'mac').exists())
+        self.assertEqual((out / 'tests/mac/compat_video.py').read_text(), 'version = 7')
+        self.assertIn('tests/mac/compat_video.py', manifest['files'])
+        (self.root / 'tests/mac').mkdir(parents=True)
+        (self.root / 'tests/mac/compat_video.py').write_text('shadow')
+        with self.assertRaisesRegex(ValueError, 'Duplicate release path'):
+            release.pack(self.archive, root=self.root)
+
     def test_symbolic_links_cannot_enter_release(self):
         (self.root / 'static').mkdir()
         (self.root / 'static/unsafe').symlink_to('/etc/passwd')

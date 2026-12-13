@@ -9,7 +9,7 @@ let sourcesView = newSourcesView(), sourcesEpoch = 0, sourceListEpoch = 0, inbox
 const sourcesRequests = new Set();
 let sourceListController = null, inboxListController = null;
 const SOURCE_STATUS = {queued: '等待采集', running: '正在采集', stopped: '已停止', done: '已完成', limited: '等待继续',
-  failed: '采集失败', updating: '正在检查', pending: '正在检查', active: '追更中', idle: '等待检查', error: '检查失败'};
+  failed: '采集失败', updating: '正在检查', pending: '正在检查', active: '追更中', paused: '已暂停追更', idle: '等待检查', error: '检查失败'};
 const INBOX_STATES = {unread: '未读', read: '已读', ignored: '已忽略', all: '全部'};
 function sourcesToken() { return {epoch: sourcesEpoch, owner: storageOwner}; }
 function currentSources(token) { return token.epoch === sourcesEpoch && token.owner === storageOwner; }

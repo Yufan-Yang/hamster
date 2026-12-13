@@ -15,7 +15,7 @@ let now = 100000;
 const ctx = vm.createContext({$, Date:{now:()=>now*1000}, ACTIVE:['queued','downloading','processing'],
   state:{jobs:[],subs:[],cats:{}}, FOLDERS:{},LIBS:{}, chip:'all',query:'',deviceFilter:null,videoSort:'added',
   esc:value=>String(value??'').replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])),
-  category:()=>'',catName:value=>value,storageOwner:'user:qa',watchOpenEpoch:0,casting:null,watching:null,
+  category:()=>'',catName:value=>value,storageOwner:'user:qa',privateViewEpoch:0,privacyToken:"",window:{scrollY:0},watchOpenEpoch:0,casting:null,watching:null,
   document:{body:{style:{}}},stopMedia(){},ago:()=>'',phone:()=>'',hl:value=>value,episodeOf:()=>'',titleOf:j=>j.title,
   hitList:()=>'',loadSimilar(){},loadPointTimes(){},renderCastNotice(){},toast(){},clearTimeout(){},
 });

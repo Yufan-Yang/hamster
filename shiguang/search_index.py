@@ -157,11 +157,18 @@ def _build(path, stop_event):
                     continue
                 try:
                     while not stop_event.is_set():
+                        from . import resource_budget
+                        if resource_budget.defer_nonurgent('search'):
+                            stop_event.wait(5)
+                            continue
                         pending = [name for name, state in status(db).items() if state['supported'] and not state['ready']]
                         if not pending:
                             return
                         for name in pending:
                             build_batch(db, name)
+                            # A pressured permit covers one batch, not every index.
+                            if resource_budget.throttled():
+                                break
                             if stop_event.wait(.03):
                                 return
                 except sqlite3.Error as exc:
