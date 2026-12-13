@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "browser": "Chromium",
+  "scope": "Actual service-worker installation, offline page reload and 46 cached static resources fetch with HTTP 200",
+  "resource_count": 47,
+  "page_errors": []
+}

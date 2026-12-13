@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-12-13T05:13:29.403727+00:00",
+  "runtime_revision": "9cb1b3268d78271e90fc82f47d74178e434848a4",
+  "branch": "main",
+  "production": {
+    "observed_at": 1797138773.2621474,
+    "verification": {
+      "revision": "9cb1b3268d78271e90fc82f47d74178e434848a4",
+      "verified_at": 1797138766.210053,
+      "checks": [
+        "source_hashes",
+        "page",
+        "task_api",
+        "fresh_pi_cpu"
+      ]
+    },
+    "services": {
+      "grabber": "active",
+      "grabber-worker": "active"
+    },
+    "http_status": 200,
+    "file_root_states": {
+      "ready": 3
+    },
+    "schema": 41
+  },
+  "local_merge_regression": {
+    "suites": 55,
+    "passed": true,
+    "sources_stable": true,
+    "scope": "Earlier merged candidate before targeted route/static/lint corrections; inherited suites share cases"
+  },
+  "targeted": {
+    "sources": 25,
+    "subscription_scheduler": 15,
+    "media_access": 36,
+    "library_selection": 22,
+    "file_recycle": 8,
+    "video_preview": 2,
+    "isolated_server_rollback": 6,
+    "chromium_actual_playback": "passed",
+    "webkit_actual_playback": "passed",
+    "offline_shell": {
+      "passed": true,
+      "browser": "Chromium",
+      "scope": "Actual service-worker installation, offline page reload and 46 cached static resources fetch with HTTP 200",
+      "resource_count": 47,
+      "page_errors": []
+    }
+  },
+  "final_release": {
+    "official_deploy_script_exit_code": 0,
+    "scope": "Offline routing, lint, rollback, staged server tests, browser regressions, local HTTP download regressions, actual database copy smoke, source hash verification and three consecutive service checks"
+  },
+  "mac": {
+    "installed_files": {
+      "mac_worker.py": "0987a8387a2a47ac2e233ab1392233a4ada410e8a98102169a476197649a1cca",
+      "compat_video.py": "fc0d191c1fd39116bd2b89aa427a8f2ca5e5a5ee16a301a03109879d53e00753",
+      "qwen4.py": "498d1c62e9f46f0e6309879eebb2976e93d4e0db0710a74226c57f9516efd284",
+      "speech_engine.py": "78f6b677a5ee41f6f59e6a12a2d51a6751de57c42e695bb12cedd7371ec57f8d"
+    },
+    "heartbeat": {
+      "observed_at": 1797138809.5453503,
+      "fresh": true,
+      "workers": [
+        {
+          "capabilities": [
+            "compat_video",
+            "cover",
+            "frames",
+            "gpu",
+            "live_render",
+            "live_transcribe",
+            "note_media",
+            "transcribe"
+          ],
+          "heartbeat_age_seconds": 9.7,
+          "paused": true
+        }
+      ]
+    }
+  },
+  "log_sha256": {
+    "sources-fixed.log": "0375bb5c3bcbb995bae063358f347c7910ea997fa0f188708015025a004e8269",
+    "sub-pause-fixed.log": "34f28a6f5a80a352ffe0ca5cee7229d0a15ff04d6f765bcd118a8d9207320878",
+    "chromium-playback-fixed.log": "1365b21f80995d80eada0709f84dfe5850c1648425002f5c80d12318516dfb59",
+    "webkit-playback.log": "fce743c29e673579d87ab2086aa29e743e34e66aecf28c1eb80c624e464f6bf9",
+    "deployment-rollback-pi.log": "54f9312cfd674fa1df3a04462333a3dfd122174205e2e7cddc8db2f25ab1aa5b",
+    "deploy-main-verified.log": "02ceaa33efdbec33cefc130d42aba10350aec0c2cba49a6c720055cb84cd0b57",
+    "lint-media_access.log": "8b6b408b8fa66ad0604c05392555c7a62c6bf57daab3f9fa8341e9d2a1a21132",
+    "lint-library_selection.log": "c1d6e6917df2f8d7a484fb2e512475f31c17658427736003e57eb249130e1fd8",
+    "lint-file_recycle_check.log": "28f91291db4064b0320af5e576a10ec88662a5a7eb97eefe948e5a00da73fdfd",
+    "lint-video_preview_check.log": "0b83f04fe192c032b9b0fef20097c0c906bc4511f56640ccc10b8a3aa21c480c"
+  },
+  "open_acceptance_exhaustive": false,
+  "open_acceptance": [
+    {
+      "scope": "Large library under load on abd4578",
+      "status": "failed",
+      "details": "Busy responses, P95 targets and actual download concurrency requirements not all met"
+    },
+    {
+      "scope": "100000 synthetic files on abd4578",
+      "status": "failed",
+      "details": "Index scan/restart counts 100000; directory visibility query interrupted at deadline, HTTP 500, list rounds incomplete"
+    },
+    {
+      "scope": "Real iPhone Safari",
+      "status": "untested"
+    },
+    {
+      "scope": "Independent human search relevance labels and real-content time references",
+      "status": "unfinished"
+    },
+    {
+      "scope": "Ordinary note idempotent submit endpoint",
+      "status": "unfinished",
+      "details": "No note_idempotency capability advertised; standalone note_sources acceptance script still fails"
+    },
+    {
+      "scope": "Full A-I acceptance on final merged main source",
+      "status": "unfinished"
+    }
+  ]
+}

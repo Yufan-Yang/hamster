@@ -1,0 +1,22 @@
+{
+  "observed_at": 1797138773.2621474,
+  "verification": {
+    "revision": "9cb1b3268d78271e90fc82f47d74178e434848a4",
+    "verified_at": 1797138766.210053,
+    "checks": [
+      "source_hashes",
+      "page",
+      "task_api",
+      "fresh_pi_cpu"
+    ]
+  },
+  "services": {
+    "grabber": "active",
+    "grabber-worker": "active"
+  },
+  "http_status": 200,
+  "file_root_states": {
+    "ready": 3
+  },
+  "schema": 41
+}
