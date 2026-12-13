@@ -18,7 +18,6 @@ import sys
 import tempfile
 import threading
 import time
-from unittest.mock import patch
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--navigations', type=int, default=0)

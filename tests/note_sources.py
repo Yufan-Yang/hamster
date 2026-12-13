@@ -184,6 +184,9 @@ def main():
         old = sqlite3.connect(":memory:")
         old.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, owner TEXT, text TEXT)")
         old.execute("INSERT INTO notes VALUES(1,'local','old note')")
+        # Numbered migrations also expect the base tables from this schema version.
+        for table in ('jobs', 'subs', 'watch'):
+            old.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY)")
         old.execute("PRAGMA user_version=40")
         migrations.run(old)
         assert old.execute("SELECT text, capture_id, source_position FROM notes").fetchone() == ("old note", None, None)

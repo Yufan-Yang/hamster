@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('transfer_fixtures',Path(__file__).with_name('crawl_home_search.py'))
 fixtures=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixtures)
-from shiguang import core,web,pipeline,transfers,read_connection
+from shiguang import core,pipeline,transfers,read_connection
+__import__('shiguang.web')
 
 class TransferTests(fixtures.HomeSearchTests):
     def batch(self,ids,action='retry',request_id='request-identifier-12345',client=None):

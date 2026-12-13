@@ -2,7 +2,6 @@
 import contextlib
 import fcntl
 import functools
-import hashlib
 import hmac
 import json
 import os
@@ -17,7 +16,7 @@ import traceback
 from flask import request
 from pathlib import Path
 from .migrations import once
-from .core import (AUDIO_EXT, MEDIA, STATE, SUB_EXT, TRANSCRIBE_MAX_MIN, VIDEO_EXT, VIDEO_FOLDERS, WHISPER_FAST, WHISPER_MODEL, app, check_cancel, ffprobe, heavy_slot, job_dict, log_usage, q, safe_name, unique_path, update)
+from .core import (AUDIO_EXT, MEDIA, STATE, SUB_EXT, TRANSCRIBE_MAX_MIN, VIDEO_EXT, VIDEO_FOLDERS, WHISPER_FAST, WHISPER_MODEL, app, check_cancel, ffprobe, heavy_slot, log_usage, q, safe_name, unique_path, update)
 
 
 # ---------------------------------------------------------------- post-processing
@@ -703,4 +702,4 @@ def remux_for_browser(path: Path, expected=None, beat=lambda *_: None):
 
 
 # The other modules, imported last: they import this one too, and are only used at run time
-from . import web  # noqa: E402
+__import__(__package__ + '.web')  # register web routes after library initialization

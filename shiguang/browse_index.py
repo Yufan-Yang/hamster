@@ -2,7 +2,6 @@
 import hashlib
 import json
 import threading
-import time
 
 from . import core, read_connection, series
 

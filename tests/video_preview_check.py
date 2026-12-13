@@ -1,6 +1,5 @@
 import hashlib
 import io
-import json
 import subprocess
 import unittest
 from PIL import Image

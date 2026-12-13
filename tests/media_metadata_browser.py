@@ -32,7 +32,7 @@ args.output.parent.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='metadata-browser-') as folder:
     core,fixture=prepare(folder,300,1000)
     from flask import Response
-    from shiguang import library_facts,media_probe_jobs,media_metadata
+    from shiguang import library_facts,media_probe_jobs
     media=core.MEDIA/'metadata-qa';media.mkdir();video=media/'sample.mp4'
     subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=160x90:rate=12',
                     '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','3','-c:v','libx264','-threads','1',

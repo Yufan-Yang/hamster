@@ -5,7 +5,7 @@ import os
 
 from . import migrations, board, channels, heal, live_calibration, live_editorial, live_recorder, pipeline, search, telegram, trash, usage, web
 from .core import (DOWNLOAD_WORKERS, EXTERNAL_PORT, INCOMPLETE, NOTE_MAX_UPLOAD, PORT, TG_TOKEN, app, finishing_threads, init_db, listen_bell)
-from . import playback_cache  # noqa: F401 - register task in web, worker and task subprocesses
+__import__(__package__ + '.playback_cache')  # register task in every process
 
 
 def main_web():

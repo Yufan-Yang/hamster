@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('stream_fixtures',Path(__file__).with_name('crawl_home_search.py'))
 fixtures=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixtures)
-from shiguang import core,web,library,media_access as access,media_metadata
+from shiguang import core,web,library,media_access as access
 
 class MediaAccessTests(unittest.TestCase):
     client=fixtures.HomeSearchTests.client
@@ -216,7 +216,7 @@ class MediaAccessTests(unittest.TestCase):
             self.assertNotEqual(playback_cache.signature(self.file),key)
 
     def test_external_cookie_less_original_stream_and_hls_are_authorized_by_capability(self):
-        from shiguang import playback_cache
+        __import__('shiguang.playback_cache')
         with patch.object(library,'PLAY_CACHE',self.media/'.cache'/'play'):
             key,_=self.hls();item=self.detail();guest=core.app.test_client()
             for url in [item['src'],item['original_src'],item['hls_src']]:

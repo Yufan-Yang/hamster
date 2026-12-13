@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='private-assets-browser-') as folder:
     subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=96x64:rate=10','-t','2','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=30)
     core.q('UPDATE jobs SET files=? WHERE id=?',(json.dumps([str(video)]),private))
     if args.stream_access:
-        from shiguang import playback_cache,library
+        from shiguang import playback_cache
         for lang,text in [('en','Hello'),('zh','你好')]:video.with_suffix('.'+lang+'.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\n'+text+'\n')
         large=core.MEDIA/'qa-stream-guard.mp4'
         with large.open('wb') as stream:

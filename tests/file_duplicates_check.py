@@ -1,4 +1,4 @@
-import hashlib,os,shutil,subprocess,time,unittest
+import os,shutil,subprocess,time,unittest
 from unittest.mock import patch
 import file_groups_check as fixture
 from shiguang import core,file_index,file_links

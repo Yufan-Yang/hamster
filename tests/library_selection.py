@@ -1,5 +1,5 @@
 """Selection snapshots, exclusions, live authorization and atomic replay receipts."""
-import importlib.util,json,time,unittest
+import importlib.util,time,unittest
 from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('selection_fixture',Path(__file__).with_name('library_query.py'))

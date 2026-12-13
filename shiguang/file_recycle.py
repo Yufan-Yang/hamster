@@ -6,7 +6,7 @@ import time
 import uuid
 
 from flask import g,jsonify
-from . import core,file_browser,file_index,file_links,file_operations as ops,housekeeping,thumbnail_access
+from . import core,file_browser,file_index,file_links,file_operations as ops,housekeeping
 
 RETENTION=30*86400
 

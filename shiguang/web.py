@@ -2887,7 +2887,8 @@ def setup_app():
 
 
 # The other modules, imported last: they import this one too, and are only used at run time
-from . import ask, board, books, cast, channels, compat_video, video_preview, file_browser, content_search, core, heal, library, llm, note_sources, notes, pipeline, search, tasks, weekly  # noqa: E402
+from . import ask, board, books, cast, channels, compat_video, video_preview, file_browser, content_search, core, heal, library, llm, notes, pipeline, search, tasks, weekly  # noqa: E402
+__import__(__package__ + '.note_sources')  # register note source routes
 __import__(__package__ + '.share')  # register sharing routes
 __import__(__package__ + '.devices')  # home television status and administration
 __import__(__package__ + '.directory_retired')  # collector retirement and upgrade cleanup

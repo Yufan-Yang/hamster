@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Bounded disposable download process used only by load_environment.py."""
 import json
-import os
 from pathlib import Path
 import shutil
 import sys

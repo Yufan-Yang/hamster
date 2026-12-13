@@ -10,7 +10,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
 parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--index-source',type=Path,default=Path('index.html'));args=parser.parse_args()

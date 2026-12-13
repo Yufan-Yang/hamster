@@ -24,6 +24,7 @@ def run():
                 core.q('UPDATE jobs SET files=? WHERE id=?',(json.dumps([str(path)]),jid))
             report={'count':100,'times':[],'connections':[],'timing':[],
                     'source':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('shiguang').glob('*.py')}}
+            previous = None
             for _ in range(8):
                 with patch.object(sqlite3,'connect',wraps=sqlite3.connect) as connect:
                     start=time.perf_counter()
