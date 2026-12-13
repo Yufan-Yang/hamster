@@ -35,5 +35,9 @@ function fixture(){
   f=fixture();const terminalNode={querySelector:()=>null};terminalNode.parentElement={id:'grid',children:[terminalNode]};f.nodes.push(terminalNode);f.c.cardHtml=['downloading'];
   f.c.applyJobChanges({changes:[{id:1,status:'failed',retry_at:123}],structural_ids:[1]});assert.equal(f.c.cardHtml[0],null,'terminal action layout must still be painted');
   f=fixture();f.c.scheduleJobChanges();p=f.run();f.answer({},404);await p;assert.equal(f.state().fallback,true);assert.ok(f.events.includes('fallback'));assert.equal(f.state().timer,null);
+  f=fixture();const revoked=[];f.c.clearMainSearchPermission=error=>{revoked.push(error);f.c.state.jobs=[];};
+  f.c.scheduleJobChanges();p=f.run();f.answer({error:'revoked privacy',changes:[{id:1,title:'must not render'}]},403);await p;
+  assert.deepEqual(revoked,['revoked privacy']);assert.equal(f.c.state.jobs.length,0);assert.ok(f.events.includes('refresh'));
+  console.log('PASS background permission denial clears state before applying any returned changes');
   console.log('PASS continuous progress, zero list renders, single-flight, background pause, scope cancellation, recovery, removals and fallback');
 })().catch(e=>{console.error(e);process.exitCode=1;});

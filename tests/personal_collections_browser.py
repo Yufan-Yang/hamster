@@ -224,6 +224,9 @@ def revoked_trash_preview(page, paths):
     row.get_by_role('checkbox').check()
     expect(page.locator('#trashSelected')).to_be_enabled()
 
+    # Isolate the preview endpoint's denial from the independent background lock.
+    # Abort/epoch-fence in-flight progress responses before revoking this token.
+    page.evaluate('pauseJobChanges(); clearTimeout(pollTimer)')
     # Revoke the isolated server token while the browser still holds its old private view.
     token = page.evaluate('privacyToken')
     removed = web.privacy_tokens.pop(token)
