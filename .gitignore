@@ -5,3 +5,6 @@ grabber.env
 __pycache__/
 *.pyc
 .DS_Store
+
+# Raw acceptance runs stay local. Add reviewed summary evidence explicitly with git add -f.
+/docs/validation/media-file-center/

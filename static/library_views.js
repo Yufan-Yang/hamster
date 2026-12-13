@@ -7,7 +7,7 @@ function newLibraryQuery(){return {enabled:false,owner:storageOwner,privacy:priv
   rule:{version:1,filters:{},sort:{field:'added',direction:'desc'}},epoch:0,flight:null,timer:null,cache:new Map(),pages:[],windowStart:0,unitHeight:1000,total:null,revision:null,access:null,indexing:false,pending:false,error:'',collection:null,mode:'exact'};}
 let libraryQueryView=newLibraryQuery();
 function currentLibraryQuery(v){return v===libraryQueryView && v.owner===storageOwner && v.privacy===privateViewEpoch && v.private===!!(privacyToken && state.privacy?.revealed);}
-function activeLibraryQuery(){return libraryQueryView.enabled && currentLibraryQuery(libraryQueryView) && chip==='all' && !(typeof workspaceShell!=='undefined' && workspaceShell.enabled && workspaceShell.space==='home');}
+function activeLibraryQuery(){return libraryQueryView.enabled && currentLibraryQuery(libraryQueryView) && chip==='all';}
 function stopLibraryQuery(v){clearTimeout(v.timer);clearTimeout(libraryQuerySearchInput.timer);v.flight?.controller.abort();v.flight=null;}
 function clearLibraryQueryRows(v){if(typeof clearLibrarySelection==='function')clearLibrarySelection(v);v.cache.clear();v.pages=[];v.windowStart=0;v.total=null;v.revision=null;v.access=null;v.indexing=false;v.evaluatedAt=null;v.checkedAt=null;v.firstSignature=null;v.pending=false;document.getElementById('libraryQueryPages')?.replaceChildren();document.querySelectorAll('[data-lq-before],[data-lq-after]').forEach(node=>node.style.height='0px');}
 function resetLibraryQuery(){
@@ -32,7 +32,6 @@ function restoreLibraryQueryNavigation(){
   const saved=entry?.private?privateLibraryRules.get(entry.key):entry;
   if(entry && (entry.owner!==storageOwner || entry.private!==privateView || !saved)){resetLibraryQuery();return;}
   const rule=saved?.rule || {version:1,filters:{},sort:{field:'added',direction:'desc'}};
-  if(typeof workspaceShell!=='undefined' && workspaceShell.enabled)workspaceShell.space='library';
   if(libraryQueryView.enabled && JSON.stringify(libraryQueryView.rule)===JSON.stringify(rule))return;
   stopLibraryQuery(libraryQueryView);if(typeof clearLibrarySelection==='function')clearLibrarySelection();libraryQueryView=newLibraryQuery();libraryQueryView.enabled=true;
   libraryQueryView.rule=structuredClone(rule);libraryQueryView.collection=saved?.collection || null;
@@ -46,9 +45,8 @@ async function openLibraryQuery(rule=null,options={}){
   v.returnFocus=document.activeElement;
   v.rule=structuredClone(rule || v.rule);v.collection=options.collectionId?{id:options.collectionId,name:options.collectionName}:null;
   v.mode=document.getElementById('mainSearchMode').value;chip='all';query='';visualSearch=smartSearch=false;document.getElementById('search').value=v.rule.filters?.text || '';
-  if(typeof workspaceShell!=='undefined' && workspaceShell.enabled)workspaceShell.space='library';
   const url=new URL(location.href);for(const key of ['tab','q','mode','sort'])url.searchParams.delete(key);
-  if(typeof shellNavigation==='function')shellNavigation(url);url.searchParams.set('browse','1');
+  url.searchParams.set('browse','1');
   history.replaceState({...history.state,scrollY:scrollY},'',location.href);history.pushState(libraryQueryHistory(),'',url);
   buildLibraryQuery();syncLibraryQueryForm();render();await loadLibraryQueryPage(0);
 }
@@ -124,7 +122,7 @@ function renderLibraryQuery(){
   if(!currentLibraryQuery(libraryQueryView)){resetLibraryQuery();}
   if(!libraryQueryView.enabled && workspaceLoaded && new URLSearchParams(location.search).get('browse')==='1')restoreLibraryQueryNavigation();
   buildLibraryQuery();const v=libraryQueryView,box=document.getElementById('libraryQueryWorkspace');
-  const available=chip==='all' && !(typeof workspaceShell!=='undefined' && workspaceShell.enabled && workspaceShell.space==='home');box.hidden=!available;
+  const available=chip==='all';box.hidden=!available;
   const active=activeLibraryQuery();document.body.classList.toggle('library-query-active',active);box.querySelector('[data-lq-entry]').hidden=active;const body=box.querySelector('[data-lq-body]');if(body)body.hidden=!active;
   box.querySelector('[data-lq-entry]').disabled=!workspaceLoaded;
   for(const option of document.getElementById('mainSearchMode').options)option.disabled=active && option.value!=='exact';

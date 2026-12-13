@@ -13,7 +13,7 @@ async function openFiles(jobId=null,part=0) {
   const dialog = fileDialog = document.createElement('dialog');
   dialog.className = 'file-browser';
   dialog.setAttribute('aria-label','文件');
-  dialog.innerHTML = '<header><strong>文件</strong><button data-layout>网格</button><button data-close>关闭</button></header><nav></nav><details class="file-tree"><summary>目录树</summary><div></div></details><div class="file-body"><main><div class="file-path"></div><div class="file-items"></div><button data-more hidden>加载更多</button></main><aside hidden></aside></div><p role="status"></p>';
+  dialog.innerHTML = '<header><strong>文件</strong><button data-layout>网格</button><button data-close>关闭</button></header><p class="hint">上传、预览和整理本账号的个人文件。已有视频不会自动出现在这里；已关联的文件可从播放页「管理原文件」进入。</p><nav></nav><details class="file-tree"><summary>目录树</summary><div></div></details><div class="file-body"><main><div class="file-path"></div><div class="file-items"></div><button data-more hidden>加载更多</button></main><aside hidden></aside></div><p role="status"></p>';
   document.body.append(dialog);
   const find = s => dialog.querySelector(s);
   const items=find('.file-items'), side=find('aside'), status=find('[role=status]'), more=find('[data-more]');
@@ -492,7 +492,7 @@ async function openFiles(jobId=null,part=0) {
       }
       cursor=data.next;
       more.hidden=!cursor;
-      status.textContent=items.childElementCount?'':'这里还没有文件。';
+      status.textContent=items.childElementCount?'':mode==='folder'?'这里还没有文件。可以上传文件或新建文件夹。':mode==='favorites'?'还没有收藏的文件。':'还没有最近修改的文件。';
     } catch {if(seq===generation)failed();}
   }
   const tree=find('.file-tree');

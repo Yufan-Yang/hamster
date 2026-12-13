@@ -17,11 +17,11 @@ parser.add_argument('--native-suite',default='tests/native_series.py',help='Expl
 args=parser.parse_args()
 root=Path(__file__).resolve().parents[1]
 python_suites=['performance_timing','page_observation','library_metadata','library_reader','library_watch_projection','library_query_identity','browse_index','library_cursor','job_stream','query_cache',
-               'resource_budget','transfers','workspace_shell','library_query','library_selection','media_metadata','media_metadata_probe','media_probe_jobs','media_access','playback_cache','saved_search','personal_collections','download_diagnostics','download_capacity','download_fallback','player_series','native_series','download_retry_api']
+               'resource_budget','transfers','collection_summary','library_query','library_selection','media_metadata','media_metadata_probe','media_probe_jobs','media_access','playback_cache','saved_search','personal_collections','download_diagnostics','download_capacity','download_fallback','player_series','native_series','download_retry_api']
 python_suites.extend(['playback_hls_regression','similar_evidence','compat_video','video_preview_check','file_browser_api','file_index',
                       'file_mutations','file_history','file_groups_check','file_transfer_check','file_upload_check',
                       'file_recycle_check','file_duplicates_check','content_search_check'])
-node_suites=['playback_progress_ui','performance_timing_ui','library_metadata_ui','library_deadline_ui','library_cursor_ui','job_progress_ui','workspace_shell_ui','library_views_ui','saved_search_ui','personal_collections_ui','private_assets_ui','library_selection_ui']
+node_suites=['playback_progress_ui','performance_timing_ui','library_metadata_ui','library_deadline_ui','library_cursor_ui','job_progress_ui','classic_home_ui','library_views_ui','saved_search_ui','personal_collections_ui','private_assets_ui','library_selection_ui']
 commands=[[sys.executable,args.native_suite if name=='native_series' else 'tests/'+name+'.py'] for name in python_suites]+[['node','tests/'+name+'.js'] for name in node_suites]
 for command in commands:
     if command[1] == 'tests/download_fallback.py':

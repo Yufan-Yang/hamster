@@ -62,7 +62,7 @@ async def navigate(browser,url,width):
         sample['navigation']=await page.evaluate("""()=>{const n=performance.getEntriesByType('navigation')[0];
             return {bytes:n.transferSize,cache:n.deliveryType||'',visible:!document.hidden,
             overflow:document.documentElement.scrollWidth>innerWidth+1,
-            ready:workspaceLoaded && !!state.user && workspaceShell.enabled && state.jobs.length>0}}""")
+            ready:workspaceLoaded && !!state.user && !document.body.classList.contains("workspace-next") && state.jobs.length>0}}""")
         n=sample['navigation']
         assert sample['linked'] and data['outcome']=='ready' and data['painted']>0
         assert n['bytes']>0 and n['cache']!='cache' and n['visible'] and n['ready'] and not n['overflow']

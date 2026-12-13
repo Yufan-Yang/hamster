@@ -731,7 +731,6 @@ a.link {display: inline-block; max-width: 100%;}
 <link rel="stylesheet" href="/static/sources.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/ai_activity.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/player_series.css?v=20261024-v3">
-<link rel="stylesheet" href="/static/workspace_shell.css?v=20261212-v1">
 <link rel="stylesheet" href="/static/library_views.css?v=20261213-v2">
 <link rel="stylesheet" href="/static/transfers.css?v=20261212-v1">
 <link rel="stylesheet" href="/static/personal_collections.css?v=20261118-v1">
@@ -758,7 +757,6 @@ a.link {display: inline-block; max-width: 100%;}
 </header>
 
 <nav class="workspace-nav" id="workspaceNav" aria-label="主要功能"></nav>
-<button class="link" id="shellSwitch" hidden onclick="enableWorkspaceShell(true)">试用新版首页</button>
 <div class="castNotice" id="castNotice" hidden></div>
 </div>
 <main>
@@ -1169,7 +1167,6 @@ function setStorageOwner(owner) {
   updatePrivacySelectionVisibility();
   state = {jobs: [], user: null, admin: false}; $('#grid').innerHTML = ''; $('#grid').dataset.ids = '';
   workspaceLoaded = false; workspaceError = "";
-  if (typeof resetWorkspaceShell === 'function') resetWorkspaceShell();
   for (const el of document.querySelectorAll('.sheet-bg:not([hidden])')) hide(el);
 }
 window.addEventListener('storage', e => {
@@ -1181,7 +1178,6 @@ const openSeries = new Set();
 
 // Close a sheet / the watch page with a short exit animation instead of vanishing
 function hide(el, after) {
-  if (el?.id === "shellMenu" && typeof closeShellMenu === "function") {closeShellMenu();return;}
   if (el?.id === "transferSheet" && typeof closeTransfers === "function") {closeTransfers();return;}
   if (el?.id === "learningMapSheet" && typeof resetLearningMap === 'function') { resetLearningMap(); return; }
   if (el?.id === "learningSheet") cancelLearningPlan();
@@ -1367,7 +1363,9 @@ function renderChips() {
   const primary = [["all", "片库"], ["live", "直播切片"], ["notes", "随记"], ["books", "书架"], ["subs", "追更"]];
   const workspace = chip.startsWith("sub:") ? "subs" : primary.some(([key]) => key === chip) ? chip : "all";
   const navHtml = primary.map(([key, label]) => `<button class="chip${workspace === key ? " on" : ""}" aria-pressed="${workspace === key}" onclick="setChip('${key}')">${label}</button>`).join("");
-  if ($("#workspaceNav").innerHTML !== navHtml) $("#workspaceNav").innerHTML = navHtml;
+  const featureNav = (state.features?.files ? '<button class="chip" onclick="openFiles()">文件</button>' : '') +
+    (state.features?.content_search ? '<button class="chip" onclick="openContentSearch()">跨内容检索</button>' : '');
+  if ($("#workspaceNav").innerHTML !== navHtml + featureNav) $("#workspaceNav").innerHTML = navHtml + featureNav;
   const library = !["notes", "books", "subs", "live"].includes(chip);
   $("#chips").hidden = !library;
   const list = [["all", "全部内容"]];
@@ -1424,7 +1422,6 @@ function renderWorkspaceStatus() {
   $("#more").disabled = workspaceLoading || libraryPages.pending;
 }
 function setChip(k) {
-  if (typeof shellChipChanged === 'function') shellChipChanged(k);
   if (k === "device" && chip === "device") { deviceFilter = null; k = "all"; }  // click the device chip again to clear it
   if (k === "all") deviceFilter = null;
   if (k.startsWith("sub:") && chip === k) k = "subs";  // click the uploader chip again: back to the list
@@ -1595,7 +1592,6 @@ function render() {
   const voice = $('#recBtn');
   if (!recorder) {voice.textContent = navigator.mediaDevices && window.MediaRecorder ? '语音' : '导入语音';voice.title = navigator.mediaDevices ? '录制语音' : '选择音频文件，或使用键盘语音输入';}
   renderAvatar();
-  if (typeof renderWorkspaceShell === 'function') renderWorkspaceShell();
   if (typeof renderMainSearch === 'function') renderMainSearch();
   if (typeof renderLibraryQuery === 'function') renderLibraryQuery();
 }
@@ -2840,7 +2836,7 @@ async function openWatch(id, part = 0, t = 0) {
       ${m && airplayAvailable() ? `<button onclick="showAirPlay()">AirPlay</button>` : ""}
       ${m ? `<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button>` : ""}
       ${m && j.status === "done" ? `<button onclick="openShares(${id})">分享</button>` : ""}
-      ${m && state.features?.files && !playback.private_view ? `<button onclick="openFiles(${id},${part})">定位文件</button>` : ""}
+      ${m && state.features?.files && !playback.private_view ? `<button onclick="openFiles(${id},${part})">管理原文件</button>` : ""}
       ${m?.original_src ? `<a class="btn plain" href="${esc(m.original_src)}" download>下载原文件</a>` : ""}
       ${active || waitingDownloadRetry(j) ? `<button onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
       ${["failed", "cancelled"].includes(j.status) ? `<button onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
@@ -3408,7 +3404,6 @@ function resetPrivateViews() {
   if (typeof resetLibraryQuery === 'function') resetLibraryQuery();
   ++readerOpenEpoch; readerReturnContext = null;
   if (rd.id) rdClose(true, true);
-  if (typeof resetWorkspaceShell === 'function') resetWorkspaceShell();
   resetLibraryMetadata(); resetLibraryPages();
   if (typeof resetJobChanges === 'function') resetJobChanges();
   if (typeof resetTransfers === 'function') resetTransfers();
@@ -5327,13 +5322,18 @@ function saveNavigation(push = false) {
                                     live_source: chip === 'live' ? liveSourceFilter : '', live_cursor: chip === 'live' ? liveCursor : ''})) {
     if (v) url.searchParams.set(k,v); else url.searchParams.delete(k);
   }
-  if (typeof shellNavigation === 'function') shellNavigation(url);
   if (typeof libraryQueryNavigation === 'function') libraryQueryNavigation(url);
   if (url.href === location.href) return;
   history.replaceState({...history.state, scrollY: window.scrollY}, '', location.href);
   history[push ? 'pushState' : 'replaceState'](typeof libraryQueryHistory === 'function' ? libraryQueryHistory({...history.state,scrollY:0}) : {...history.state, scrollY: 0}, '', url);
 }
 function restoreNavigation() {
+  // Retired layout links retain their actual tab, search and filter state.
+  const legacy = new URL(location.href);
+  if (legacy.searchParams.has('ui') || legacy.searchParams.has('space')) {
+    legacy.searchParams.delete('ui'); legacy.searchParams.delete('space');
+    history.replaceState(history.state, '', legacy);
+  }
   const p = new URLSearchParams(location.search);
   query = p.get('q') || ''; $('#search').value = query;
   $('#mainSearchMode').value = ['exact','wildcard','regex','ai'].includes(p.get('mode')) ? p.get('mode') : 'exact';
@@ -5345,12 +5345,10 @@ function restoreNavigation() {
   liveSourceFilter = /^\d+$/.test(p.get('live_source') || '') ? p.get('live_source') : '';
   liveCursor = p.get('live_cursor') || ''; livePageHistory = [];
   smartSearch = false; lastBody = '';
-  if (typeof shellRestoreNavigation === 'function') shellRestoreNavigation();
   if (typeof restoreLibraryQueryNavigation === 'function') restoreLibraryQueryNavigation();
 }
 window.addEventListener('popstate', async () => {
   if (typeof handleTransferPopstate === 'function' && handleTransferPopstate()) return;
-  if (typeof handleShellPopstate === 'function' && handleShellPopstate()) return;
   if (handleReaderPopstate()) return;
   clearTimeout(searchTimer);
   restoringNavigation = true; restoreNavigation();
@@ -5408,7 +5406,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/saved_search.js?v=20261212-media-v1"></script>
 <script defer src="/static/sources.js?v=20261119-v1"></script>
 <script defer src="/static/personal_collections.js?v=20261118-v1"></script>
-<script defer src="/static/library_updates.js?v=20261118-v1"></script>
+<script defer src="/static/library_updates.js?v=20261213-classic"></script>
 <script defer src="/static/ai_activity.js?v=20261024-v2"></script>
 <script defer src="/static/health_monitor.js?v=20261115-v1"></script>
 <script defer src="/static/video_preview.js?v=1"></script>
@@ -5419,10 +5417,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/player_series.js?v=20261024-v3"></script>
 <script defer src="/static/learning_map.js?v=4"></script>
 <link rel="stylesheet" href="/static/file_browser.css?v=1">
-<script defer src="/static/file_browser.js?v=1"></script>
+<script defer src="/static/file_browser.js?v=20261213-classic"></script>
 <script defer src="/static/content_search.js?v=1"></script>
-<script defer src="/static/workspace_shell.js?v=20261213-rollout"></script>
-<script defer src="/static/library_views.js?v=20261213-v2"></script>
+<script defer src="/static/library_views.js?v=20261213-classic"></script>
 <script defer src="/static/private_assets.js?v=20261213-v1"></script>
 <script defer src="/static/library_selection.js?v=20261213-v3"></script>
 </body>

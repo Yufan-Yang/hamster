@@ -167,17 +167,10 @@ class BackendReliability(unittest.TestCase):
         self.assertEqual(response.get_json()["jobs"], [])
         self.assertFalse(any("FROM seg " in call.args[0] for call in query.call_args_list))
 
-    def test_home_rollout_by_login(self):
+    def test_retired_home_is_not_advertised(self):
         with patch.dict(os.environ, GRABBER_WORKSPACE_USERS='["alice"]'):
-            self.assertTrue(web.workspace_shell_available("alice"))
-            self.assertFalse(web.workspace_shell_available("bob"))
             response = self.client.get("/api/jobs?compact=1")
-            self.assertIs(response.get_json()["features"]["workspace_shell"], False)
-            for raw in ('', 'null', '"alice"', '["alice", 4]', '["alice"," "]', '[]'):
-                os.environ["GRABBER_WORKSPACE_USERS"] = raw
-                self.assertFalse(web.workspace_shell_available("alice"))
-            del os.environ["GRABBER_WORKSPACE_USERS"]
-            self.assertTrue(web.workspace_shell_available("alice"))
+            self.assertNotIn("workspace_shell", response.get_json()["features"])
 
     def test_linked_progress_is_fetched_once_for_all_cards(self):
         source = self.job(owner="another-account", status="downloading", title="共享下载",

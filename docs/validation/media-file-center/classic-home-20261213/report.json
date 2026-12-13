@@ -1,0 +1,35 @@
+{
+  "widths": [
+    {
+      "width": 1440,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    },
+    {
+      "width": 768,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "file_preview": true,
+      "content_search": true,
+      "overflow": false
+    }
+  ],
+  "old_links_and_saved_preferences": "passed",
+  "library_filters": "passed",
+  "passed": true,
+  "offline_resources": 45,
+  "page_errors": [],
+  "source_sha256": {
+    "index.html": "b9eb84991cdbc5a04cf5e720ec141dd57573c8a16015b6d27671dcf12cf9b742",
+    "shiguang/web.py": "bc1700f2b2b5adbf3e0fd4db7e4edd04e57920a8f378f2d0a0fa80cc5199f3c1",
+    "static/library_views.js": "3d1ccd5bbf9b6fdfa1972d62c3d36fc2db6fe372400f54228b9a5d9547f1aadc",
+    "static/library_updates.js": "ff29c030dd3e2408a650947057301ca923976801dba674cf7a1fb0ee44a8a201",
+    "static/file_browser.js": "2c918fdcfc35a6c9060b2e7a67c21757267f1b9ce684189d2919293f63aa4690",
+    "static/sw.js": "01bbfdf924cc2e053ab51aa331b4d82e5d980b37358c25db0ea02d9588225d5d"
+  }
+}

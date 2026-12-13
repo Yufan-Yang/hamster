@@ -191,7 +191,7 @@ with tempfile.TemporaryDirectory() as folder:
             page.keyboard.press('Escape')
             print('mkdir, rename, move and undo verified')
             page.get_by_text('Linked video QA',exact=True).first.click()
-            page.get_by_text('定位文件',exact=True).click()
+            page.get_by_text('管理原文件',exact=True).click()
             try:dialog.locator('aside').get_by_text('关联.mp4',exact=True).wait_for()
             except Exception:
                 print('dialog',dialog.count(),dialog.inner_text() if dialog.count() else '',list(map(tuple,core.DB.execute('SELECT * FROM file_links'))))
