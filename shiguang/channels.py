@@ -1,4 +1,5 @@
 """Following uploaders (追更): listing their videos, weekly checks."""
+from .cookie_store import cookie_snapshot
 from contextlib import nullcontext
 from functools import partial
 import hashlib
@@ -376,7 +377,7 @@ def list_ytdlp(url, limit):
         opts["playlistend"] = limit
     if COOKIES.exists():
         opts["cookiefile"] = str(COOKIES)
-    with yt_dlp.YoutubeDL(opts) as ydl:
+    with cookie_snapshot(opts, COOKIES) as cookie_opts, yt_dlp.YoutubeDL(cookie_opts) as ydl:
         info = ydl.extract_info(url, download=False)
     entries = [{"url": re.sub(r"^http://", "https://", e.get("url") or f"https://www.youtube.com/watch?v={e['id']}"),
                 "title": e.get("title") or "", "date": entry_date(e), "duration": e.get("duration") or None}

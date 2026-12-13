@@ -412,7 +412,7 @@ def kv_set(k, v):
 
 TRACKING_PARAMS = re.compile(r"^(utm_.*|si|spm_id_from|vd_source|share_.*|from|from_spmid|feature|fbclid|gclid|igsh|"
                              r"unique_k|is_story_h5|mid|plat_id|timestamp|xsec_.*|_t|ref|ref_src)$", re.I)
-SHORTENERS = ("b23.tv", "v.douyin.com", "t.co", "bit.ly", "xhslink.com", "youtu.be")
+SHORTENERS = ("b23.tv", "bili2233.cn", "v.douyin.com", "t.co", "bit.ly", "xhslink.com", "youtu.be")
 
 
 def link_key(url):

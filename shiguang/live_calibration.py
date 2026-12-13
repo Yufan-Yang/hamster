@@ -1,4 +1,5 @@
 """Source-verified style references and separate held-out audience calibration."""
+from .cookie_store import cookie_snapshot
 import hashlib
 import html
 import itertools
@@ -447,7 +448,7 @@ def download_reference(task, beat):
     if core.COOKIES.exists():
         opts["cookiefile"] = str(core.COOKIES)
     try:
-        with yt_dlp.YoutubeDL(opts) as downloader:
+        with cookie_snapshot(opts, core.COOKIES) as cookie_opts, yt_dlp.YoutubeDL(cookie_opts) as downloader:
             downloader.download([f"https://www.bilibili.com/video/{row['bvid']}"])
         path = next((p for p in directory.glob("sample.*") if p.suffix in core.VIDEO_EXT | core.AUDIO_EXT), None)
         if not path:

@@ -15,6 +15,7 @@ import urllib.parse
 from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
+from .cookie_store import cookie_snapshot
 from .diagnostics import DownloadLogger
 from .core import (CHROMIUM, COOKIES, Cancelled, FORMAT_SORT, STATE, UA, VIDEO_EXT, AUDIO_EXT, cancel_requested, check_cancel, heavy_slot, human, safe_name, update)
 
@@ -128,6 +129,7 @@ def terminal_download_reason(error):
     if isinstance(error, OSError) and error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
         return "下载目录不可写，请修复目录权限或只读磁盘后重试。"
     for pattern, reason in (
+        (r"does not look like a Netscape format cookies file", "登录 Cookie 文件无效，请重新登录后重试。"),
         (r"no space left|disk quota|磁盘空间不足", "存储空间不足，请清理下载磁盘后重试。"),
         (r"permission denied|read-only file system|operation not permitted", "下载目录不可写，请修复目录权限或只读磁盘后重试。"),
         (r"\bDRM\b|widevine|playready|SAMPLE-AES|ContentProtection", "视频受 DRM 保护，通用下载器无法处理，请使用网站提供的官方下载方式。"),
@@ -166,7 +168,7 @@ def ytdlp_probe(url, extra=None):
     info, err = None, None
     for net in [{}] + [{"proxy": p} for p in EXITS]:
         try:
-            with yt_dlp.YoutubeDL({**opts, **net}) as ydl:
+            with cookie_snapshot({**opts, **net}, COOKIES) as cookie_opts, yt_dlp.YoutubeDL(cookie_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
             break
         except Exception as e:
@@ -209,7 +211,7 @@ def _ytdlp_download(job_id, url, workdir, extra=None, drop_subs_on_error=True):
     import yt_dlp
     update(job_id, stage=(extra or {}).get('_stage') or "yt-dlp 下载视频")
     try:
-        with yt_dlp.YoutubeDL(ytdlp_opts(job_id, workdir, extra)) as ydl:
+        with cookie_snapshot(ytdlp_opts(job_id, workdir, extra), COOKIES) as cookie_opts, yt_dlp.YoutubeDL(cookie_opts) as ydl:
             info = ydl.extract_info(url, download=True)
     except yt_dlp.utils.DownloadError as e:
         if "subtitles" not in str(e):
@@ -217,8 +219,8 @@ def _ytdlp_download(job_id, url, workdir, extra=None, drop_subs_on_error=True):
         if BOT_CHECK.search(str(e)) and not drop_subs_on_error:
             raise  # subtitles rate-limited (429): try the next proxy exit before going without them (= speech-to-text)
         # Subtitles are nice to have; don't fail the download over them
-        with yt_dlp.YoutubeDL(ytdlp_opts(job_id, workdir, {**(extra or {}), "writesubtitles": False,
-                                                             "writeautomaticsub": False})) as ydl:
+        with cookie_snapshot(ytdlp_opts(job_id, workdir, {**(extra or {}), "writesubtitles": False,
+                                                             "writeautomaticsub": False}), COOKIES) as cookie_opts, yt_dlp.YoutubeDL(cookie_opts) as ydl:
             info = ydl.extract_info(url, download=True)
     if info.get("_type") == "playlist":
         info = next(e for e in info["entries"] if e)
@@ -631,8 +633,8 @@ def check_manifest(url, referer, cookiefile, proxy=None):
         # yt-dlp includes SOCKS support; Requests would require an extra PySocks dependency.
         import yt_dlp
         from yt_dlp.networking import Request
-        with yt_dlp.YoutubeDL({"proxy": proxy, "cookiefile": cookiefile,
-                              "socket_timeout": 20, "quiet": True, "logger": DownloadLogger()}) as ydl:
+        with cookie_snapshot({"proxy": proxy, "cookiefile": cookiefile,
+                              "socket_timeout": 20, "quiet": True, "logger": DownloadLogger()}, COOKIES) as cookie_opts, yt_dlp.YoutubeDL(cookie_opts) as ydl:
             with ydl.urlopen(Request(url, headers={"Referer": referer, "User-Agent": UA})) as response:
                 content = response.read(1024 * 1024 + 1)
     else:
