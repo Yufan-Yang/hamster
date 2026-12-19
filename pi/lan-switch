@@ -1,9 +1,8 @@
 #!/bin/bash
 # Wired when a cable is in, Wi-Fi otherwise. The Pi keeps 192.168.3.200 on whichever is in use, so devices that
 # have it as their gateway don't notice. With the cable in, Wi-Fi stays connected at .201 as a second way in.
-# A switch to the cable that doesn't work within ~30 s (router or internet unreachable over it) is undone, and not
-# tried again until the cable is plugged in again. Wi-Fi changes are runtime only (`nmcli device modify`): after a
-# reboot the Pi always starts on Wi-Fi at .200, and this decides again.
+# Check whether the cable can reach the internet before moving the gateway.
+# Retry a failed check after 60 seconds, backing off to five minutes.
 set -u
 ADDR=192.168.3.200 SPARE=192.168.3.201 GW=192.168.3.1
 WIRED=lan-wired WIFI=wlan0
@@ -21,13 +20,47 @@ mdns() {
 carrier() { cat /sys/class/net/eth0/carrier 2>/dev/null || echo 0; }
 on_wired() { nmcli -t -f GENERAL.STATE con show "$WIRED" 2>/dev/null | grep -q activated; }
 
-works() {  # ICMP isn't proxied, so this tests the cable and the router, not Xray
-  for _ in 1 2 3 4 5 6; do
-    ping -c1 -W2 -I eth0 "$GW" >/dev/null 2>&1 && ping -c1 -W3 -I eth0 223.5.5.5 >/dev/null 2>&1 && return 0
-    sleep 5
-  done
-  return 1
+public_reachable() {
+  ping -c1 -W2 -I "$1" 223.5.5.5 >/dev/null 2>&1 ||
+    ping -c1 -W2 -I "$1" 119.29.29.29 >/dev/null 2>&1 ||
+    curl --noproxy '*' --interface "$1" -fsS -o /dev/null --max-time 5 https://1.1.1.1/cdn-cgi/trace
 }
+
+probe_wired() (
+  local probe=${LAN_SWITCH_PROBE_ADDR:-192.168.3.202}
+  local route_added=0 rule_added=0
+  if ! arping -D -c2 -w3 -I eth0 "$probe" >/dev/null 2>&1; then
+    log "wired probe: temporary address $probe is unavailable"
+    return 1
+  fi
+  # Only probe traffic uses this route. The active gateway stays on Wi-Fi.
+  ip addr add "$probe/32" dev eth0 || return 1
+  cleanup_probe() {
+    if [ "$rule_added" = 1 ]; then ip rule del pref 12345 from "$probe" lookup 231; fi
+    if [ "$route_added" = 1 ]; then ip route del default via "$GW" dev eth0 table 231; fi
+    ip addr del "$probe/32" dev eth0
+  }
+  trap cleanup_probe EXIT
+  trap 'exit 1' HUP INT TERM
+  ip route add default via "$GW" dev eth0 onlink table 231 || return 1
+  route_added=1
+  ip rule add pref 12345 from "$probe" lookup 231 || return 1
+  rule_added=1
+  if ! ping -c2 -W2 -I "$probe" "$GW" >/dev/null 2>&1; then
+    log "wired probe: router $GW unreachable"
+    return 1
+  fi
+  if ! public_reachable "$probe"; then
+    log "wired probe: router reachable, public network checks failed"
+    return 1
+  fi
+  log "wired probe: router and public network reachable"
+)
+
+serialized() (
+  flock -w 25 9 || return 1
+  "$@"
+)
 
 to_wifi() {
   nmcli con down "$WIRED" >/dev/null 2>&1
@@ -38,31 +71,63 @@ to_wifi() {
 }
 
 to_wired() {
-  log "cable in: moving $ADDR to the cable"
-  nmcli dev modify "$WIFI" ipv4.addresses "$SPARE/24" >/dev/null
-  if nmcli con up "$WIRED" >/dev/null 2>&1 && { arping -c2 -U -I eth0 "$ADDR" >/dev/null 2>&1; works; }; then
-    rm -f "$BAD"
+  on_wired && return 0
+  if [ "$(carrier)" != 1 ] || ! probe_wired; then
+    touch "$BAD"
+    return 1
+  fi
+  log "wired probe passed: moving $ADDR to the cable"
+  if nmcli dev modify "$WIFI" ipv4.addresses "$SPARE/24" >/dev/null &&
+     nmcli --wait 15 con up "$WIRED" >/dev/null 2>&1 &&
+     { arping -c2 -U -I eth0 "$ADDR" >/dev/null 2>&1
+       ping -c1 -W2 -I eth0 "$GW" >/dev/null 2>&1 && public_reachable eth0; }; then
+    if [ -e "$BAD" ]; then unlink "$BAD"; fi
     mdns wired
     log "on the cable at $ADDR (Wi-Fi at $SPARE)"
   else
     touch "$BAD"
-    log "the cable doesn't reach the router or the internet: back to Wi-Fi (plug it in again to retry)"
+    log "wired activation check failed: back to Wi-Fi"
     to_wifi
+    return 1
   fi
 }
 
 case "${1:-watch}" in
-wifi) to_wifi; exit ;;
-wired) rm -f "$BAD"; to_wired; exit ;;
-status) on_wired && echo "cable" || echo "Wi-Fi"; [ -e "$BAD" ] && echo "(the cable failed its check; plug it in again to retry)"; exit 0 ;;
+status) on_wired && echo "cable" || echo "Wi-Fi"; exit 0 ;;
 esac
 
-prev=$(carrier)
-[ "$prev" = 1 ] && [ ! -e "$BAD" ] && to_wired
-while sleep 5; do
-  now=$(carrier)
-  if [ "$now" != "$prev" ]; then
-    if [ "$now" = 1 ]; then rm -f "$BAD"; to_wired; elif on_wired || ! ip -4 addr show "$WIFI" | grep -q "$ADDR/"; then to_wifi; fi
-    prev=$now
+exec 9>/run/lan-switch.lock
+case "${1:-watch}" in
+wifi) serialized to_wifi; exit ;;
+wired) serialized to_wired; exit ;;
+probe) serialized probe_wired; exit ;;
+esac
+
+retry_at=0
+retry_delay=60
+while :; do
+  if [ "$(carrier)" != 1 ]; then
+    if on_wired || ! ip -4 addr show "$WIFI" | grep -Fq "$ADDR/"; then
+      serialized to_wifi
+    fi
+    retry_at=0
+    retry_delay=60
+  elif on_wired; then
+    retry_at=0
+    retry_delay=60
+  elif [ "$SECONDS" -ge "$retry_at" ]; then
+    if ! ip -4 addr show "$WIFI" | grep -Fq "$ADDR/"; then
+      serialized to_wifi
+    fi
+    if serialized to_wired; then
+      retry_at=0
+      retry_delay=60
+    else
+      log "keeping Wi-Fi; next wired check in ${retry_delay}s"
+      retry_at=$((SECONDS + retry_delay))
+      retry_delay=$((retry_delay * 2))
+      [ "$retry_delay" -le 300 ] || retry_delay=300
+    fi
   fi
+  sleep 5
 done
