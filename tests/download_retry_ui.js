@@ -32,7 +32,7 @@ assert.match(ctx.downloadRetryLabel({...retry,attempts:4,error:'第 4/5 次'}),/
 assert.equal(ctx.waitingDownloadRetry({...retry,retry_at:null}),false);
 assert.equal(ctx.downloadActive({...retry,retry_at:null}),false);
 ctx.state.jobs=[retry,{id:8,status:'failed',retry_at:null}];ctx.renderChips();
-assert.match($('#chips').innerHTML,/下载中 1/);assert.match($('#chips').innerHTML,/失败 1/);
+assert.match($('#transferFilters').innerHTML,/下载中 1/);assert.match($('#transferFilters').innerHTML,/失败 1/);
 console.log('PASS waiting retries are active, terminal failures are separate, and countdowns preserve 3/5-attempt limits');
 (async()=>{
   await ctx.openWatch(7);

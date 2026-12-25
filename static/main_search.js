@@ -69,6 +69,9 @@ function syncMainSearchControls() {
     ai: 'AI 结合近义词、同义词和上下文排序；只有点击搜索或按回车才会运行。'
   }[mode] || '');
   if (typeof syncSavedSearchControls === 'function') syncSavedSearchControls();
+  const select = $('#mainSearchMode');
+  $('#searchModeLabel').textContent = available && mode !== 'exact' ? select.selectedOptions[0].textContent : '选项';
+  $('#searchExtras').hidden = !available && $('#savedSearchTools').hidden && $('#crossSearch').hidden;
 }
 function mainSearchInput() {
   if (typeof libraryQuerySearchInput==='function' && libraryQuerySearchInput()) return true;

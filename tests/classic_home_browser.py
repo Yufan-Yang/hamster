@@ -57,6 +57,9 @@ def run(output):
      dialog.frame_locator('iframe').get_by_text('Classic home sample',exact=True).wait_for()
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
      dialog.locator('[data-close]').click()
+     assert not page.locator('#crossSearch').is_visible()
+     page.locator('#searchExtras summary').click()
+     assert page.locator('#mainSearchMode').is_visible()
      page.locator('form.search').get_by_role('button',name='跨内容检索',exact=True).click()
      search=page.get_by_role('dialog',name='跨内容检索',exact=True)
      search.get_by_role('searchbox',name='跨内容关键词').fill('Synthetic')
@@ -66,13 +69,16 @@ def run(output):
      search.get_by_role('button',name='关闭',exact=True).click()
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
      nav.evaluate('n=>n.scrollLeft=0')
+     assert not page.locator('#searchExtras').evaluate('el=>el.open')
+     assert not page.locator('#libraryBrowse').is_visible()
+     assert page.locator('#libraryPages button:visible').count()==2
      page.screenshot(path=str(output/f'classic-{width}.png'))
      if width>=1024:
       assert nav.bounding_box()['x']+nav.bounding_box()['width']<=page.locator('#chips').bounding_box()['x']
      else:
       assert nav.bounding_box()['height']<70
      if width==390:
-      assert page.locator('#controw .card').first.bounding_box()['y']<470
+      assert page.locator('#controw .card').first.bounding_box()['y']<380
       page.locator('#expandCategories').click()
       assert page.locator('#chips').evaluate('n=>n.scrollWidth<=n.clientWidth+1')
       page.locator('#chips button').last.click()

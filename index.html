@@ -758,7 +758,6 @@ a.link {display: inline-block; max-width: 100%;}
   #watch .wbar { background: #1d1b26; border: 0; color: #fffdf6; gap: 12px; }
   #watch .wbar button { color: inherit; background: transparent; box-shadow: none; border: 1px solid #777483; }
   #watch .wbar #watchOrigin { color: #ffec27; flex: none; max-width: 32%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #watchNow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 15px/1.5 system-ui,sans-serif; }
   #watchBody { padding-top: 0; }
   #watchBody .stage { width:100%; box-shadow: none; border: 0; max-height: 69dvh; }
   #watchBody .watch-main .wtitle { font: 650 clamp(18px,1.6vw,24px)/1.45 system-ui,sans-serif; margin: 16px 0 6px; overflow-wrap:anywhere; }
@@ -781,6 +780,7 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .watch-menu-body section { margin: 0 0 10px; }
   #watchBody .watch-menu-body section:last-child { margin-bottom: 0; }
   #watchBody .watch-menu-body button, #watchBody .watch-menu-body .btn { box-shadow:none; font-size:14px; }
+  #watchBody .watch-transport button, #watchBody .watch-transport select { margin:0; }
   #watchBody .player-series { border:1px solid var(--soft); }
   #watchBody .player-series-item { border:0; background:transparent; border-bottom:1px solid var(--soft); margin:0; }
   #watchBody .player-series-item.active { background:var(--yellow); color:var(--ink); box-shadow:inset 4px 0 var(--ink); }
@@ -791,15 +791,14 @@ a.link {display: inline-block; max-width: 100%;}
     #watchBody .player-series-list { max-height:calc(100dvh - 265px); }
   }
   @media (max-width:1049px) {
-    #watchBody .watch-layout.with-series .watch-main > :is(.watch-transport,.wtitle,.wsub,.wmeta,.parts,.watch-toolbar) { order:0; }
+    #watchBody .watch-layout.with-series .watch-main > :is(.wtitle,.wsub,.wmeta,.parts,.watch-toolbar) { order:0; }
   }
   @media (max-width:620px) {
-    #watchBody .watch-main > .watch-transport { margin:0; padding: 2px 6px; gap:0; }
+    #watchBody .watch-transport { margin:0; padding: 2px 6px; gap:0; }
     .watch-transport button { padding: 0 7px; }
     #watch .wbar { gap:8px; }
     #watchBody .watch-main > .wtitle { margin-inline:12px; }
     #watchBody .watch-main > .watch-toolbar { flex-wrap:wrap; }
-    #watch .wbar #watchOrigin { display:none; }
   }
   /* Keep primary destinations distinct from the current library's filters. */
   .workspace-nav .chip { border: 0; background: transparent; color: var(--muted); font-size: 15px; }
@@ -898,7 +897,7 @@ a.link {display: inline-block; max-width: 100%;}
   }
   /* Primary destinations, library sections, and contextual actions. */
   #workspaceNav { display:flex; flex:1; gap:inherit; }
-  #libraryPages { display:flex; align-items:center; gap: 4px 20px; overflow-x:auto; border-bottom:1px solid var(--soft); }
+  #libraryPages { display:flex; align-items:center; gap: 4px 14px; overflow-x:auto; }
   #libraryPages button { flex:none; white-space:nowrap; padding:0 4px; min-height:46px; border:0; background:transparent; font: 15px/1.4 system-ui,sans-serif; color:var(--muted); }
   #libraryPages button[aria-pressed=true] { box-shadow:inset 0 -3px var(--accent); color:var(--ink); font-weight:650; }
   #libraryPages button:hover { color:var(--ink); background:var(--soft); }
@@ -932,6 +931,44 @@ a.link {display: inline-block; max-width: 100%;}
     #crossSearch { padding:0 5px; }
     #mainSearchMode { max-width:72px; }
   }
+  /* Browsing and playback take precedence over configuration. */
+  #searchExtras { position:relative; flex:none; }
+  #searchExtras summary { display:flex; align-items:center; cursor:pointer; min-height:44px; padding:0 10px; color:var(--blue); list-style:none; font: 14px system-ui,sans-serif; }
+  #searchExtras summary::-webkit-details-marker { display:none; }
+  #searchExtras summary::after { content:" ▾"; margin-left:4px; }
+  #searchExtras .tool-menu { width:min(245px,calc(100vw - 32px)); padding:12px; max-height:60dvh; overflow:auto; }
+  #searchExtras label { display:block; color:var(--muted); font: 13px/1.6 system-ui,sans-serif; }
+  #searchExtras:has(select[hidden]) label { display:none; }
+  #searchExtras #mainSearchMode { width:100%; max-width:none; min-height:44px; font:15px system-ui,sans-serif; margin:4px 0; }
+  #searchExtras #savedSearchTools { display:block; margin:0; }
+  #searchExtras .link { text-align:left; min-height:44px; padding:10px 4px; }
+  #searchExtras .link:hover { background:var(--soft); }
+  .workspace-controls { gap: 6px 14px; padding:8px 0; }
+  .workspace-controls.browse-default .workspace-heading > :first-child {
+    position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .workspace-controls.browse-default .workspace-heading { flex:1 1 auto; flex-direction:row; justify-content:flex-end; align-items:center; }
+  .workspace-controls.browse-default .view-tools { flex-wrap:nowrap; }
+  .workspace-controls .view-tools .sort-chip, .workspace-controls [data-lq-entry] { background:transparent; border:0; font:14px/1.5 system-ui,sans-serif; }
+  .workspace-controls .view-tools .sort-chip { padding:0; }
+  .workspace-controls .view-tools .sort-chip select { font:inherit; max-width:112px; }
+  .workspace-controls .lq-workspace [data-lq-entry] { background:transparent; border:0; }
+  .library-query-active #libraryPages { display:none; }
+  .toolbar .scope { font-size:12px; }
+  main > .toolbar { margin:0 0 10px; padding:0; }
+  .toolbar .toolbar-actions:has(> :not([hidden])) { width:auto; margin-left:auto; justify-content:flex-end; }
+  #watchBody .watch-menu-body .watch-transport { margin-bottom:10px; }
+  @media(max-width:700px) {
+    .workspace-controls.browse-default { gap:0 6px; padding:4px 0; justify-content:space-between; }
+    #libraryPages { gap:6px; }
+    #libraryPages button { font:14px/1.45 system-ui,sans-serif; min-height:44px; padding:0 4px; }
+    .workspace-controls.browse-default .workspace-heading { flex:1 1 auto; }
+    .workspace-controls.browse-default .sort-chip { font-size:0; gap:0; }
+    .workspace-controls.browse-default .sort-chip select { font:13px system-ui,sans-serif; max-width:98px; }
+    .workspace-controls .lq-workspace [data-lq-entry] { font-size:13px; padding:0 3px; }
+    .toolbar .scope { flex:1; min-width:0; }
+    #searchExtras summary { padding:0 5px; }
+  }
 </style>
 </head>
 <body>
@@ -939,10 +976,18 @@ a.link {display: inline-block; max-width: 100%;}
 <header>
   <a class="logo" href="#" onclick="setChip('all'); return false"><b>拾光</b><span>朝花夕拾，下载留存</span></a>
   <form class="search" role="search" onsubmit="submitMainSearch(event); this.querySelector('input').blur(); window.scrollTo(0,0)">
-    <select id="mainSearchMode" aria-label="搜索模式" onchange="changeMainSearchMode()"><option value="exact">精准</option><option value="wildcard">通配（模糊）</option><option value="regex">正则</option><option value="ai">AI 语义</option></select>
     <input type="search" enterkeyhint="search" aria-keyshortcuts="Control+k Meta+k" id="search" aria-label="搜索标题、简介、标签、字幕…" placeholder="搜索标题、简介、标签、字幕…" autocomplete="off">
     <button class="btn plain" id="mainSearchGo" type="submit">搜索</button>
-    <button type="button" class="link" id="crossSearch" aria-label="跨内容检索" onclick="openContentSearch()" hidden>跨库</button>
+
+    <details id="searchExtras">
+      <summary aria-label="搜索选项" title="搜索模式、常用搜索和跨库检索"><span id="searchModeLabel">选项</span></summary>
+      <div class="tool-menu">
+        <label for="mainSearchMode">匹配方式</label>
+        <select id="mainSearchMode" aria-label="搜索模式" onchange="changeMainSearchMode()"><option value="exact">精准</option><option value="wildcard">通配（模糊）</option><option value="regex">正则</option><option value="ai">AI 语义</option></select>
+        <button type="button" class="link" id="crossSearch" aria-label="跨内容检索" onclick="openContentSearch()" hidden>跨库</button>
+        <div class="saved-search-tools" id="savedSearchTools"><button type="button" class="link" onclick="openSavedSearches()">常用搜索</button><button type="button" class="link" id="savedSearchSaveCurrent" onclick="openSavedSearches(true)" hidden>保存搜索</button></div>
+      </div>
+    </details>
   </form>
   <div class="right">
     <button class="btn plain" onclick="openAsk()" title="问拾光：用片库和随记回答问题">问</button>
@@ -963,6 +1008,11 @@ a.link {display: inline-block; max-width: 100%;}
         <button class="link" onclick="openSteward()">媒体管家</button>
         <button class="link" onclick="openTrash()">回收站</button>
       </section>
+      <section aria-label="学习与回顾">
+        <h2>学习与回顾</h2>
+        <button class="link" onclick="openLearningPlan()">智能学习清单</button>
+        <button class="link" onclick="openWeekly()">每周总结</button>
+      </section>
       <section aria-label="系统">
         <h2>系统</h2>
         <a class="link" href="/devices">设备状态</a>
@@ -974,14 +1024,12 @@ a.link {display: inline-block; max-width: 100%;}
 <div class="castNotice" id="castNotice" hidden></div>
 </div>
 <main>
-  <nav id="libraryPages" aria-label="片库导航">
-    <button id="libraryBrowse" onclick="setChip('all')">浏览</button>
-    <button id="librarySubs" onclick="setChip('subs')">追更</button>
-    <button onclick="openPersonalCollections()">稍后看与合集</button>
-    <button onclick="openLearningPlan()">智能学习清单</button>
-    <button onclick="openWeekly()">每周总结</button>
-  </nav>
   <div class="workspace-controls">
+    <nav id="libraryPages" aria-label="片库导航">
+      <button id="libraryBrowse" onclick="setChip('all')">浏览</button>
+      <button id="librarySubs" onclick="setChip('subs')">追更</button>
+      <button onclick="openPersonalCollections()">稍后看与合集</button>
+    </nav>
     <div class="workspace-heading"><div><h1 id="workspaceTitle">片库</h1><p id="workspaceDescription">留存喜欢的内容，随时接着看。</p></div><div class="view-tools" id="viewTools"></div></div>
   </div>
   <div class="category-rail">
@@ -991,10 +1039,8 @@ a.link {display: inline-block; max-width: 100%;}
   <div class="toolbar">
     <div class="scope" id="scope"></div><span id="privState"></span>
     <div class="toolbar-actions">
-      <div class="saved-search-tools" id="savedSearchTools"><button type="button" class="link" onclick="openSavedSearches()">常用搜索</button><button type="button" class="link" id="savedSearchSaveCurrent" onclick="openSavedSearches(true)" hidden>保存搜索</button></div>
       <button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button>
       <span id="transferFilters" hidden></span>
-
     </div>
   </div>
   <div class="workspace-status" id="workspaceStatus" role="status" aria-live="polite" hidden><p id="workspaceStatusText"></p><button class="btn plain" id="workspaceRetry" onclick="refresh()">重新连接</button></div>
@@ -1219,7 +1265,7 @@ a.link {display: inline-block; max-width: 100%;}
 
 <!-- watch -->
 <div id="watch" hidden>
-  <div class="wbar"><button onclick="leaveWatch()" aria-label="返回">‹ 返回</button><b id="watchOrigin">片库</b><span id="watchNow"></span></div>
+  <div class="wbar"><button onclick="leaveWatch()" aria-label="返回">‹ 返回</button><b id="watchOrigin">片库</b></div>
   <div class="castNotice" id="watchCastNotice" hidden></div>
   <div class="wrap" id="watchBody"></div>
 </div>
@@ -1376,7 +1422,7 @@ function setStorageOwner(owner) {
   ++readerOpenEpoch; readerReturnContext = null;
   if (rd.id) rdClose(true, true);
   watchReturnContext = null; watchParentUrl = null;
-  $('#watchNow').textContent = ''; $('#watchOrigin').textContent = '';
+  $('#watchOrigin').textContent = '';
   watching = null; casting = null; clearTimeout(castTimer);
   $('#watchBody').querySelectorAll('video,audio').forEach(el => {el.pause();el.removeAttribute('src');});
   $('#watch').hidden = true;
@@ -1603,6 +1649,7 @@ function renderChips() {
   const following = chip === "subs" || chip.startsWith("sub:");
   const library = workspace === "all" && chip !== "subs";
   $("#libraryPages").hidden = workspace !== "all";
+  $("#libraryBrowse").hidden = !following;
   $("#libraryBrowse").setAttribute("aria-pressed", String(!following));
   $("#librarySubs").setAttribute("aria-pressed", String(following));
   const taskLinks = (active || chip === "active" ? `<button class="link" onclick="setChip('active')" aria-pressed="${chip === 'active'}">下载中 ${active}</button>` : "") +
@@ -1610,7 +1657,7 @@ function renderChips() {
   $("#transferFilters").hidden = !library || !taskLinks;
   if ($("#transferFilters").innerHTML !== taskLinks) $("#transferFilters").innerHTML = taskLinks;
   $("#chips").hidden = !library;
-  const list = [["all", "全部内容"]];
+  const list = [["all", "全部"]];
   if (deviceFilter) list.push(["device", `设备：${deviceFilter} ✕`]);
   const sf = chip.startsWith("sub:") && (state.subs || []).find(s => "sub:" + s.id === chip);
   if (sf) list.push([chip, `UP：${sf.name} ✕`]);
@@ -1635,6 +1682,7 @@ function renderChips() {
     device: ["设备内容", deviceFilter ? `查看由 ${deviceFilter} 添加的内容。` : "查看指定设备添加的内容。"],
   };
   const [title, description] = headings[chip] || (sf ? [sf.name, "已关注创作者的内容与下载进度。"] : [catName(chip), "这一分类中的全部内容。"]);
+  $(".workspace-controls").classList.toggle("browse-default", library && !query && !deviceFilter && !following && chip !== "active" && chip !== "failed");
   $("#workspaceTitle").textContent = query && library ? `搜索：${query}` : title;
   $("#workspaceDescription").textContent = query && library ? "搜索当前范围内的内容；清空搜索即可返回浏览。" : description;
   syncSearchControl();
@@ -3065,12 +3113,6 @@ async function openWatch(id, part = 0, t = 0) {
       <div class="toggle expand">…展开</div>
     </div>` : "";
   $("#watchBody").innerHTML = `<div id="watchLayout" class="watch-layout"><div class="watch-main">${stage}
-    ${m && !casting ? `<div class="watch-transport" role="group" aria-label="播放控制">
-      <button type="button" data-skip="-10" aria-label="后退 10 秒">−10 秒</button>
-      <button type="button" data-skip="10" aria-label="前进 10 秒">＋10 秒</button>
-      <label>倍速<select aria-label="播放速度" id="watchSpeed">${[0.5,0.75,1,1.25,1.5,1.75,2].map(rate=>`<option value="${rate}" ${rate===1?'selected':''}>${rate}×</option>`).join('')}</select></label>
-      ${media.length > 1 ? `<button type="button" class="jump-parts" onclick="showWatchParts()">选集 ${part+1}/${media.length}</button>` : ''}
-    </div>` : ''}
     <div class="wtitle">${hl(episodeOf(j) || titleOf(j))}</div>
     ${episodeOf(j) ? `<div class="wsub">${hl(titleOf(j))}</div>` : ""}
     <div class="wmeta">${meta.map(x => `<span>${x}</span>`).join("")}</div>
@@ -3082,6 +3124,11 @@ async function openWatch(id, part = 0, t = 0) {
       ${active || waitingDownloadRetry(j) ? `<button class="btn plain" onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
       ${["failed", "cancelled"].includes(j.status) ? `<button class="btn plain" onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
       ${m ? `<details id="playbackSettings" class="watch-tools"><summary>播放设置</summary><div class="watch-menu-body">
+        ${!casting ? `<div class="watch-transport" role="group" aria-label="播放控制">
+      <button type="button" data-skip="-10" aria-label="后退 10 秒">−10 秒</button>
+      <button type="button" data-skip="10" aria-label="前进 10 秒">＋10 秒</button>
+      <label>倍速<select aria-label="播放速度" id="watchSpeed">${[0.5,0.75,1,1.25,1.5,1.75,2].map(rate=>`<option value="${rate}" ${rate===1?'selected':''}>${rate}×</option>`).join('')}</select></label>
+    </div>` : ''}
         <div id="playbackVersions"></div><div id="videoPreview"></div><div id="playbackDiagnostics"></div>
       </div></details>` : ''}
       <details id="watchMore" class="watch-tools"><summary>更多</summary><div class="watch-menu-body">
@@ -3580,7 +3627,7 @@ function clearPrivateWatch(){
   if(!watching?.private_view)return;
   ++watchOpenEpoch;if(typeof stopPlayerSeries==='function')stopPlayerSeries();stopMedia();watching=null;watchReturnContext=null;
   watchParentUrl = null;
-  $('#watchNow').textContent = ''; $('#watchOrigin').textContent = '';
+  $('#watchOrigin').textContent = '';
   const el=$('#watch');el.closeEpoch=(el.closeEpoch || 0)+1;el.classList.remove('closing');el.hidden=true;
   $('#watchBody').replaceChildren();document.body.style.overflow='';if(navigator.mediaSession)navigator.mediaSession.metadata=null;
 }
@@ -3599,7 +3646,7 @@ function closeWatch() {
   const back = watchReturnContext; watchReturnContext = null;
   hide($("#watch"), () => {
     $("#watchBody").innerHTML = "";
-    $("#watchNow").textContent = ""; $("#watchOrigin").textContent = "";
+    $("#watchOrigin").textContent = "";
     if (back && back.owner===storageOwner && back.privacy===privateViewEpoch && back.chip===chip && back.query===query && back.sort===videoSort) {
       const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-job="'+back.id+'"] .cover-open');
       focus?.focus({preventScroll:true}); window.scrollTo(0,back.y);
@@ -5638,7 +5685,6 @@ function enterWatchLayer(job) {
     if (!history.state?.watchLayer) history.pushState({...history.state, watchLayer:true}, '', location.href);
   }
   $('#watchOrigin').textContent = query ? '搜索结果' : $('#workspaceTitle').textContent;
-  $('#watchNow').textContent = episodeOf(job) || titleOf(job);
   $('#watch').scrollTop = 0;
   const media = $('#stage video, #stage audio'), speed = $('#watchSpeed');
   if (media && speed) {
@@ -5666,11 +5712,6 @@ function shiftWatchTime(media, delta) {
   if (casting || !media.readyState || !Number.isFinite(media.duration)) return;
   media.currentTime = Math.max(0, Math.min(media.duration,media.currentTime + delta));
 }
-function showWatchParts() {
-  const current = $('#watchBody .parts .on');
-  current?.focus({preventScroll:true});
-  current?.scrollIntoView({block:'center',inline:'center'});
-}
 function closeWatchTools() {
   const open = $('#watchBody .watch-tools[open]');
   if (!open) return false;
@@ -5692,10 +5733,31 @@ window.addEventListener('popstate', event => {
 
 function setupLibraryNavigation() {
   const more = $('#libraryTools'), expand = $('#expandCategories'), chips = $('#chips');
-  const desktop = matchMedia('(min-width: 1024px)');
-  function showManagement() { more.open = desktop.matches; }
-  desktop.addEventListener('change',showManagement);
-  showManagement();
+  const searchExtras = $('#searchExtras');
+  const mode = $('#mainSearchMode');
+  mode.addEventListener('change', () => {
+    searchExtras.open = false;
+    $('#search').focus();
+  });
+  searchExtras.querySelector('.tool-menu').addEventListener('click', event => {
+    if (event.target.closest('button')) {
+      searchExtras.open = false;
+      searchExtras.querySelector('summary').focus({preventScroll:true});
+    }
+  },true);
+  searchExtras.addEventListener('toggle', () => {
+    if (searchExtras.open) more.open = false;
+  });
+  document.addEventListener('click', event => {
+    if (!searchExtras.contains(event.target)) searchExtras.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && searchExtras.open) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      searchExtras.open = false;
+      searchExtras.querySelector('summary').focus();
+    }
+  }, true);
   const collapse = () => {
     chips.classList.remove('expanded');
     expand.setAttribute('aria-expanded','false');
@@ -5728,17 +5790,16 @@ function setupLibraryNavigation() {
     more.querySelector('summary').focus({preventScroll:true});
   }
   more.querySelector('.tool-menu').addEventListener('click', event => {
-    if (!desktop.matches && event.target.closest('button,a')) dismissTools();
+    if (event.target.closest('button,a')) dismissTools();
   }, true);
   document.addEventListener('click', event => {
-    if (!desktop.matches && event.target.closest('#workspaceNav button')) more.open = false;
     if (watching && !event.target.closest('.watch-toolbar,.sheet-bg')) {
       for (const tool of document.querySelectorAll('#watchBody .watch-tools[open]')) tool.open = false;
     }
-    if (more.open && !desktop.matches && !more.contains(event.target)) more.open = false;
+    if (more.open && !more.contains(event.target)) more.open = false;
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && more.open && (!desktop.matches || more.contains(event.target))) {event.preventDefault(); event.stopImmediatePropagation(); dismissTools();}
+    if (event.key === 'Escape' && more.open) {event.preventDefault(); event.stopImmediatePropagation(); dismissTools();}
     if (watching && !rd.id && !visibleModals().length && !event.defaultPrevented &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         (event.target === document.body || event.target === $('#watch') || event.target === $('#watch .wbar button'))) {
@@ -5788,7 +5849,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/trash.js?v=20261118-v1"></script>
 <script defer src="/static/transfers.js?v=20261212-v1"></script>
 <script defer src="/static/job_progress.js?v=20261212-v1"></script>
-<script defer src="/static/main_search.js?v=20261212-media-v1"></script>
+<script defer src="/static/main_search.js?v=20261226-options"></script>
 <script defer src="/static/saved_search.js?v=20261212-media-v1"></script>
 <script defer src="/static/sources.js?v=20261119-v1"></script>
 <script defer src="/static/personal_collections.js?v=20261118-v1"></script>

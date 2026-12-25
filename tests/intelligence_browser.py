@@ -242,7 +242,7 @@ try:
                     assert page.locator("#workspaceNav button").count() == 4
                     if key == "all":
                         assert page.locator("#chips").is_visible()
-                        assert page.get_by_role("button", name="智能学习清单", exact=True).is_visible()
+                        assert page.locator('#libraryTools button[onclick="openLearningPlan()"]').count()==1
                         page.screenshot(path=str(OUT / f"library-{width}.png"), full_page=True)
                     else:
                         assert page.locator("#chips").is_hidden()
@@ -258,6 +258,7 @@ try:
             page.locator("#chips").get_by_role("button", name="Vlog", exact=True).click()
             page.wait_for_function("state.jobs.length === 1 && state.jobs[0].analysis.folder === 'Vlogs'")
             assert not page.evaluate("state.jobs.some(j => j.title.includes('Python'))")
+            if not page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
             page.get_by_role("button", name="智能学习清单", exact=True).click()
             before = len(model_calls)
             page.get_by_role("button", name="从零学习 Python", exact=True).click()
@@ -274,6 +275,7 @@ try:
             assert "Python 基础" in page.locator("#watch .wtitle").inner_text()
             page.locator("#watch .wbar button").click()
             page.wait_for_selector("#watch", state="hidden")
+            if not page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
             page.get_by_role("button", name="智能学习清单", exact=True).click()
             page.fill("#learningGoal", "失败测试：学习 Python 的变量")
             page.click("#learningGo")

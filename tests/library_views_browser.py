@@ -120,6 +120,7 @@ with tempfile.TemporaryDirectory(prefix='shiguang-library-views-') as folder:
             page.evaluate('setLibraryQueryView("table")');page.reload(wait_until='domcontentloaded')
             page.wait_for_function('workspaceLoaded && activeLibraryQuery() && libraryQueryView.total!==null && !libraryQueryView.flight')
             assert page.evaluate('libraryQueryView.view==="table" && libraryQueryView.rule.filters.text==="Standalone"')
+            page.locator('#searchExtras summary').click()
             page.get_by_role('button',name='常用搜索',exact=True).click();page.get_by_role('button',name='Browser smart collection',exact=True).click()
             page.wait_for_function(f'libraryQueryView.collection?.id==={saved_id} && document.getElementById("savedSearchSheet").hidden')
             report['checks']['smart_save_reload_and_restore_and_view_preference']=True
@@ -170,6 +171,7 @@ with tempfile.TemporaryDirectory(prefix='shiguang-library-views-') as folder:
             # ordinary keywords can enter the shared views without losing scope.
             legacy=context.request.post(url+'/api/searches',data={'name':'Legacy browser query','q':'Standalone','mode':'exact'})
             assert legacy.ok
+            page.locator('#searchExtras summary').click()
             page.get_by_role('button',name='常用搜索',exact=True).click();page.get_by_role('button',name='Legacy browser query',exact=True).click()
             page.wait_for_function('!activeLibraryQuery() && query==="Standalone" && !workspaceLoading')
             classic=page.evaluate('state.jobs.slice(0,30).map(item=>item.id)')

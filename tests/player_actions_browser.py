@@ -58,6 +58,8 @@ def run(output):
      page.get_by_role('button',name='管理原文件',exact=True).click()
      dialog=page.get_by_role('dialog',name='文件',exact=True);dialog.get_by_role('link',name='下载原文件',exact=True).wait_for()
      dialog.locator('[data-close]').click()
+     assert not page.locator('#watchSpeed').is_visible()
+     page.locator('#playbackSettings > summary').click()
      page.locator('#watchSpeed').select_option('1.5')
      assert page.locator('#watch video').evaluate('m=>m.playbackRate')==1.5
      page.locator('#watch video').evaluate('m=>{m.pause();m.currentTime=20}')
