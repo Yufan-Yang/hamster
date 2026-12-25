@@ -1,0 +1,3 @@
+# Dependencies specific to running the main server on macOS.
+-r ../requirements-pi.txt
+psutil>=5.9,<9

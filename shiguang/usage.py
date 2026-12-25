@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import traceback
 
@@ -10,7 +11,7 @@ from flask import jsonify
 from flask import request
 from pathlib import Path
 from .migrations import once
-from .core import (MEDIA, app, kv_get, kv_set, mem_available_mb, q)
+from .core import (MEDIA, app, kv_get, kv_set, host_memory_mb, q)
 
 
 # ---------------------------------------------------------------- 资源使用: what the box has been doing
@@ -54,8 +55,7 @@ def record_traffic():
 
 
 def read_health():
-    """The Pi now: CPU temperature, fan, load, memory, SD card, and the disks' SMART readings (written by the
-    root timer disk-health, which reads them every 15 minutes without waking sleeping disks)."""
+    """Host resources and any disk readings provided by the SMART timer."""
     def first(path, conv=str):
         try:
             return conv(open(path).read().strip())
@@ -66,16 +66,18 @@ def read_health():
     except Exception:
         disks = []
     sd = shutil.disk_usage("/")
+    available, total = host_memory_mb()
+    if sys.platform == "darwin" and MEDIA.is_dir():
+        disks = [{"mount": str(MEDIA), "model": MEDIA.parent.name, "serial": str(MEDIA.stat().st_dev), "temp": None}]
     for d in disks:  # used as df counts it (blocks in use), not size minus what's still free to write
         try:
             u = shutil.disk_usage(d["mount"])
-            d["used"], d["total"] = u.used, u.total
+            d["used"], d["total"], d["free"], d["size"] = u.used, u.total, u.free, u.total
         except Exception:
             pass
     return {"cpu_temp": (first("/sys/class/thermal/thermal_zone0/temp", int) or 0) / 1000 or None,
             "fan": first("/run/fan-level"), "load": os.getloadavg(), "cores": os.cpu_count(),
-            "mem_available": mem_available_mb(), "mem_total": next((int(l.split()[1]) // 1024 for l in open("/proc/meminfo")
-                                                                    if l.startswith("MemTotal")), None),
+            "mem_available": available, "mem_total": total,
             "uptime": first("/proc/uptime", lambda x: float(x.split()[0])), "sd_free": sd.free, "sd_total": sd.total, "sd_used": sd.used,
             "disks": disks}
 
@@ -83,7 +85,7 @@ def read_health():
 def record_health():
     h = read_health()
     q("INSERT INTO health (ts, cpu, disks) VALUES (?,?,?)",
-      (time.time(), h["cpu_temp"], json.dumps({d["serial"]: d["temp"] for d in h["disks"] if not d.get("asleep")})))
+      (time.time(), h["cpu_temp"], json.dumps({d["serial"]: d["temp"] for d in h["disks"] if d.get("temp") is not None and not d.get("asleep")})))
     q("DELETE FROM health WHERE ts < ?", (time.time() - 30 * 86400,))
 
 
@@ -128,10 +130,12 @@ def record_space():
     for p in sorted(MEDIA.iterdir()):
         if p.name == "lost+found" or not p.is_dir():
             continue
-        out = subprocess.run(["nice", "-n", "19", "ionice", "-c3", "du", "-sb", "--", str(p)], capture_output=True,
-                             text=True, timeout=600).stdout  # unreadable subfolders only make it a bit low
-        if out.split():
-            dirs[p.name] = int(out.split()[0])
+        mac = sys.platform == "darwin"
+        command = ["du", "-Ask", str(p)] if mac else ["ionice", "-c3", "du", "-sb", "--", str(p)]
+        result = subprocess.run(["nice", "-n", "19", *command], capture_output=True, text=True, timeout=600)
+        if result.returncode or not result.stdout.split():
+            return  # Preserve the last complete reading if the volume was disconnected.
+        dirs[p.name] = int(result.stdout.split()[0]) * (1024 if mac else 1)
     kv_set("space", {"ts": time.time(), "dirs": dirs})
 
 

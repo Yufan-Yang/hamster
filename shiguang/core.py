@@ -9,6 +9,7 @@ import requests
 import secrets
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -534,8 +535,24 @@ def _write(sql, args=()):
         return cur.rowcount
 
 
-def mem_available_mb():
+def linux_memory_mb(field):
     try:
-        return next(int(l.split()[1]) // 1024 for l in open("/proc/meminfo") if l.startswith("MemAvailable"))
-    except Exception:
-        return 0
+        with open("/proc/meminfo") as info:
+            return next(int(line.split()[1]) // 1024 for line in info if line.startswith(field + ":"))
+    except (OSError, StopIteration, IndexError, ValueError):
+        return None
+
+
+def host_memory_mb():
+    if sys.platform == "darwin":
+        try:
+            import psutil
+            memory = psutil.virtual_memory()
+            return memory.available >> 20, memory.total >> 20
+        except (ImportError, OSError):
+            return 0, None
+    return linux_memory_mb("MemAvailable") or 0, linux_memory_mb("MemTotal")
+
+
+def mem_available_mb():
+    return host_memory_mb()[0] if sys.platform == "darwin" else linux_memory_mb("MemAvailable") or 0

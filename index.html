@@ -5348,12 +5348,12 @@ async function openUsage(days) {
   const hours2 = x => x == null ? "–" : x >= 24 * 365 ? (x / 24 / 365).toFixed(1) + " 年" : Math.round(x / 24) + " 天";
   $("#usageBody").innerHTML = `
     <h2>资源使用</h2><button type="button" class="link" onclick="openAIActivity()">AI 运行明细</button>
-    <div class="usec"><b>设备状态</b><span class="sub">Pi 和两块硬盘</span></div>
+    <div class="usec"><b>设备状态</b><span class="sub">主机与存储</span></div>
     ${h.warnings.length ? `<div class="form-err" style="margin:8px 0">${h.warnings.map(esc).join("<br>")}</div>` : `<p class="hint" style="margin:6px 0">一切正常</p>`}
     <div class="ugrid">
       ${stat(h.cpu_temp ? h.cpu_temp.toFixed(0) + "°C" : "–", `CPU 温度 · 24 小时内最高 ${h.cpu_max ? h.cpu_max.toFixed(0) + "°C" : "–"}${h.fan ? " · 风扇 " + esc(h.fan) : ""}`)}
       ${stat((h.load || [0])[0].toFixed(1), `负载（${h.cores || 4} 核）· 可用内存 ${num(h.mem_available)} MB`)}
-      ${stat(bytes(h.sd_used), `SD 卡已用（共 ${bytes(h.sd_total)}）· 已开机 ${hours2((h.uptime || 0) / 3600)}`)}
+      ${stat(bytes(h.sd_used), `系统盘已用（共 ${bytes(h.sd_total)}）· 已开机 ${hours2((h.uptime || 0) / 3600)}`)}
     </div>
     ${h.disks.length ? `<div class="uscroll"><table class="ut"><tr><th>硬盘</th><th>温度</th><th>24 小时最高</th><th>健康</th><th>坏扇区</th><th>通电</th><th>已用</th><th>剩余</th></tr>
       ${h.disks.map(d => `<tr><td title="${esc(d.model || "")}">${esc(d.mount || d.dev)}<br><span class="sub">${Math.round((d.size || 0) / 1e12)} TB</span></td>
@@ -5361,7 +5361,7 @@ async function openUsage(days) {
         <td>${d.passed === false ? '<b style="color:var(--accent)">不通过</b>' : d.passed ? "通过" : "–"}</td>
         <td>${(d.reallocated || 0) + (d.pending || 0) + (d.uncorrectable || 0)}</td><td>${hours2(d.hours)}</td>
         <td>${d.used == null ? "–" : bytes(d.used)}</td><td>${bytes(d.free)}</td></tr>`).join("")}</table></div>` : ""}
-    <div class="usec"><b>硬盘空间</b><span class="sub">两块盘合起来的媒体库</span></div>
+    <div class="usec"><b>硬盘空间</b><span class="sub">媒体库所在卷</span></div>
     ${space}
     <p class="hint">搜索索引：${num(u.index.lines)} 行字幕和图中文字，${num(u.index.pictures)} 张封面、照片和画面。</p>
     <div class="utab" style="margin-top:14px">${tab}</div>
