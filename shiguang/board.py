@@ -290,6 +290,8 @@ def claim_task(worker, caps):
 def heartbeat_task(tid, worker, progress=None, attempt=None, claim_token=None):
     """Still on it (and how far): the lease is renewed. False if the task isn't this worker's any more."""
     seen_worker(worker, json.loads((q("SELECT caps FROM workers WHERE name=?", (worker,), one=True) or {"caps": "[]"})["caps"]), tid)
+    if isinstance(progress, str):
+        progress = {"phase": progress}
     condition = " AND attempts=?" if attempt is not None else ""
     if claim_token is not None:
         condition += " AND json_extract(payload,'$._claim_token')=?"
@@ -628,8 +630,9 @@ def board_summary(since=0):
         k["hours"] = round(k["hours"], 1)
     running = [{"id": r["id"], "kind": r["kind"], "label": TASK_KINDS.get(r["kind"], {}).get("label", r["kind"]),
                 "worker": r["worker"], "title": json.loads(r["payload"]).get("title"),
-                "pct": (json.loads(r["progress"] or "{}") or {}).get("pct")}
-               for r in q("SELECT * FROM tasks WHERE state='running' ORDER BY updated DESC")]
+                "pct": r["pct"]}
+               for r in q("SELECT *, CASE WHEN json_valid(progress) THEN json_extract(progress,'$.pct') END AS pct "
+                          "FROM tasks WHERE state='running' ORDER BY updated DESC")]
     failed = [{"id": r["id"], "label": TASK_KINDS.get(r["kind"], {}).get("label", r["kind"]),
                "title": json.loads(r["payload"]).get("title"), "error": (r["error"] or "")[:200]}
               for r in q("SELECT * FROM tasks WHERE state='failed' AND updated >= ? ORDER BY updated DESC LIMIT 5", (since,))]

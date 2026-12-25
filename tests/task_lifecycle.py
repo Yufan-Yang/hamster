@@ -137,6 +137,17 @@ class TaskLifecycleTests(unittest.TestCase):
             tasks.after_transcribe(task, {"audio_seconds": 60, "seconds": 2})
         self.assertEqual(core.q("SELECT count(*) n FROM usage WHERE kind='whisper'", one=True)["n"], 2)
 
+    def test_text_remux_heartbeat_and_legacy_progress_do_not_break_task_list(self):
+        self.register()
+        task = self.claim()
+        tid = task['id']
+        self.assertTrue(board.heartbeat_task(tid, 'worker', '准备播放版本'))
+        self.assertEqual(json.loads(self.row(tid)['progress']), {'phase':'准备播放版本'})
+        for progress, expected in [('准备播放版本', None), (None, None), ({'pct': 36}, 36)]:
+            core.q("UPDATE tasks SET progress=? WHERE id=?", (json.dumps(progress), tid))
+            running = board.board_summary()['running']
+            self.assertEqual(next(item['pct'] for item in running if item['id'] == tid), expected)
+
     def test_blocked_local_work_renews_lease(self):
         entered, release = threading.Event(), threading.Event()
         results = []
