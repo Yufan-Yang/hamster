@@ -218,7 +218,11 @@ try:
                 page.set_viewport_size({"width": width, "height": 900})
                 for name, key in (("片库", "all"), ("随记", "notes"), ("书架", "books"),
                                   ("追更", "subs"), ("直播切片", "live")):
-                    page.locator("#workspaceNav").get_by_role("button", name=name, exact=True).click()
+                    if key == "subs":
+                        page.locator("#workspaceNav").get_by_role("button", name="片库", exact=True).click()
+                        page.locator("#librarySubs").click()
+                    else:
+                        page.locator("#workspaceNav").get_by_role("button", name=name, exact=True).click()
                     page.wait_for_function("(key)=>chip===key && !workspaceLoading", arg=key)
                     if key == "live":
                         page.wait_for_function("liveData !== null")
@@ -235,7 +239,7 @@ try:
                             filters = page.locator(".lv-filters label").all()
                             assert abs(filters[0].bounding_box()["y"] - filters[1].bounding_box()["y"]) <= 1
                     metrics = assert_layout(page)
-                    assert page.locator("#workspaceNav button").count() == 5
+                    assert page.locator("#workspaceNav button").count() == 4
                     if key == "all":
                         assert page.locator("#chips").is_visible()
                         assert page.get_by_role("button", name="智能学习清单", exact=True).is_visible()

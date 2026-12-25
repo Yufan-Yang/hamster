@@ -41,15 +41,23 @@ def run(output):
     for width in (1440,768,390):
      page.set_viewport_size({'width':width,'height':900})
      nav=page.locator('#workspaceNav')
-     assert nav.get_by_role('button',name='文件',exact=True).is_visible()
-     nav.get_by_role('button',name='文件',exact=True).click()
+     assert nav.get_by_role('button').all_text_contents()==['片库','直播切片','随记','书架']
+     page.locator('#librarySubs').click()
+     assert page.locator('#librarySubs').get_attribute('aria-pressed')=='true'
+     assert nav.locator('.on').inner_text()=='片库'
+     assert not page.locator('#chips').is_visible()
+     page.locator('#libraryBrowse').click()
+     assert page.locator('#chips').is_visible()
+     if not page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
+     assert page.locator('#libraryTools').get_by_role('button',name='文件',exact=True).is_visible()
+     page.locator('#libraryTools').get_by_role('button',name='文件',exact=True).click()
      dialog=page.get_by_role('dialog',name='文件',exact=True)
      dialog.get_by_role('button',name='workbench.txt',exact=True).wait_for()
      dialog.get_by_role('button',name='workbench.txt',exact=True).click()
      dialog.frame_locator('iframe').get_by_text('Classic home sample',exact=True).wait_for()
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
      dialog.locator('[data-close]').click()
-     nav.get_by_role('button',name='跨内容检索',exact=True).click()
+     page.locator('form.search').get_by_role('button',name='跨内容检索',exact=True).click()
      search=page.get_by_role('dialog',name='跨内容检索',exact=True)
      search.get_by_role('searchbox',name='跨内容关键词').fill('Synthetic')
      with page.expect_response(lambda r:'/api/content-search' in r.url and r.request.method=='POST') as response:
@@ -70,6 +78,7 @@ def run(output):
       page.locator('#chips button').last.click()
       assert page.locator('#expandCategories').get_attribute('aria-expanded')=='false'
       nav.get_by_role('button',name='片库',exact=True).click()
+     if page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
      page.locator('#libraryTools summary').click()
      assert page.locator('#libraryTools .tool-menu').is_visible()
      page.keyboard.press('Escape')

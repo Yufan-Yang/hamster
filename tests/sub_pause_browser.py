@@ -51,7 +51,7 @@ def queued_jobs(sid):
 def run_browser(page, url, sid):
     feed = {'name': CHANNEL, 'avatar': '', 'total': 2,
             'entries': [{'url': NEW_URL, 'title': '刚更新的一集'}, {'url': EXISTING_URL, 'title': '已排队的一集'}]}
-    nav = page.locator('#workspaceNav').get_by_role('button', name='追更', exact=True)
+    nav = page.locator('#libraryPages').get_by_role('button', name='追更', exact=True)
     card = page.locator(f'#subs [data-source-sub="{sid}"]')
     pause = card.get_by_role('button', name='暂停追更', exact=True)
     resume = card.get_by_role('button', name='恢复追更', exact=True)

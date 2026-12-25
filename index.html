@@ -896,6 +896,42 @@ a.link {display: inline-block; max-width: 100%;}
     #watch .watch-toolbar { justify-content: space-between; gap: 6px; }
     #watch .watch-toolbar > .btn, #watch .watch-tools > summary { padding: 8px; font-size: 14px; }
   }
+  /* Primary destinations, library sections, and contextual actions. */
+  #workspaceNav { display:flex; flex:1; gap:inherit; }
+  #libraryPages { display:flex; align-items:center; gap: 4px 20px; overflow-x:auto; border-bottom:1px solid var(--soft); }
+  #libraryPages button { flex:none; white-space:nowrap; padding:0 4px; min-height:46px; border:0; background:transparent; font: 15px/1.4 system-ui,sans-serif; color:var(--muted); }
+  #libraryPages button[aria-pressed=true] { box-shadow:inset 0 -3px var(--accent); color:var(--ink); font-weight:650; }
+  #libraryPages button:hover { color:var(--ink); background:var(--soft); }
+  #libraryPages button:focus-visible { outline-offset:-3px; }
+  #libraryTools summary { font-size:15px; min-height:46px; padding:0 14px; color:var(--ink); }
+  #libraryTools .tool-menu { width:210px; max-height:calc(100dvh - 180px); overflow:auto; }
+  .tool-menu section + section { border-top:1px solid var(--soft); margin-top:6px; }
+  .tool-menu h2 { font: 600 13px/1.5 system-ui,sans-serif; margin:10px 12px 4px; color:var(--muted); }
+  .tool-menu .link { font: 15px/1.5 system-ui,sans-serif; color:var(--ink); text-decoration:none; }
+  .tool-menu .link:hover { background:var(--soft); }
+  #transferFilters { display:flex; gap:6px; }
+  #transferFilters [aria-pressed=true] { color:var(--accent); font-weight:bold; }
+  #crossSearch { min-height:44px; padding:0 10px; white-space:nowrap; font-size:14px; }
+  @media (min-width:1024px) {
+    #workspaceNav { flex-direction:column; flex:none; }
+    #libraryTools { border-top:1px solid var(--soft); margin-top:12px; }
+    #libraryTools .tool-menu { position:static; background:transparent; width:100%; border:0; box-shadow:none; max-height:none; padding:0; }
+    #libraryTools .tool-menu .link { padding:10px 16px; }
+  }
+  @media (max-width:1023px) {
+    .topbar .workspace-nav { overflow:visible; align-items:center; }
+    #workspaceNav { min-width:0; justify-content:space-evenly; }
+    #libraryTools { flex:none; }
+    #libraryPages { gap: 4px 12px; }
+  }
+  @media (max-width:520px) {
+    .topbar .workspace-nav { padding:0 6px; }
+    #workspaceNav .chip, #libraryTools summary { font-size:14px; padding:0 6px; min-width:0; }
+    #libraryPages { flex-wrap:wrap; justify-content:space-between; gap:0 5px; }
+    #libraryPages button { font-size:13px; padding:0 2px; min-height:44px; }
+    #crossSearch { padding:0 5px; }
+    #mainSearchMode { max-width:72px; }
+  }
 </style>
 </head>
 <body>
@@ -906,6 +942,7 @@ a.link {display: inline-block; max-width: 100%;}
     <select id="mainSearchMode" aria-label="搜索模式" onchange="changeMainSearchMode()"><option value="exact">精准</option><option value="wildcard">通配（模糊）</option><option value="regex">正则</option><option value="ai">AI 语义</option></select>
     <input type="search" enterkeyhint="search" aria-keyshortcuts="Control+k Meta+k" id="search" aria-label="搜索标题、简介、标签、字幕…" placeholder="搜索标题、简介、标签、字幕…" autocomplete="off">
     <button class="btn plain" id="mainSearchGo" type="submit">搜索</button>
+    <button type="button" class="link" id="crossSearch" aria-label="跨内容检索" onclick="openContentSearch()" hidden>跨库</button>
   </form>
   <div class="right">
     <button class="btn plain" onclick="openAsk()" title="问拾光：用片库和随记回答问题">问</button>
@@ -915,10 +952,35 @@ a.link {display: inline-block; max-width: 100%;}
   </div>
 </header>
 
-<nav class="workspace-nav" id="workspaceNav" aria-label="主要功能"></nav>
+<nav class="workspace-nav" aria-label="主要功能">
+  <div id="workspaceNav" role="group" aria-label="内容"></div>
+  <details id="libraryTools">
+    <summary>管理</summary>
+    <div class="tool-menu">
+      <section aria-label="媒体管理">
+        <h2>媒体管理</h2>
+        <button class="link" id="browseFiles" onclick="openFiles()" hidden>文件</button>
+        <button class="link" onclick="openSteward()">媒体管家</button>
+        <button class="link" onclick="openTrash()">回收站</button>
+      </section>
+      <section aria-label="系统">
+        <h2>系统</h2>
+        <a class="link" href="/devices">设备状态</a>
+        <button class="link" onclick="openUsage()">资源使用</button>
+      </section>
+    </div>
+  </details>
+</nav>
 <div class="castNotice" id="castNotice" hidden></div>
 </div>
 <main>
+  <nav id="libraryPages" aria-label="片库导航">
+    <button id="libraryBrowse" onclick="setChip('all')">浏览</button>
+    <button id="librarySubs" onclick="setChip('subs')">追更</button>
+    <button onclick="openPersonalCollections()">稍后看与合集</button>
+    <button onclick="openLearningPlan()">智能学习清单</button>
+    <button onclick="openWeekly()">每周总结</button>
+  </nav>
   <div class="workspace-controls">
     <div class="workspace-heading"><div><h1 id="workspaceTitle">片库</h1><p id="workspaceDescription">留存喜欢的内容，随时接着看。</p></div><div class="view-tools" id="viewTools"></div></div>
   </div>
@@ -929,19 +991,10 @@ a.link {display: inline-block; max-width: 100%;}
   <div class="toolbar">
     <div class="scope" id="scope"></div><span id="privState"></span>
     <div class="toolbar-actions">
-      <button class="link" onclick="openPersonalCollections()">稍后看与合集</button>
       <div class="saved-search-tools" id="savedSearchTools"><button type="button" class="link" onclick="openSavedSearches()">常用搜索</button><button type="button" class="link" id="savedSearchSaveCurrent" onclick="openSavedSearches(true)" hidden>保存搜索</button></div>
       <button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button>
-      <details id="libraryTools">
-        <summary>更多工具</summary>
-        <div class="tool-menu">
-          <button class="link" onclick="openSteward()">媒体管家</button>
-          <button class="link" onclick="openTrash()">回收站</button>
-          <button class="link" onclick="openWeekly()">每周总结</button>
-          <a class="link" href="/devices">设备状态</a>
-          <button class="link" onclick="openUsage()">资源使用</button>
-        </div>
-      </details>
+      <span id="transferFilters" hidden></span>
+
     </div>
   </div>
   <div class="workspace-status" id="workspaceStatus" role="status" aria-live="polite" hidden><p id="workspaceStatusText"></p><button class="btn plain" id="workspaceRetry" onclick="refresh()">重新连接</button></div>
@@ -1541,34 +1594,33 @@ function renderChips() {
   if (!state.cats) state.jobs.forEach(j => { const c = category(j); if (c) counts[c] = (counts[c] || 0) + 1; });
   const active = state.task_counts?.active ?? state.jobs.filter(downloadActive).length;
   const failed = state.task_counts?.failed ?? state.jobs.filter(j => j.status === "failed" && !waitingDownloadRetry(j)).length;
-  const primary = [["all", "片库"], ["live", "直播切片"], ["notes", "随记"], ["books", "书架"], ["subs", "追更"]];
-  const workspace = chip.startsWith("sub:") ? "subs" : primary.some(([key]) => key === chip) ? chip : "all";
+  const primary = [["all", "片库"], ["live", "直播切片"], ["notes", "随记"], ["books", "书架"]];
+  const workspace = primary.find(([key]) => key === chip)?.[0] || 'all';
   const navHtml = primary.map(([key, label]) => `<button class="chip${workspace === key ? " on" : ""}" aria-pressed="${workspace === key}" onclick="setChip('${key}')">${label}</button>`).join("");
-  const featureNav = (state.features?.files ? '<button class="chip" onclick="openFiles()">文件</button>' : '') +
-    (state.features?.content_search ? '<button class="chip" onclick="openContentSearch()">跨内容检索</button>' : '');
-  if ($("#workspaceNav").innerHTML !== navHtml + featureNav) {
-    $("#workspaceNav").innerHTML = navHtml + featureNav;
-    const nav = $("#workspaceNav"), activeTab = nav.querySelector?.('.on');
-    if (activeTab && nav.scrollWidth > nav.clientWidth) {
-      const rect = activeTab.getBoundingClientRect(), bounds = nav.getBoundingClientRect();
-      if (rect.left < bounds.left || rect.right > bounds.right) nav.scrollLeft += rect.left - bounds.left - 12;
-    }
-  }
-  const library = !["notes", "books", "subs", "live"].includes(chip);
+  if ($("#workspaceNav").innerHTML !== navHtml) $("#workspaceNav").innerHTML = navHtml;
+  $("#browseFiles").hidden = !state.features?.files;
+  $("#crossSearch").hidden = !state.features?.content_search;
+  const following = chip === "subs" || chip.startsWith("sub:");
+  const library = workspace === "all" && chip !== "subs";
+  $("#libraryPages").hidden = workspace !== "all";
+  $("#libraryBrowse").setAttribute("aria-pressed", String(!following));
+  $("#librarySubs").setAttribute("aria-pressed", String(following));
+  const taskLinks = (active || chip === "active" ? `<button class="link" onclick="setChip('active')" aria-pressed="${chip === 'active'}">下载中 ${active}</button>` : "") +
+    (failed || chip === "failed" ? `<button class="link" onclick="setChip('failed')" aria-pressed="${chip === 'failed'}">失败 ${failed}</button>` : "");
+  $("#transferFilters").hidden = !library || !taskLinks;
+  if ($("#transferFilters").innerHTML !== taskLinks) $("#transferFilters").innerHTML = taskLinks;
   $("#chips").hidden = !library;
   const list = [["all", "全部内容"]];
   if (deviceFilter) list.push(["device", `设备：${deviceFilter} ✕`]);
   const sf = chip.startsWith("sub:") && (state.subs || []).find(s => "sub:" + s.id === chip);
   if (sf) list.push([chip, `UP：${sf.name} ✕`]);
-  if (active || chip === "active") list.push(["active", `下载中 ${active}`]);
   // Keep category positions stable while download counts change.
   const all = [...Object.keys(FOLDERS), ...Object.keys(LIBS)];
   all.forEach(c => list.push([c, catName(c)]));
-  if (failed || chip === "failed") list.push(["failed", `失败 ${failed}`]);
   const sort = library ? `<label class="chip sort-chip">排序
     <select onchange="setVideoSort(this.value)">${[["published", "网页创建时间"], ["added", "添加时间"], ["title", "标题"], ["author", "作者"]]
       .map(([k, n]) => `<option value="${k}"${k === videoSort ? " selected" : ""}>${n}</option>`).join("")}</select></label>` : "";
-  const toolsHtml = library ? `<button class="btn plain" onclick="openLearningPlan()">智能学习清单</button>${sort}` : "";
+  const toolsHtml = sort;
   if ($("#viewTools").innerHTML !== toolsHtml) $("#viewTools").innerHTML = toolsHtml;
   const chipsHtml = list.map(([k, n]) => `<button class="chip${k === chip ? " on" : ""}${!counts[k] && (FOLDERS[k] || LIBS[k]) ? " dim" : ""}" aria-pressed="${k === chip}" onclick="setChip('${esc(k)}')">${esc(n)}</button>`).join("");
   if ($("#chips").innerHTML !== chipsHtml) $("#chips").innerHTML = chipsHtml;
@@ -5640,6 +5692,10 @@ window.addEventListener('popstate', event => {
 
 function setupLibraryNavigation() {
   const more = $('#libraryTools'), expand = $('#expandCategories'), chips = $('#chips');
+  const desktop = matchMedia('(min-width: 1024px)');
+  function showManagement() { more.open = desktop.matches; }
+  desktop.addEventListener('change',showManagement);
+  showManagement();
   const collapse = () => {
     chips.classList.remove('expanded');
     expand.setAttribute('aria-expanded','false');
@@ -5672,16 +5728,17 @@ function setupLibraryNavigation() {
     more.querySelector('summary').focus({preventScroll:true});
   }
   more.querySelector('.tool-menu').addEventListener('click', event => {
-    if (event.target.closest('button,a')) dismissTools();
+    if (!desktop.matches && event.target.closest('button,a')) dismissTools();
   }, true);
   document.addEventListener('click', event => {
+    if (!desktop.matches && event.target.closest('#workspaceNav button')) more.open = false;
     if (watching && !event.target.closest('.watch-toolbar,.sheet-bg')) {
       for (const tool of document.querySelectorAll('#watchBody .watch-tools[open]')) tool.open = false;
     }
-    if (more.open && !more.contains(event.target)) more.open = false;
+    if (more.open && !desktop.matches && !more.contains(event.target)) more.open = false;
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && more.open) {event.preventDefault(); event.stopImmediatePropagation(); dismissTools();}
+    if (event.key === 'Escape' && more.open && (!desktop.matches || more.contains(event.target))) {event.preventDefault(); event.stopImmediatePropagation(); dismissTools();}
     if (watching && !rd.id && !visibleModals().length && !event.defaultPrevented &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         (event.target === document.body || event.target === $('#watch') || event.target === $('#watch .wbar button'))) {
