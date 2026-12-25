@@ -189,6 +189,12 @@ def ytdlp_probe(url, extra=None):
             return None
     elif not (info.get("formats") or info.get("url")):
         return None
+    # The generic extractor may report a ZIP attachment as a direct video.
+    # Let the file probe confirm it before handing it to aria2.
+    elif (info.get("extractor") == "generic" and info.get("direct")
+          and info.get("ext") == "unknown_video"
+          and urllib.parse.urlsplit(url).path.lower().endswith(".zip")):
+        return None
     info["_net"] = net
     return info
 

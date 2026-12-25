@@ -21,10 +21,10 @@ snapshot.execute('BEGIN')
 snapshot.execute('SELECT count(*) FROM sqlite_master').fetchone()
 snapshot.backup(sqlite3.connect(tmp / "grabber.db"))
 snapshot.close()  # a consistent copy, WAL included
-os.environ.update(DB_PATH=str(tmp / "grabber.db"), STATE_DIR=os.environ.get("STATE_DIR", "/var/lib/grabber"),
+os.environ.update(DB_PATH=str(tmp / "grabber.db"),
                   PLEX_TOKEN="", LLM_API_KEY="", COMPUTE_TOKEN="test-token")
+(tmp / "models").symlink_to(Path(os.environ.get("STATE_DIR", "/var/lib/grabber")) / "models")
 os.environ["STATE_DIR"] = str(tmp)
-(tmp / "models").symlink_to("/var/lib/grabber/models")
 (tmp / "secret_key").write_text("test")
 sys.path.insert(0, str(APP))
 import grabber as G  # noqa: E402

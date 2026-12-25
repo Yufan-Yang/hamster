@@ -178,10 +178,14 @@ def work_one(db,stop=None):
         if error is None:
             if prepared is not None:data=media_metadata.store(db,prepared)
             video=next(iter(data['video']),{})
-            db.execute('''INSERT INTO probes(path,mtime,duration,vcodec) VALUES(?,?,?,?)
-                ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime,duration=excluded.duration,vcodec=excluded.vcodec
-                WHERE probes.mtime IS NOT excluded.mtime OR probes.duration IS NOT excluded.duration OR probes.vcodec IS NOT excluded.vcodec''',
-                (path,mtime,data['duration'],video.get('codec')))
+            # A statement-level UPSERT can override the pending-library trigger's
+            # conflict policy. Under this write lock, skip identical probes and
+            # use the same REPLACE operation as the foreground metadata cache.
+            values = (mtime, data['duration'], video.get('codec'))
+            previous = db.execute('SELECT mtime,duration,vcodec FROM probes WHERE path=?',(path,)).fetchone()
+            if previous is None or tuple(previous) != values:
+                db.execute('INSERT OR REPLACE INTO probes(path,mtime,duration,vcodec) VALUES(?,?,?,?)',
+                           (path, *values))
         now=time.time()
         if error is not None:
             attempts=item['attempts']+1

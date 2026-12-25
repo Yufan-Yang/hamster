@@ -54,7 +54,7 @@ def media_handle(*, writer=False):
     key = (str(core.DB_PATH), mode)
     db = handles.pop(key, None) if handles is not None else None
     if db is None:
-        db = sqlite3.connect(Path(core.DB_PATH).resolve().as_uri()+'?mode='+mode,
+        db = sqlite3.connect(Path(core.DB_PATH).absolute().as_uri()+'?mode='+mode,
                              uri=True, timeout=.05 if writer else .2)
         db.row_factory = sqlite3.Row
         if not writer:
@@ -83,7 +83,7 @@ def media_handle(*, writer=False):
 @contextmanager
 def snapshot(seconds=8, *, pin=True):
     from . import core
-    db = sqlite3.connect(Path(core.DB_PATH).resolve().as_uri()+'?mode=ro', uri=True, timeout=.2)
+    db = sqlite3.connect(Path(core.DB_PATH).absolute().as_uri()+'?mode=ro', uri=True, timeout=.2)
     db.row_factory = sqlite3.Row
     deadline = time.monotonic()+seconds
     token = None

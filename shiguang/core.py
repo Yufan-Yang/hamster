@@ -55,7 +55,9 @@ FORMAT_SORT = os.environ.get("YTDLP_FORMAT_SORT", "vcodec:h264,res:1080,acodec:a
 # steps (headless browser, speech-to-text, re-encoding) each take a slot below so they never pile up.
 DOWNLOAD_WORKERS = int(os.environ.get("DOWNLOAD_WORKERS", "4"))
 HEAVY_SLOTS = {"browser": 1, "whisper": 1, "encode": 1}
-CHROMIUM = "/usr/bin/chromium"
+CHROMIUM = os.environ.get("CHROMIUM") or (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "/usr/bin/chromium"
+)
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
 

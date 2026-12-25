@@ -484,6 +484,22 @@ class DownloadFallback(unittest.TestCase):
         proc.wait.assert_called_once_with(timeout=5)
         self.assertFalse((self.work / "video.part.mkv").exists())
 
+    def test_generic_unknown_zip_reaches_file_probe_without_rerouting_media(self):
+        with patch("yt_dlp.YoutubeDL") as ydl:
+            extract = ydl.return_value.__enter__.return_value.extract_info
+            for name, ext, is_media in (("fixture.ZIP?token=local", "unknown_video", False),
+                                        ("clip.mp4", "mp4", True),
+                                        ("segment.m3u8", "unknown_video", True),
+                                        ("clip.zip", "mp4", True)):
+                with self.subTest(name=name):
+                    url = "http://127.0.0.1/" + name
+                    extract.return_value = {"extractor": "generic", "direct": True, "url": url, "ext": ext}
+                    info = download.ytdlp_probe(url)
+                    if is_media:
+                        self.assertEqual(info["url"], url)
+                    else:
+                        self.assertIsNone(info)
+
     def test_probe_does_not_hide_login_failure(self):
         with patch("yt_dlp.YoutubeDL") as ydl:
             ydl.return_value.__enter__.return_value.extract_info.side_effect = RuntimeError("Login required")

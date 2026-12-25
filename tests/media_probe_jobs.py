@@ -56,6 +56,16 @@ class ProbeJobTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(),before)
         self.assertTrue(jobs.work_one(self.db));self.assertTrue(self.state()['finished'])
 
+    def test_rescan_during_library_backfill_refreshes_an_already_pending_job(self):
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO library_fact_paths(job_id,path) VALUES(?,?)",(self.jid,str(self.source)))
+            self.db.execute("INSERT OR REPLACE INTO library_fact_pending(job_id,version) VALUES(?,0)",(self.jid,))
+            self.db.execute("INSERT OR REPLACE INTO probes VALUES(?,0,0,'old')",(str(self.source),))
+        self.assertTrue(jobs.work_one(self.db))
+        self.assertEqual(self.state()['cursor'],1)
+        self.assertEqual(self.db.execute("SELECT vcodec FROM probes WHERE path=?",(str(self.source),)).fetchone()[0],'h264')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM library_fact_pending WHERE job_id=?",(self.jid,)).fetchone()[0],1)
+
     def test_each_work_unit_probes_only_one_file(self):
         other=self.media/'second.mp4';shutil.copy2(self.video,other)
         core.q('UPDATE jobs SET files=? WHERE id=?',(json.dumps([str(self.source),str(other)]),self.jid))

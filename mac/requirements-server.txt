@@ -1,3 +1,22 @@
-# Dependencies specific to running the main server on macOS.
+# macOS server, Python 3.12. Supply ffmpeg, ffprobe, aria2c and Chrome on the host.
 -r ../requirements-pi.txt
 psutil>=5.9,<9
+Flask>=3.1,<4
+waitress>=3,<4
+requests[socks]>=2.32,<3
+guessit>=3.8,<5
+playwright>=1.50,<2
+yt-dlp
+numpy
+onnxruntime
+rapidocr-onnxruntime>=1.4,<2
+tokenizers
+mobi
+PyMuPDF
+pypinyin
+opencc-python-reimplemented
+faster-whisper
+beautifulsoup4
+python-dateutil
+mutagen
+feedparser
