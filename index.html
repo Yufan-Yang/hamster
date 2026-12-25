@@ -751,6 +751,7 @@ a.link {display: inline-block; max-width: 100%;}
 <link rel="stylesheet" href="/static/transfers.css?v=20261212-v1">
 <link rel="stylesheet" href="/static/personal_collections.css?v=20261118-v1">
 <link rel="stylesheet" href="/static/library_updates.css?v=20261024-v1">
+<link rel="stylesheet" href="/static/goals.css?v=1">
 <link rel="stylesheet" href="/static/steward.css?v=20261226-parts">
 <link rel="stylesheet" href="/static/playback_assist.css?v=20261115-v1">
 <link rel="stylesheet" href="/static/learning_map.css?v=5">
@@ -1342,13 +1343,17 @@ a.link {display: inline-block; max-width: 100%;}
 <!-- account -->
 <div class="sheet-bg" id="askSheet" hidden onclick="if (event.target === this) hide(this)">
   <div class="sheet wide-sheet">
-    <h2>问拾光</h2>
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0">问拾光</h2>
+      <button class="link" id="goalEntry" type="button">交给拾光 →</button>
+    </div>
     <form class="row" onsubmit="ask(event)" style="margin-bottom:10px">
       <input type="text" id="askText" placeholder="比如：小王怎么看霍尔木兹海峡？" autocomplete="off" style="margin:0;flex:3">
       <button class="btn" id="askGo">问</button>
     </form>
     <p class="hint">用视频里说过的话和你的随记回答，每句后面的编号点了会跳到出处。</p>
     <div id="askOut"></div>
+    <section id="goalPanel" hidden aria-label="交给拾光"></section>
   </div>
 </div>
 
@@ -1548,9 +1553,11 @@ function setStorageOwner(owner) {
   if (typeof resetSavedSearches === 'function') resetSavedSearches();
   if (typeof resetSources === 'function') resetSources();
   if (typeof resetLibraryUpdates === 'function') resetLibraryUpdates();
+  window.resetGoals?.();
   if (typeof resetAIActivity === 'function') resetAIActivity();
   if (typeof resetSteward === 'function') resetSteward();
   ++removeEpoch; $('#removeGo').disabled = false;
+  window.resetGoals?.();
   cancelPrivacySelection(); ++privacyMenuEpoch; ++privateViewEpoch;
   ++notesEpoch; ++booksEpoch; ++watchOpenEpoch;
   ++readerOpenEpoch; readerReturnContext = null;
@@ -3182,7 +3189,7 @@ async function prepareBrowserPlayback(el, playback) {
   if (current()) status.textContent = "暂时无法确认准备进度，请稍后重新打开。";
 }
 
-async function openWatch(id, part = 0, t = 0, handoff = null) {
+async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
   if (handoff && (watching !== handoff.from || casting || handoff.job.id !== id || watching.part !== part)) return;
   const openEpoch = ++watchOpenEpoch, owner = storageOwner;
   if (!watching || $('#watch').hidden) watchReturnContext = {focus:document.activeElement,owner,privacy:privateViewEpoch,chip,query,sort:videoSort,y:window.scrollY,id};
@@ -3357,6 +3364,7 @@ async function openWatch(id, part = 0, t = 0, handoff = null) {
       try { localStorage.setItem("playerVolume", JSON.stringify({volume: el.volume, muted: el.muted})); } catch (e) {}
     });
     let last = 0, lastT = null;
+    if (goalPlan) window.followGoalPlan?.(goalPlan, playback, el);
     el.addEventListener("timeupdate", () => {
       // time really spent watching (not seeking), for 每周总结
       const t = el.currentTime;
@@ -3369,6 +3377,7 @@ async function openWatch(id, part = 0, t = 0, handoff = null) {
     el.addEventListener("ended", () => {
       if (watching !== playback) return;
       saveWatch(true);
+      if (playback.goalEnded) return playback.goalEnded();
       if (typeof offerNextEpisode === 'function') offerNextEpisode(playback, el);
     });
   }
@@ -3951,6 +3960,7 @@ function resetPrivateViews() {
   if (typeof resetPersonalCollections === 'function') resetPersonalCollections();
   if (typeof resetSavedSearches === 'function') resetSavedSearches();
   if (typeof resetSources === 'function') resetSources();
+  window.resetGoals?.();
   if (typeof resetAIActivity === 'function') resetAIActivity();
   if (typeof resetSteward === 'function') resetSteward();
   if (typeof resetCrawl === 'function') resetCrawl();
@@ -4012,6 +4022,7 @@ function avatarTap() {
   av.addEventListener("contextmenu", e => e.preventDefault());
 })();
 function lockPrivacy(quiet) {
+  window.resetGoals?.();
   cancelPrivacySelection(); ++privacyMenuEpoch;
   if (!privacyToken) return;
   const closeHiddenWatch = watching && (state.jobs.find(j => j.id === watching.id) || {}).hidden;
@@ -5429,7 +5440,7 @@ function renderWeekly() {
 }
 
 /* ---------- 问拾光 ---------- */
-function openAsk() { $("#askSheet").hidden = false; setTimeout(() => $("#askText").focus(), 50); }
+function openAsk() { window.resetGoals?.(); $("#askSheet").hidden = false; setTimeout(() => $("#askText").focus(), 50); }
 async function ask(e) {
   e.preventDefault();
   const owner = storageOwner, epoch = privateViewEpoch;
@@ -6110,6 +6121,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/background_audio.js?v=20261226-a1"></script>
 <script defer src="/static/playback_health.js?v=20261213-clean"></script>
 <script defer src="/static/playback_assist.js?v=20261115-v1"></script>
+<script defer src="/static/goals.js?v=1"></script>
 <script defer src="/static/steward.js?v=20261226-parts"></script>
 <script defer src="/static/intro.js?v=20261024-v2"></script>
 <script defer src="/static/player_series.js?v=20261226-parts"></script>

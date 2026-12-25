@@ -76,6 +76,7 @@ def main_worker():
         threading.Thread(target=board.light_loop, args=("live-io",), daemon=True).start()
         threading.Thread(target=board.light_loop, args=("live-search",), daemon=True).start()
     from . import steward
+    threading.Thread(target=board.light_loop, args=('goals',), daemon=True).start()
     threading.Thread(target=board.light_loop, args=('steward',), daemon=True).start()
     threading.Thread(target=steward.loop, daemon=True).start()
     if not LIVE_ARCHIVE_ONLY:

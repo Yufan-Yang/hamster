@@ -448,6 +448,8 @@ def pending_manual_requests(owner=None, close_finished=False):
 
 def tick():
     from . import housekeeping, health_audit, media_quality, resume_recap
+    from . import goals
+    goals.tick()
     health_audit.tick()
     media_quality.tick()
     resume_recap.tick()

@@ -345,6 +345,8 @@ def sign_in(name):
     ai_activity.move_owner(g.device, f"user:{name}")
     from . import steward
     steward.move_owner(g.device, f"user:{name}")
+    q("UPDATE agent_goals SET owner=?,active=0,rev=rev+1 WHERE owner=?", (f"user:{name}", g.device))
+    q("UPDATE goal_calls SET owner=? WHERE owner=?", (f"user:{name}", g.device))
     # followed uploaders too; one the account already follows stays once
     for row in q('SELECT old.id old_id,new.id new_id FROM subs old JOIN subs new ON old.key=new.key '
                  'WHERE old.owner=? AND new.owner=?', (g.device, f'user:{name}')):
@@ -2821,6 +2823,9 @@ def subs(jid, n, k):
         return thumbnail_access.denied()
     try:text=media_access.text(m['subs'][k],m['_access'])
     except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
+    if k == 0 and getattr(g, 'owner', None) and not m['_access'].get('_grant'):
+        from . import goal_evidence
+        text = goal_evidence.subtitles(text, jid, n)
     if not text.startswith("WEBVTT"):  # SRT -> WebVTT: header + dot as the millisecond separator
         text = "WEBVTT\n\n" + re.sub(r"(\d\d:\d\d:\d\d),(\d\d\d)", r"\1.\2", text.replace("\r", ""))
     return media_access.finish(Response(text,mimetype='text/vtt'),m['_access'])

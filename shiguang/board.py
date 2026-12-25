@@ -52,7 +52,7 @@ PREFER_WAIT_PAUSED = 4 * 3600  # a worker paused (a game) longer than this stops
 # "now": CPU work someone is waiting for (a note just made): done right away, not only in idle time
 # ("mac": kinds only the Mac does, e.g. asking Codex; no Pi worker takes them)
 PI_WORKERS = {"light": "pi", "ai": "pi-ai", "ai-quick": "pi-ai-2", "cpu": "pi-cpu", "now": "pi-now",
-              "publish": "pi-publish", "live-io": "pi-live-io", "live-search": "pi-live-search", "steward": "pi-steward"}
+              "publish": "pi-publish", "live-io": "pi-live-io", "live-search": "pi-live-search", "steward": "pi-steward", "goals": "pi-goals"}
 _execution = threading.local()
 
 

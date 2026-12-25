@@ -1,0 +1,31 @@
+#goalPanel { overflow-wrap:anywhere; line-height:1.5 }
+#goalPanel .goal-top, #goalPanel .goal-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px }
+#goalPanel .goal-top { justify-content:space-between; margin-block:14px }
+#goalPanel .goal-head { display:grid; text-align:left; color:inherit; background:none; padding:0; border:0;
+  width:100%; gap:4px; cursor:pointer; font:inherit; overflow-wrap:anywhere }
+#goalPanel .goal-head span { font-size:13px; color:var(--blue) }
+#goalPanel article { border-top:1px solid var(--ink); padding:14px 0 }
+#goalPanel article p { margin:6px 0; font-size:14px }
+#goalPanel ol { list-style:none; margin:0; padding:0 }
+#goalPanel li { border-left:3px solid var(--blue); padding-left:12px; margin:12px 0 }
+#goalPanel .hint { margin:6px 0; white-space:pre-line }
+#goalPanel .link { margin:0; min-height:32px; white-space:normal; text-align:left; overflow-wrap:anywhere }
+#goalForm { display:grid; gap:10px; min-width:0 }
+#goalForm > label,#goalScope > label,#goalSettings > label { display:block; font-size:14px }
+#goalForm input:not([type=checkbox]), #goalForm select { box-sizing:border-box; display:block; margin:4px 0;
+  font:inherit; font-size:16px; min-width:0; width:100%; padding:7px; color:var(--ink); background:var(--panel);
+  border:2px solid var(--ink); border-radius:0; height:auto; min-height:40px }
+#goalForm .row { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+#goalMatches,#goalPicked { overflow:auto; max-height:22dvh; overscroll-behavior:contain }
+#goalMatches label { display:flex; gap:8px; align-items:center; cursor:pointer; min-height:40px; font-size:14px }
+#goalMatches input { min-width:17px; height:17px }
+#goalPicked { max-height:12dvh }
+#goalPicked button { margin-right:12px }
+#goalError:empty { display:none }
+#goalError { color:var(--red); margin:8px 0 }
+#goalEntry { min-height:36px }
+#goalPanel [hidden] { display:none !important }
+@media(max-width:620px) {
+  #askSheet .sheet { overflow:auto; max-height:92dvh }
+  #goalPanel .link { min-height:40px }
+}

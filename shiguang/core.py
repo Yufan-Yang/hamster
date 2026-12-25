@@ -332,6 +332,8 @@ def init_db(reset=False):
     CREATE TABLE IF NOT EXISTS shares (code TEXT PRIMARY KEY, job_id INTEGER, owner TEXT, created REAL, device TEXT,
         label TEXT, claimed REAL, opens INTEGER DEFAULT 0, seen REAL, revoked INTEGER DEFAULT 0);
     """)
+    from . import goals
+    goals.install(DB)
     from . import migrations  # imports core: only here, at run time
     migrations.run(DB)
     from . import browse_index
