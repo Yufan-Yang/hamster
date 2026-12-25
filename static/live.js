@@ -40,7 +40,7 @@ async function loadLive({force = false} = {}) {
       liveError=e.message||"连接中断";renderLive();
     } finally {
       if(liveRequest===request)liveRequest=null;
-      if(current()&&!document.hidden)livePoll=setTimeout(loadLive,5000);
+      if(current()&&!document.hidden&&!liveData?.archive_only)livePoll=setTimeout(loadLive,5000);
     }
   })();
   return request.promise;
@@ -51,9 +51,30 @@ function lvNextPage(){if(!liveData?.has_more||!liveData.next_cursor)return;liveP
 function lvPreviousPage(){liveCursor=livePageHistory.pop()||"";liveSelected.clear();saveNavigation(true);renderLive();return loadLive();}
 function lvVisibleClips(){return (liveData?.clips||[]).filter(c=>(liveTab==="review"?c.needs_attention!==false:c.lane===liveTab)&&(!liveSourceFilter||String(c.source_id)===liveSourceFilter)&&(liveStatus==="all"?c.content_kind!=="advertisement"&&!c.merged_into:c.state===liveStatus));}
 function lvSelectable(c){return !['awaiting_upload','uploading','submitted','uncertain'].includes(c.state);}
+function renderLiveArchive(data) {
+  const workspace = $('#liveWorkspace');
+  const clips = data.clips.map(c =>
+    `<button class="link" onclick="lvWatchArchivedClip(${Number(c.id)})">${esc(c.title || '切片')}</button>`).join('');
+  const sessions = data.sessions.map(s => {
+    const date = new Date(s.started * 1000).toLocaleString('zh-CN', {hour12:false});
+    const parts = s.parts.map(r =>
+      `<button class="link" onclick="lvRecording(${Number(r.id)})">${lvTime(r.offset)} – ${lvTime(r.offset + r.duration)}</button>`).join('');
+    return `<details class="lv-panel lv-session"><summary>${esc(s.title || '录播')} · ${esc(date)}</summary><div class="lv-actions">${parts}</div></details>`;
+  }).join('');
+  const html = (clips ? `<section class="lv-panel"><h3>已保存的切片</h3><div class="lv-actions">${clips}</div></section>` : '') +
+    (sessions || '<p class="hint">没有可播放的录播分段</p>');
+  if (workspace.dataset.html === html) return;
+  workspace.innerHTML = html;
+  workspace.dataset.html = html;
+}
+function lvWatchArchivedClip(id) {
+  const clip = lvClip(id);
+  if (clip) lvSheet(clip.title || "历史切片", `<video class="lv-video" src="/api/live/clips/${Number(id)}/media" controls autoplay playsinline></video>`);
+}
 function renderLive() {
+  if (liveData?.archive_only) return renderLiveArchive(liveData);
   const connection=liveError?`<div class="lv-panel lv-connection" role="status"><span>${liveData?"连接中断，保留上次内容；稍后自动重试。":"暂时无法加载直播工作台。"} ${esc(liveError)}</span><button class="btn plain" onclick="loadLive({force:true})">重新加载</button>${!state.user?'<button class="btn" onclick="openAccount()">登录拾光</button>':""}</div>`:"";
-  if(!liveData){$("#liveWorkspace").innerHTML=connection||'<p class="hint" role="status">正在加载直播切片…</p>';delete $("#liveWorkspace").dataset.html;return;}
+  if(!liveData){$("#liveWorkspace").innerHTML=connection||'<p class="hint" role="status">正在加载直播记录…</p>';delete $("#liveWorkspace").dataset.html;return;}
   const data=liveData, account=data.account, fresh=!liveDataKey||liveDataKey===lvQuery();
   const clips=fresh?lvVisibleClips():[];
   const selectable=new Set(clips.filter(lvSelectable).map(c=>c.id));
@@ -317,7 +338,10 @@ async function lvConfirmUpload(button,id){
   const success=await lvClipAction(id,"upload");
   if(modal?.isConnected){if(success)lvClose();else{button.disabled=false;button.textContent="确认投稿 B站";}}
 }
-function lvRecording(id){const r=liveData.recordings.find(x=>x.id===id);if(r)lvSheet(`直播原始分段 · ${lvTime(r.offset)}`,`<video class="lv-video" src="/api/live/recordings/${id}/media" controls autoplay playsinline></video>`);}
+function lvRecording(id){
+  const parts = liveData.archive_only ? liveData.sessions.flatMap(s=>s.parts) : liveData.recordings;
+  const r = parts.find(x=>x.id===id);
+  if(r)lvSheet(`直播原始分段 · ${lvTime(r.offset)}`,`<video class="lv-video" src="/api/live/recordings/${id}/media" controls autoplay playsinline></video>`);}
 async function lvClipAction(id,action,body={}){const owner=storageOwner;try{await lvApi(`/api/live/clips/${id}/${action}`,body);if(owner!==storageOwner)return false;await loadLive({force:true});if(owner!==storageOwner)return false;toast(action==="upload"?"已加入投稿队列":"已更新");return true;}catch(e){if(owner===storageOwner)toast(e.message);return false;}}
 function lvRetryUpload(id){if(confirm("已在 B站创作中心确认这条切片没有投稿成功？确认后会重新上传。"))lvClipAction(id,"retry-upload",{confirmed_absent:true});}
 function lvReconcile(id){const bvid=prompt("填入已经投稿成功的视频 BV 号");if(bvid)lvClipAction(id,"confirm-upload",{bvid:bvid.trim()});}

@@ -1379,7 +1379,7 @@ def jobs(*, metadata_override=False):
             listed_subs = [sub for sub in listed_subs if sub['id'] in owned_subs]
         response = jsonify(jobs=out, job_stream=stream_boot, task_counts=stream_boot['task_counts'] if stream_boot else None, disk={"free": usage.free if usage else None, "total": usage.total if usage else None}, metadata_pending=deferred,
                        storage_owner=g.owner, secure_url=PUBLIC_URL if PUBLIC_URL.startswith("https://") else None,
-                       features={"content_search": bool(g.user and content_search.enabled() and not revealed()), "files": bool(g.user and file_browser.available(g.owner) and not revealed()), "ai": bool(LLM_API_KEY), "telegram": bool(TG_TOKEN), "note_sources": True}, admin=g.admin, user=g.user,
+                       features={"live_archive_only": core.LIVE_ARCHIVE_ONLY, "content_search": bool(g.user and content_search.enabled() and not revealed()), "files": bool(g.user and file_browser.available(g.owner) and not revealed()), "ai": bool(LLM_API_KEY), "telegram": bool(TG_TOKEN), "note_sources": True}, admin=g.admin, user=g.user,
                        privacy={"revealed": show_hidden}, external=g.external,  # no hidden counts on purpose
                        subs=listed_subs, sub_interval=channels.SUB_INTERVAL,
                        bili_cookie=channels.bili_cookie_state() if g.admin and not deferred else None, more=more, next_cursor=browse_page['cursor'] if browse_page else None,

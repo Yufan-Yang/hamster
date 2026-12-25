@@ -53,6 +53,7 @@ TRANSCRIBE_MAX_MIN = int(os.environ.get("TRANSCRIBE_MAX_MIN", "6"))
 FORMAT_SORT = os.environ.get("YTDLP_FORMAT_SORT", "vcodec:h264,res:1080,acodec:aac,ext:mp4:m4a")
 # Jobs running at once. Most of a job is waiting on the network, so several fit; the CPU/memory-heavy
 # steps (headless browser, speech-to-text, re-encoding) each take a slot below so they never pile up.
+LIVE_ARCHIVE_ONLY = os.environ.get("GRABBER_LIVE_ARCHIVE_ONLY") == "1"
 DOWNLOAD_WORKERS = int(os.environ.get("DOWNLOAD_WORKERS", "4"))
 HEAVY_SLOTS = {"browser": 1, "whisper": 1, "encode": 1}
 CHROMIUM = os.environ.get("CHROMIUM") or (

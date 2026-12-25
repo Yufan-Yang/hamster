@@ -4,7 +4,7 @@ import time
 import os
 
 from . import migrations, board, channels, heal, live_calibration, live_editorial, live_recorder, pipeline, search, telegram, trash, usage, web
-from .core import (DOWNLOAD_WORKERS, EXTERNAL_PORT, INCOMPLETE, NOTE_MAX_UPLOAD, PORT, TG_TOKEN, app, finishing_threads, init_db, listen_bell)
+from .core import (DOWNLOAD_WORKERS, LIVE_ARCHIVE_ONLY, EXTERNAL_PORT, INCOMPLETE, NOTE_MAX_UPLOAD, PORT, TG_TOKEN, app, finishing_threads, init_db, listen_bell)
 __import__(__package__ + '.playback_cache')  # register task in every process
 
 
@@ -18,7 +18,8 @@ def main_web():
     search_index.start_background()
     from . import media_probe_jobs
     media_probe_jobs.start_background()
-    threading.Thread(target=live_calibration.progress_cache_loop, daemon=True).start()
+    if not LIVE_ARCHIVE_ONLY:
+        threading.Thread(target=live_calibration.progress_cache_loop, daemon=True).start()
     if (search.CLIP_DIR / "text.onnx").exists():
         threading.Thread(target=search.clip_text, args=("拾光",), daemon=True).start()  # first search needn't wait for it
     from waitress import serve
@@ -70,15 +71,17 @@ def main_worker():
     threading.Thread(target=board.light_loop, daemon=True).start()
     threading.Thread(target=board.light_loop, args=("ai",), daemon=True).start()
     threading.Thread(target=board.light_loop, args=("ai-quick",), daemon=True).start()
-    threading.Thread(target=board.light_loop, args=("publish",), daemon=True).start()
-    threading.Thread(target=board.light_loop, args=("live-io",), daemon=True).start()
-    threading.Thread(target=board.light_loop, args=("live-search",), daemon=True).start()
+    if not LIVE_ARCHIVE_ONLY:
+        threading.Thread(target=board.light_loop, args=("publish",), daemon=True).start()
+        threading.Thread(target=board.light_loop, args=("live-io",), daemon=True).start()
+        threading.Thread(target=board.light_loop, args=("live-search",), daemon=True).start()
     from . import steward
     threading.Thread(target=board.light_loop, args=('steward',), daemon=True).start()
     threading.Thread(target=steward.loop, daemon=True).start()
-    threading.Thread(target=live_editorial.cleanup_loop, daemon=True).start()
-    if os.environ.get('GRABBER_RECORDER_SEPARATE') != '1':
-        threading.Thread(target=live_recorder.loop, daemon=True).start()
+    if not LIVE_ARCHIVE_ONLY:
+        threading.Thread(target=live_editorial.cleanup_loop, daemon=True).start()
+        if os.environ.get('GRABBER_RECORDER_SEPARATE') != '1':
+            threading.Thread(target=live_recorder.loop, daemon=True).start()
     threading.Thread(target=board.heavy_loop, daemon=True).start()
     log_startup('cpu_thread_started')
     threading.Thread(target=usage.traffic_loop, daemon=True).start()
@@ -101,6 +104,8 @@ def main_run_job(job_id):
 
 
 def main_recorder():
+    if LIVE_ARCHIVE_ONLY:
+        return
     init_db()
     web.setup_app()
     listen_bell('recorder')

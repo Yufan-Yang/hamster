@@ -651,10 +651,38 @@ def clip_page(raw_sources, account, uploader_ready, tab):
             'next_cursor': f"{rank}:{rows[-1]['id']}" if more and rows else None}
 
 
+@app.before_request
+def archive_guard():
+    """Stale tabs must not start transcription, analysis, capture or publishing."""
+    if not core.LIVE_ARCHIVE_ONLY:
+        return
+    if request.path.startswith('/api/live/') or request.endpoint in ('remote_source', 'remote_result', 'worker_frames'):
+        if request.method in ('GET','HEAD') and request.endpoint in ('clip_media','recording_media'):
+            return
+        return jsonify(error="直播分析已下线，历史视频仅支持查看"), 410
+
+
+def media_archive():
+    # Do not join references, deserialize transcripts, or build a calibration report.
+    # Query recordings directly: expired rows should not crowd out viewable segments.
+    rows = q("SELECT r.id,r.offset,r.duration,s.title,s.started,s.key FROM live_recordings r "
+             "JOIN live_sessions s ON s.key=r.session_key AND s.owner=r.owner "
+             "WHERE r.owner=? AND r.state<>'expired' AND r.path<>'' ORDER BY s.started DESC,r.seq", (g.owner,))
+    groups = {}
+    for row in rows:
+        session = groups.setdefault(row['key'], dict(title=row['title'],started=row['started'],parts=[]))
+        session['parts'].append(dict(id=row['id'],offset=row['offset'],duration=row['duration']))
+    clips = q("SELECT id,title FROM live_clips WHERE owner=? AND removed_at IS NULL AND file<>'' "
+              "AND version=render_version ORDER BY id DESC", (g.owner,))
+    return jsonify(archive_only=True, sessions=list(groups.values()), clips=[dict(c) for c in clips])
+
+
 @app.get("/api/live")
 def overview():
     if denied := login_required():
         return denied
+    if core.LIVE_ARCHIVE_ONLY:
+        return media_archive()
     from .live_calibration import PROTOCOL_VERSION
     tab = request.args.get('tab', 'calibration')
     sources = []

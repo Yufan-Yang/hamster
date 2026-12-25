@@ -82,6 +82,20 @@ function form() {
     console.log('PASS continuous cross-lane preview and explicit server-approved publishing action');
   }
   {
+    const h = harness(), workspace={dataset:{}, innerHTML:''};
+    h.context.$=()=>workspace;
+    const ready=h.context.loadLive();
+    h.calls[0].resolve({archive_only:true, clips:[{id:5,title:'已保存'}],
+      sessions:[{started:100,title:'录播存档',parts:[{id:7,offset:60,duration:30}]}]});
+    await ready;
+    h.value('renderLiveArchive(liveData)');
+    assert.match(workspace.innerHTML,/lvRecording\(7\)/);
+    assert.match(workspace.innerHTML,/lvWatchArchivedClip\(5\)/);
+    assert.doesNotMatch(workspace.innerHTML,/校准|追踪|分析|投稿|评分/);
+    assert.equal(h.timers.size,0);
+    console.log('PASS read-only archive offers saved playback without analysis actions or polling');
+  }
+  {
     const h = harness(), a = h.context.loadLive(), b = h.context.loadLive();
     assert.equal(h.calls.length, 1, 'navigation and bootstrap share the same request');
     h.calls[0].resolve({marker: 'first'});

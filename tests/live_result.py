@@ -48,6 +48,27 @@ class LiveResultTests(unittest.TestCase):
         self.assertFalse(list(self.destination.parent.glob("*.remote.partial.mp4")))
         return response, probe
 
+    def test_archive_only_is_owner_scoped_and_blocks_stale_actions(self):
+        core.q("UPDATE live_clips SET state='submitted',file=?,render_version=version WHERE id=1", (str(self.destination),))
+        core.q("INSERT INTO live_recordings(owner,source_id,session_key,seq,path,state,segments) "
+               "VALUES(?,1,'session',0,'test.mkv','ready','[1]')",(self.owner,))
+        core.q("INSERT INTO live_recordings(owner,source_id,session_key,seq,path,state) "
+               "VALUES('other',1,'session',1,'other.mkv','ready')")
+        with patch.object(core, 'LIVE_ARCHIVE_ONLY', True), patch.object(live, 'login_required', return_value=None):
+            result = self.client.get('/api/live?tab=calibration')
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(set(result.json),{'archive_only','clips','sessions'})
+            self.assertEqual(len(result.json['sessions'][0]['parts']),1)
+            self.assertEqual([c['id'] for c in result.json['clips']],[1])
+            self.assertNotIn('segments',result.get_data(as_text=True))
+            self.assertEqual(core.app.test_client().get('/api/live').json['clips'],[])
+            with self.client.get('/api/live/clips/1/media', headers={'Range':'bytes=0-2'}) as r:
+                self.assertEqual((r.status_code, r.data), (206, b'pre'))
+            for path in ('sources','assist','sources/1/calibrate','clips/1/upload','clips/1/delete','clips/batch'):
+                self.assertEqual(self.client.post('/api/live/'+path,json={}).status_code,410)
+            self.assertFalse(board.retry_allowed({'kind':'live_refine'}, self.owner, admin=True))
+            self.assertEqual(self.destination.read_bytes(),b'previous accepted render')
+
     def test_current_claim_accepts_render(self):
         response, _ = self.upload(self.task["claim_token"])
         self.assertEqual(response.status_code, 200)

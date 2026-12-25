@@ -127,6 +127,8 @@ def _guarded_write(sql, args=()):
 
 def task(kind, label, pool, prefer=None, remote=False, then=None, prefer_wait=PREFER_WAIT):
     def register(run):
+        if core.LIVE_ARCHIVE_ONLY and kind.startswith('live_'):
+            return run
         TASK_KINDS[kind] = {"label": label, "pool": pool, "prefer": prefer, "remote": remote, "then": then, "run": run,
                             "prefer_wait": prefer_wait}
         return run
@@ -591,6 +593,8 @@ def run_task_process(tid, worker):
 
 
 def retry_allowed(task, owner, admin=False):
+    if core.LIVE_ARCHIVE_ONLY and task['kind'].startswith('live_'):
+        return False
     # Re-running computation is safe; publishing and arbitrary model requests have separate review flows.
     if task["kind"] == "task_followup":
         payload = json.loads(task["payload"] or "{}")

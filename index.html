@@ -1774,7 +1774,7 @@ function renderChips() {
   if (!state.cats) state.jobs.forEach(j => { const c = category(j); if (c) counts[c] = (counts[c] || 0) + 1; });
   const active = state.task_counts?.active ?? state.jobs.filter(downloadActive).length;
   const failed = state.task_counts?.failed ?? state.jobs.filter(j => j.status === "failed" && !waitingDownloadRetry(j)).length;
-  const primary = [["all", "片库"], ["live", "直播切片"], ["notes", "随记"], ["books", "书架"]];
+  const primary = [["all", "片库"], ["live", state.features?.live_archive_only ? "直播记录" : "直播切片"], ["notes", "随记"], ["books", "书架"]];
   const workspace = primary.find(([key]) => key === chip)?.[0] || 'all';
   const navHtml = primary.map(([key, label]) => `<button class="chip${workspace === key ? " on" : ""}" aria-pressed="${workspace === key}" onclick="setChip('${key}')">${label}</button>`).join("");
   if ($("#workspaceNav").innerHTML !== navHtml) $("#workspaceNav").innerHTML = navHtml;
@@ -1808,7 +1808,7 @@ function renderChips() {
   if ($("#chips").innerHTML !== chipsHtml) $("#chips").innerHTML = chipsHtml;
   const headings = {
     all: ["片库", "留存喜欢的内容，随时接着看。按分类浏览，或搜索标题、字幕和标签。"],
-    live: ["直播切片", "优先处理待确认片段，也可以连续预览。"],
+    live: state.features?.live_archive_only ? ["直播记录", "查看已保存的切片和录播分段。"] : ["直播切片", "优先处理待确认片段，也可以连续预览。"],
     notes: ["随记", "随手记录文字、照片和声音，也能找回以前记下的细节。"],
     books: ["书架", "收藏电子书、接着阅读，也可以把书缓存到当前设备。"],
     subs: ["追更", "关注喜欢的创作者，让新的内容自动来到片库。"],
@@ -1829,8 +1829,8 @@ function syncSearchControl() {
   $("body").classList.toggle("live-view", live);
   search.disabled = live;
   if (live) search.value = ""; else if (wasDisabled) search.value = query;
-  search.placeholder = live ? "直播切片请使用下方的主播、状态筛选" : chip === "notes" ? "搜索随记（文字和语音里说的话）…" : chip === "books" ? "搜索书名、作者、书里的文字…" : "搜索标题、简介、标签、字幕…";
-  search.setAttribute("aria-label", live ? "直播切片使用工作台内筛选" : chip === "notes" ? "搜索随记" : chip === "books" ? "搜索书架" : "搜索片库");
+  search.placeholder = live ? (state.features?.live_archive_only ? "查看历史录播" : "直播切片请使用下方的主播、状态筛选") : chip === "notes" ? "搜索随记（文字和语音里说的话）…" : chip === "books" ? "搜索书名、作者、书里的文字…" : "搜索标题、简介、标签、字幕…";
+  search.setAttribute("aria-label", live ? (state.features?.live_archive_only ? "查看历史录播" : "直播切片使用工作台内筛选") : chip === "notes" ? "搜索随记" : chip === "books" ? "搜索书架" : "搜索片库");
   if (typeof syncMainSearchControls === 'function') syncMainSearchControls();
 }
 function renderWorkspaceStatus() {
@@ -6095,7 +6095,7 @@ refreshCacheIndex();
 // over https (from outside) the page itself is kept too, so cached books open without the Pi
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
-<script defer src="/static/live.js?v=20261202-visual"></script>
+<script defer src="/static/live.js?v=20261226-archive"></script>
 <script defer src="/static/trash.js?v=20261118-v1"></script>
 <script defer src="/static/transfers.js?v=20261212-v1"></script>
 <script defer src="/static/job_progress.js?v=20261212-v1"></script>
