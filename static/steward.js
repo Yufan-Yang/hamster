@@ -3,6 +3,8 @@ let stewardEpoch = 0, stewardTimer = null;
 let stewardSummary = {at:0, epoch:0, controller:null};
 let stewardView = {data: null, offset: 0, busy: false, error: '', notice: '', controller: null, draft: null};
 function resetSteward() {
+  partsAudit?.controller?.abort();
+  partsAudit = null;
   stewardSummary.controller?.abort();
   stewardSummary = {at:0, epoch:stewardSummary.epoch + 1, controller:null};
   const summary = $('#stewardSummary'); if (summary) {summary.hidden = true; summary.innerHTML = '';}
@@ -117,6 +119,7 @@ function renderSteward() {
       <h3>处理回执</h3>${(d.care.receipts || []).map(item => `<p>${esc(item.title || '媒体')} · ${esc(item.outcome)}${item.state === 'queued' || item.state === 'running' ? '（后台处理中）' : ''}</p>`).join('') || '<p class="hint">执行整理后，这里会记录实际处理结果。</p>'}
       ${(d.care.operations || []).map(op => `<p>${esc(op.title)} · ${op.state === 'undone' ? '已撤销' : op.state === 'done' ? '归档完成' : '归档中断或正在处理'} ${op.error ? esc(op.error) : ''} ${op.state !== 'undone' ? `<button class="link" onclick="undoCare(${Number(op.id)})"${v.busy ? ' disabled' : ''}>撤销归档</button>` : ''}</p>`).join('')}
       </section>` : ''}
+    <section class="steward-care" id="partsAudit" aria-label="B 站分 P 检查">${partsAuditHtml()}</section>
     <h3>字幕与内容补全</h3>
     ${d?.quality ? `<p class="hint">时间轴质检已检查 ${Number(d.quality.checked)} 条媒体；${Number(d.quality.invalid_anchors)} 个失效跳转已保留文字并关闭跳转${d.quality.merged_duplicates ? `，${Number(d.quality.merged_duplicates)} 处重复章节已合并展示` : ''}${d.quality.unverified ? `，${Number(d.quality.unverified)} 条尚无可信时长` : ''}。</p>` : ''}
     <div class="steward-controls"><button type="button" class="btn plain" onclick="scanSteward(false)"${v.busy ? ' disabled' : ''}>盘点当前范围</button>
@@ -138,4 +141,149 @@ function renderSteward() {
       ${(item.observation.issues || []).map(text => `<p class="steward-error">${esc(text)}</p>`).join('')}
       ${(item.actions || []).length ? `<ul>${item.actions.map(action => `<li>${esc(kinds[action.kind] || action.kind)} · ${esc(actionStates[action.state] || action.state)}：${esc(action.reason)}</li>`).join('')}</ul>` : ''}</article>`).join('')}</div>
       <div class="steward-controls"><button type="button" class="btn plain" onclick="loadSteward(${Math.max(0,v.offset - 25)})"${v.offset === 0 || v.busy ? ' disabled' : ''}>上一页</button><span>第 ${Math.floor(v.offset / 25) + 1} 页</span><button type="button" class="btn plain" onclick="loadSteward(${v.offset + 25})"${!d.more || v.busy ? ' disabled' : ''}>下一页</button></div>` : ''}`;
+}
+
+// This view survives the steward's own refreshes but never survives a scope change.
+let partsAudit = null;
+const PARTS_BATCH = 8;
+function partsAuditHtml() {
+  const s = partsAudit;
+  const heading = '<h3>B 站分 P 检查</h3>';
+  if (!s) return heading + '<button class="link" onclick="startPartsAudit()">查看本地视频</button>';
+  const disabled = s.controller ? ' disabled' : '';
+  const items = s.items.slice(s.offset, s.offset + PARTS_BATCH);
+  const rows = items.map(item => {
+    const id = Number(item.id), result = s.results.get(id);
+    const label = result?.status === 'checked' ?
+      `原站 ${result.total} P · 已入库 ${result.present} · 下载中或等待 ${result.pending} · 缺 ${result.missing.length} P`
+      : result?.message || '本地记录 ' + item.local + ' P';
+    const missing = result?.missing || [];
+    return `<article class="steward-item"><strong>${esc(item.title)}</strong> <small>${esc(item.video)}</small>
+      <p>${esc(label)}</p>
+      ${result?.offline?.length ? `<p class="steward-error">已登记但文件不可读：${result.offline.map(n=>'P'+Number(n)).join('、')}。请先检查存储或文件归档，这些分 P 未列入补下载。</p>` : ''}
+      <button class="link" onclick="inspectParts(${id})"${disabled}>${result ? '重新检查' : '检查分 P'}</button>
+      ${missing.length ? `<details data-parts="${id}" ${s.expanded === id ? 'open' : ''}>
+        <summary>选择缺集（${missing.length}）</summary>
+        <div class="parts-checklist">${missing.map(part => `<label><input type="checkbox" value="${Number(part.page)}" onchange="selectMissingPart(${id},this)" ${result.selected.has(part.page) ? 'checked' : ''}${disabled}>P${Number(part.page)} · ${esc(part.name || '未命名')}</label>`).join('')}</div>
+        <button class="link" onclick="selectMissingBatch(${id})"${disabled}>${missing.length<=50 ? '全选缺集' : '选中前 50 个缺集'}</button>
+        <button class="btn plain" data-queue-parts onclick="queueMissingParts(${id})"${disabled || !result.selected.size ? ' disabled' : ''}>补下载所选（${result.selected.size}）</button>
+      </details>` : ''}
+    </article>`;
+  }).join('');
+  return heading + `<p class="hint">只检查当前账号的公开片库。检查时读取原站目录，确认后才会加入下载队列。</p>
+    <div class="steward-controls">
+      <button class="link" onclick="startPartsAudit()"${disabled}>刷新列表</button>
+      ${items.length ? `<button class="btn plain" onclick="inspectParts()"${disabled}>检查本页 ${items.length} 条</button>` : ''}
+      ${s.controller && !s.submitting ? '<button class="link" onclick="stopPartsAudit()">停止检查</button>' : ''}
+    </div>
+    <p role="status">${esc(s.message)}</p>${rows}
+    ${s.items.length > PARTS_BATCH ? `<div class="steward-controls">
+      <button class="link" onclick="pagePartsAudit(-1)"${s.offset === 0 || disabled ? ' disabled' : ''}>上一页</button>
+      <span>${s.offset+1}–${s.offset+items.length} / ${s.items.length}</span>
+      <button class="link" onclick="pagePartsAudit(1)"${s.offset+items.length >= s.items.length || disabled ? ' disabled' : ''}>下一页</button>
+    </div>` : ''}`;
+}
+function showPartsAudit(s) {
+  if (s !== partsAudit || !stewardCurrent(s.epoch,s.owner,s.privacy)) return;
+  const box = $('#partsAudit');
+  if (box) box.innerHTML = partsAuditHtml();
+}
+function pagePartsAudit(direction) {
+  const s = partsAudit;
+  if (!s || s.controller) return;
+  s.offset += direction * PARTS_BATCH;
+  s.expanded = null;
+  s.message = '';
+  showPartsAudit(s);
+  $('#partsAudit').scrollIntoView({block:'start'});
+}
+function stopPartsAudit() {
+  const s = partsAudit;
+  if (!s || s.submitting) return;
+  s.controller?.abort();
+}
+async function openVideoParts(id) {
+  const owner = storageOwner, privacy = privateViewEpoch;
+  await openSteward();
+  if (owner !== storageOwner || privacy !== privateViewEpoch || $('#stewardSheet').hidden) return;
+  await startPartsAudit(id);
+}
+async function startPartsAudit(target = null) {
+  if (partsAudit?.controller) return;
+  const s = partsAudit = {epoch:stewardEpoch, owner:storageOwner, privacy:privateViewEpoch, offset:0,
+    items:[], results:new Map(), message:'正在读取本地片库…'};
+  await partsRequest(s, async send => {
+    const data = await send('/api/steward/parts' + (target ? '?job_id='+target : ''));
+    s.items = data.items;
+    s.message = s.items.length ? `共 ${s.items.length} 条 B 站投稿，可单独检查或逐页检查。` : '片库里没有可检查的 B 站投稿。';
+  });
+  if (s === partsAudit && stewardCurrent(s.epoch,s.owner,s.privacy)) {
+    $('#partsAudit').scrollIntoView({block:'start'});
+    if (target && s.items.some(item => item.id === target)) await inspectParts(target);
+  }
+}
+async function partsRequest(s, run) {
+  if (s.controller || !stewardCurrent(s.epoch,s.owner,s.privacy)) return;
+  const controller = s.controller = new AbortController();
+  showPartsAudit(s);
+  async function send(path, body) {
+    if (controller.signal.aborted || !stewardCurrent(s.epoch,s.owner,s.privacy)) throw Error('已停止检查');
+    const response = await fetch(path,{signal:controller.signal,...(body ? {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
+    const data = await response.json();
+    if (s !== partsAudit || !stewardCurrent(s.epoch,s.owner,s.privacy) || controller.signal.aborted) throw Error('已停止检查');
+    if (data.storage_owner !== s.owner || [403,404].includes(response.status)) {
+      resetSteward(); toast('账号或片库权限已变化，请重新打开。'); throw Error('已停止检查');
+    }
+    if (!response.ok) throw Error(data.error || '检查失败，请重试');
+    return data;
+  }
+  try { await run(send); }
+  catch (error) { s.message = controller.signal.aborted ? '已停止检查' : error.message; }
+  finally { s.controller = null; s.submitting = false; showPartsAudit(s); }
+}
+async function inspectParts(id) {
+  const s = partsAudit;
+  if (!s) return;
+  const items = id ? s.items.filter(item=>item.id===id) : s.items.slice(s.offset,s.offset+PARTS_BATCH);
+  await partsRequest(s, async send => {
+    let gaps = 0, unknown = 0;
+    for (const [index,item] of items.entries()) {
+      s.message = `正在检查 ${index+1}/${items.length} · ${item.title}`;
+      s.results.delete(item.id); showPartsAudit(s);
+      const result = await send('/api/steward/parts/'+item.id,{action:'inspect'});
+      result.selected = new Set();
+      s.results.set(item.id,result);
+      if (result.status === 'unknown') unknown++;
+      if (result.missing?.length) { gaps++; if (id) s.expanded = id; }
+    }
+    s.message = `已检查 ${items.length} 条 · ${gaps} 条缺集 · ${unknown} 条待确认`;
+  });
+}
+function selectMissingPart(id, input) {
+  const s = partsAudit, selected = s.results.get(id).selected;
+  if (input.checked && selected.size >= 50) { input.checked = false; toast('每次最多补下载 50 个分 P'); return; }
+  if (input.checked) selected.add(Number(input.value)); else selected.delete(Number(input.value));
+  s.expanded = id;
+  const button = input.closest('details').querySelector('[data-queue-parts]');
+  button.disabled = !selected.size;
+  button.textContent = `补下载所选（${selected.size}）`;
+}
+function selectMissingBatch(id) {
+  const s = partsAudit, result = s.results.get(id);
+  result.selected = new Set(result.missing.slice(0,50).map(item=>item.page));
+  s.expanded = id; showPartsAudit(s);
+}
+async function queueMissingParts(id) {
+  const s = partsAudit, result = s?.results.get(id);
+  if (!result?.selected.size || s.controller) return;
+  const pages = [...result.selected].sort((a,b)=>a-b);
+  if (!confirm(`确认补下载 ${pages.length} 个分 P？\n${pages.map(n=>'P'+n).join('、')}`)) return;
+  s.submitting = true;
+  s.message = '正在复核原站目录并加入下载队列…';
+  await partsRequest(s,async send => {
+    const reply = await send('/api/steward/parts/'+id,{action:'queue',preview:result.preview,pages});
+    s.results.set(id,{message:reply.status==='queued' ? `已加入 ${reply.added} 个，跳过 ${reply.skipped} 个已有任务。` : reply.message});
+    s.message = reply.status === 'queued' ? '可在传输中心查看进度。' : '目录待确认，本次未下载。';
+  });
 }

@@ -746,12 +746,12 @@ a.link {display: inline-block; max-width: 100%;}
 <link rel="stylesheet" href="/static/saved_search.css?v=20261114-v1">
 <link rel="stylesheet" href="/static/sources.css?v=20261024-v2">
 <link rel="stylesheet" href="/static/ai_activity.css?v=20261024-v2">
-<link rel="stylesheet" href="/static/player_series.css?v=20261024-v3">
+<link rel="stylesheet" href="/static/player_series.css?v=20261226-parts">
 <link rel="stylesheet" href="/static/library_views.css?v=20261213-v2">
 <link rel="stylesheet" href="/static/transfers.css?v=20261212-v1">
 <link rel="stylesheet" href="/static/personal_collections.css?v=20261118-v1">
 <link rel="stylesheet" href="/static/library_updates.css?v=20261024-v1">
-<link rel="stylesheet" href="/static/steward.css?v=20261114-v1">
+<link rel="stylesheet" href="/static/steward.css?v=20261226-parts">
 <link rel="stylesheet" href="/static/playback_assist.css?v=20261115-v1">
 <link rel="stylesheet" href="/static/learning_map.css?v=5">
 <style>
@@ -3232,6 +3232,7 @@ async function openWatch(id, part = 0, t = 0) {
       <div class="toggle expand">…展开</div>
     </div>` : "";
   $("#watchBody").innerHTML = `<div id="watchLayout" class="watch-layout"><div class="watch-main">${stage}
+    <div id="nextEpisode" role="status" hidden></div>
     <div class="wtitle">${hl(episodeOf(j) || titleOf(j))}</div>
     ${episodeOf(j) ? `<div class="wsub">${hl(titleOf(j))}</div>` : ""}
     ${parts}
@@ -3243,6 +3244,9 @@ async function openWatch(id, part = 0, t = 0) {
       ${active || waitingDownloadRetry(j) ? `<button class="btn plain" onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
       ${["failed", "cancelled"].includes(j.status) ? `<button class="btn plain" onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
       ${m ? `<details id="playbackSettings" class="watch-tools"><summary>播放设置</summary><div class="watch-menu-body">
+        <label class="autoplay-option" id="autoplayOption" hidden>
+          <input type="checkbox" id="autoplaySeries" onchange="toggleSeriesAutoplay(this.checked)">当前合集连播
+        </label>
         ${!casting ? `<div class="watch-transport" role="group" aria-label="播放控制">
       <button type="button" data-skip="-10" aria-label="后退 10 秒">−10 秒</button>
       <button type="button" data-skip="10" aria-label="前进 10 秒">＋10 秒</button>
@@ -3270,8 +3274,8 @@ async function openWatch(id, part = 0, t = 0) {
     <div id="similarBox"></div>
     <section id="resumeRecap" class="resume-recap" aria-label="续看回顾" hidden></section>
     <div id="chapters"></div>
-    ${a.parts ? `<div class="parts-offer">${a.parts.total ? `这个视频有 ${a.parts.total} 个分P，只下了这一个。` : "B站 当时没回应，不知道这个视频还有没有别的分P。"}
-      <button onclick="act(${id},'parts')">${a.parts.total ? "下载全部分P" : "再检查一次"}</button></div>` : ""}
+    ${a.parts ? `<div class="parts-offer">${a.parts.total ? `原站曾列出 ${Number(a.parts.total)} 个分 P。` : "原站分 P 目录待确认。"}
+      <button onclick="openVideoParts(${id})">检查缺集</button></div>` : ""}
     ${j.advice && j.status === "failed" ? `<div class="answer" style="margin-bottom:8px">${esc(j.advice)}</div>` : ""}
     ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
     ${hitList(j)}
@@ -3311,7 +3315,11 @@ async function openWatch(id, part = 0, t = 0) {
     });
     el.addEventListener("seeking", () => { lastT = null; });
     el.addEventListener("pause", () => saveWatch());
-    el.addEventListener("ended", () => saveWatch(true));
+    el.addEventListener("ended", () => {
+      if (watching !== playback) return;
+      saveWatch(true);
+      if (typeof offerNextEpisode === 'function') offerNextEpisode(playback, el);
+    });
   }
   if (m && casting) {
     if (casting.id === id && casting.part === part) {
@@ -3322,6 +3330,7 @@ async function openWatch(id, part = 0, t = 0) {
   renderCastNotice();
   if (typeof setupIntro === 'function') setupIntro(j, part, m, {explicit: explicitTime});
   if (typeof setupPlayerSeries === 'function') setupPlayerSeries(j);
+  if (typeof setupSeriesAutoplay === 'function') setupSeriesAutoplay(j, playback, el);
 }
 // the summary's key points, each with the moment it's talked about: click to jump there
 function validPlaybackAnchor(at, media) {
@@ -3489,6 +3498,7 @@ function seekTo(id, part, t) {
 /* ---------- player ----------
    Only one media element ever exists; re-rendering or closing stops it first, so two sounds can't play at once. */
 function stopMedia() {
+  if (typeof cancelNextEpisode === 'function') cancelNextEpisode();
   watching?.stopHealth?.();
   if (typeof stopRecap === 'function') stopRecap();
   if (typeof stopIntro === 'function') stopIntro();
@@ -6027,9 +6037,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/video_preview.js?v=20261213-clean"></script>
 <script defer src="/static/playback_health.js?v=20261213-clean"></script>
 <script defer src="/static/playback_assist.js?v=20261115-v1"></script>
-<script defer src="/static/steward.js?v=20261115-v3"></script>
+<script defer src="/static/steward.js?v=20261226-parts"></script>
 <script defer src="/static/intro.js?v=20261024-v2"></script>
-<script defer src="/static/player_series.js?v=20261024-v3"></script>
+<script defer src="/static/player_series.js?v=20261226-parts"></script>
 <script defer src="/static/learning_map.js?v=4"></script>
 <link rel="stylesheet" href="/static/file_browser.css?v=1">
 <script defer src="/static/file_browser.js?v=20261213-classic"></script>

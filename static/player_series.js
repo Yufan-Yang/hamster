@@ -4,6 +4,8 @@ function playerSeriesCurrent(s) {
     && s.privacy === (typeof privateViewEpoch === 'undefined' ? 0 : privateViewEpoch) && !!watching;
 }
 function stopPlayerSeries() {
+  cancelNextEpisode();
+  seriesAutoplay = null;
   ++playerSeriesEpoch;
   if (playerSeries) {
     playerSeries.controller?.abort(); playerSeries.scopeController?.abort(); clearTimeout(playerSeries.timer); clearInterval(playerSeries.poll);
@@ -18,7 +20,11 @@ function stopPlayerSeries() {
 }
 function setupPlayerSeries(job) {
   const name = seriesOf(job), key = job.series_key || name.toLocaleLowerCase('zh-CN').replace(/[\s·:：\-_]/g, '');
-  if (!key) { stopPlayerSeries(); return; }
+  if (!key) {
+    // Multi-file jobs have their own ordered parts without a series sidebar.
+    if (playerSeries || seriesAutoplay?.key !== 'job:' + job.id) stopPlayerSeries();
+    return;
+  }
   const previous = playerSeries;
   if (!previous || !playerSeriesCurrent(previous) || previous.key !== key || previous.sort !== videoSort) {
     stopPlayerSeries();
@@ -150,15 +156,18 @@ function filterPlayerSeries(text) {
   s.q = text.trim().slice(0,128); s.items = []; s.total = 0; s.more = false; s.next = 0; s.loading = true; s.error = ''; s.focusActive = true; s.scroll = 0;
   renderPlayerSeries(); s.timer = setTimeout(() => loadPlayerSeries(), 400);
 }
-async function playSeriesVideo(id) {
+async function playSeriesVideo(id, transition = null) {
   const s = playerSeries; if (!s || !playerSeriesCurrent(s) || s.pending === id) return;
-  const item = s.items.find(item => item.id === id); if (!item?.playable) return;
+  if (transition && !nextIsCurrent(transition)) return;
+  if (!transition) cancelNextEpisode();
+  const item = transition?.item || s.items.find(item => item.id === id);
+  if (!item?.playable || item.id !== id) return;
   const epoch = s.playEpoch = (s.playEpoch || 0) + 1;
   s.pending = id; renderPlayerSeries();
   try {
     const response = await fetch(`/api/jobs?mode=exact&only=1&ids=${id}`);
     const data = await response.json();
-    if (!playerSeriesCurrent(s) || s.playEpoch !== epoch) return;
+    if (!playerSeriesCurrent(s) || s.playEpoch !== epoch || transition && !nextIsCurrent(transition)) return;
     if (data.storage_owner && data.storage_owner !== s.owner) {
       stopPlayerSeries(); if (typeof clearMainSearchPermission === 'function') clearMainSearchPermission('账号已变化，请刷新后重试'); return;
     }
@@ -170,9 +179,135 @@ async function playSeriesVideo(id) {
       throw Error(data.error || '分集加载失败');
     }
     if (job.status !== 'done' || !job.media?.length) { item.playable = false; s.error = '这集暂时无法播放，请选择其他分集'; renderPlayerSeries(); return; }
+    if (transition) {
+      // A series can be reclassified or an episode can disappear during the countdown.
+      const fresh = await fetchFollowingEpisode(transition);
+      if (!nextIsCurrent(transition) || fresh.item?.id !== id || s.playEpoch !== epoch) {
+        if (nextIsCurrent(transition)) endAutoplay('合集已发生变化，请手动选集');
+        return;
+      }
+    }
     const index = state.jobs.findIndex(job => job.id === id);
     if (index < 0) state.jobs.push(job); else state.jobs[index] = job;
     await openWatch(id);
   } catch (e) { if (playerSeriesCurrent(s) && s.playEpoch === epoch) { s.error = '分集加载失败，请稍后重试'; renderPlayerSeries(); } }
   finally { if (playerSeriesCurrent(s) && s.pending === id) { s.pending = null; renderPlayerSeries(); } }
+}
+
+// Opt in only for this open series. Never derive a successor from the displayed
+// page: it may be filtered, sorted newest-first, or still loading.
+let seriesAutoplay = null, nextEpisode = null;
+function cancelNextEpisode() {
+  const t = nextEpisode;
+  nextEpisode = null;
+  if (t) { clearInterval(t.timer); t.controller.abort(); }
+  const box = $('#nextEpisode');
+  if (box) { box.hidden = true; box.textContent = ''; }
+}
+function toggleSeriesAutoplay(enabled) {
+  cancelNextEpisode();
+  if (seriesAutoplay) seriesAutoplay.enabled = enabled;
+  const input = $('#autoplaySeries');
+  if (input) input.checked = !!enabled;
+}
+function setupSeriesAutoplay(job, playback, media) {
+  cancelNextEpisode();
+  const option = $('#autoplayOption');
+  if (!media || !option || (!playerSeries && (job.media?.length || 0) < 2)) { seriesAutoplay = null; return; }
+  const key = playerSeries?.key || 'job:' + job.id;
+  const same = seriesAutoplay?.key === key && seriesAutoplay.owner === storageOwner
+    && seriesAutoplay.privacy === privateViewEpoch;
+  seriesAutoplay = {key, owner:storageOwner, privacy:privateViewEpoch, enabled:!!(same && seriesAutoplay.enabled), job};
+  option.hidden = false;
+  $('#autoplaySeries').checked = seriesAutoplay.enabled;
+  media.addEventListener('play', () => { if (watching === playback) cancelNextEpisode(); });
+  media.addEventListener('seeking', () => { if (watching === playback) cancelNextEpisode(); });
+}
+function nextIsCurrent(t) {
+  return nextEpisode === t && watching === t.playback && t.session === seriesAutoplay && t.session.enabled
+    && t.session.owner === storageOwner && t.session.privacy === privateViewEpoch && !casting
+    && t.media.isConnected && t.media.ended && !document.hidden && !t.controller.signal.aborted;
+}
+function endAutoplay(message) {
+  cancelNextEpisode();
+  const box = $('#nextEpisode');
+  if (box) { box.hidden = false; box.textContent = message; }
+}
+async function fetchFollowingEpisode(t) {
+  const response = await fetch('/api/series/' + t.playback.id + '?next=1', {signal:t.controller.signal, cache:'no-store'});
+  const result = await response.json();
+  if (response.status === 403 || response.status === 404 || result.storage_owner && result.storage_owner !== t.session.owner) {
+    if (nextIsCurrent(t)) {
+      stopPlayerSeries();
+      if (typeof clearMainSearchPermission === 'function') clearMainSearchPermission('合集或账号权限已变化，请重新打开');
+    }
+    throw Error('合集已变化，请重新打开');
+  }
+  if (!response.ok || result.storage_owner !== t.session.owner) throw Error('合集已变化，请重新打开');
+  return result;
+}
+function localPartNumber(file) {
+  const name = String(file?.name || '').normalize('NFKC');
+  const marker = name.match(/(?:^|[^a-z0-9])(?:p|ep|第)\s*(\d{1,5})(?:[集话話期部]|\b|[^a-z0-9])/i);
+  const plain = name.match(/^\s*(\d{1,5})(?:$|\.[a-z0-9]{2,5}$)/i);
+  return Number((marker || plain)?.[1]) || 0;
+}
+async function offerNextEpisode(playback, media) {
+  if (!seriesAutoplay?.enabled || watching !== playback || casting || document.hidden || !media.ended
+      || seriesAutoplay.owner !== storageOwner || seriesAutoplay.privacy !== privateViewEpoch) return;
+  cancelNextEpisode();
+  const t = nextEpisode = {playback,media,session:seriesAutoplay,controller:new AbortController()};
+  const box = $('#nextEpisode');
+  box.hidden = false; box.textContent = '正在确认下一集…';
+  try {
+    const files = t.session.job.media;
+    if (playback.part + 1 < files.length) {
+      const current = localPartNumber(files[playback.part]);
+      const following = localPartNumber(files[playback.part + 1]);
+      if (current && following && following !== current + 1) {
+        endAutoplay('文件集号不连续，请手动选集');
+        return;
+      }
+      t.part = playback.part + 1;
+      t.item = {id:playback.id,title:files[t.part].name || '第 ' + (t.part+1) + ' 集'};
+    } else {
+      if (!playerSeries || !playerSeriesCurrent(playerSeries)) { endAutoplay('已播至最后一集'); return; }
+      const result = await fetchFollowingEpisode(t);
+      if (!nextIsCurrent(t)) return;
+      if (!result.item || !Number.isSafeInteger(result.item.id) || result.item.id === playback.id) {
+        endAutoplay(result.reason || '没有可播放的下一集'); return;
+      }
+      t.item = {...result.item, playable:true};
+    }
+    if (!nextIsCurrent(t)) return;
+    let remaining = 5;
+    box.innerHTML = '<span></span><button class="link" type="button" onclick="startNextEpisode()">立即播放</button><button class="link" type="button" onclick="cancelNextEpisode()">取消</button>';
+    const label = box.querySelector('span');
+    const tick = () => { label.textContent = remaining + ' 秒后播放 · ' + t.item.title; };
+    tick();
+    t.timer = setInterval(() => {
+      if (!nextIsCurrent(t)) { if (nextEpisode === t) cancelNextEpisode(); return; }
+      if (--remaining === 0) startNextEpisode(); else tick();
+    },1000);
+  } catch (_) {
+    if (nextIsCurrent(t)) endAutoplay('无法确认下一集，已停止连播');
+  }
+}
+async function startNextEpisode() {
+  const t = nextEpisode;
+  if (!t || t.started || !nextIsCurrent(t)) return;
+  t.started = true;
+  clearInterval(t.timer);
+  $('#nextEpisode').textContent = '正在打开下一集…';
+  try {
+    if (t.part !== undefined) await openWatch(t.playback.id, t.part, 0);
+    else await playSeriesVideo(t.item.id, t);
+  } catch (_) {
+    if (nextIsCurrent(t)) endAutoplay('下一集不可用，请手动选集');
+    return;
+  }
+  if (nextIsCurrent(t)) endAutoplay('下一集无法播放，请手动选集');
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener?.('visibilitychange', () => { if (document.hidden && nextEpisode) cancelNextEpisode(); });
 }

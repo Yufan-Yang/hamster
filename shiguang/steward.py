@@ -600,3 +600,152 @@ def move_owner(old, new):
         conn.execute('UPDATE media_steward_actions SET owner=? WHERE owner=?', (new, old))
         conn.execute('INSERT OR IGNORE INTO kv(k,v) SELECT ?,v FROM kv WHERE k=?', (POLICY_PREFIX + new, POLICY_PREFIX + old))
         conn.execute('DELETE FROM kv WHERE k=?', (POLICY_PREFIX + old,))
+
+
+# A parts audit is interactive. Neither the inventory worker nor the periodic
+# status refresh contacts the provider or schedules any downloads.
+def _part_groups(video=None):
+    from . import pipeline
+    groups = {}
+    hidden = web.hidden_ids()
+    columns = 'id,key,title,status,retry_at' + (',files' if video else '')
+    rows = q(f"SELECT {columns} FROM jobs WHERE owner=? "
+             "AND key GLOB ? AND status NOT IN ('deleted','cancelled') ORDER BY id DESC",
+             (g.owner, f'bilibili:{video or "*"}:p[0-9]*'))
+    for row in rows:
+        match = pipeline.PART_KEY.fullmatch(row['key'])
+        if match and len(match[2]) <= 32 and len(match[3]) <= 8:
+            groups.setdefault(match[2], []).append(row)
+    # Don't classify private parts as gaps or expose their existence in counts.
+    return {vid: rows for vid, rows in groups.items() if not any(row['id'] in hidden for row in rows)}
+
+
+@app.get('/api/steward/parts')
+def parts_inventory():
+    if web.revealed():
+        return _reply(error='请先退出隐私视图再检查分 P'), 403
+    _, args = _visible()
+    target = request.args.get('job_id', type=int)
+    groups = _part_groups()
+    if 'job_id' in request.args:
+        groups = {vid: rows for vid, rows in groups.items() if any(r['id'] == target for r in rows)}
+    # Multi-part uploads first, but include lone P1s without a cached parts hint.
+    items = [{'id': target or rows[0]['id'], 'video': vid, 'title': rows[0]['title'] or vid,
+              'local': len({row['key'] for row in rows})} for vid, rows in groups.items()]
+    items.sort(key=lambda item: item['local'] == 1)
+    if (not _visibility_unchanged(args, [r['id'] for records in groups.values() for r in records])
+            or web.revealed() or request.headers.get('X-Privacy-Token') and not web.privacy_token()):
+        return _reply(error='片库权限变化，请重新打开'), 409
+    return _reply(items=items)
+
+
+def _part_directory(vid):
+    from . import pipeline
+    data = pipeline.bili_view(vid, tries=1, fresh=True) or {}
+    pages = data.get('pages') if isinstance(data, dict) else None
+    if not isinstance(pages, list) or not pages or len(pages) > 10000:
+        return None
+    if data.get('videos', len(pages)) != len(pages) or not all(isinstance(p, dict) for p in pages):
+        return None
+    if (vid.startswith('BV') and data.get('bvid', vid) != vid
+            or vid.startswith('av') and str(data.get('aid', vid[2:])) != vid[2:]):
+        return None
+    for n, page in enumerate(pages, 1):
+        if type(page.get('page')) is not int or page['page'] != n:
+            return None
+    return [(p['page'], str(p.get('part') or '')[:300], p.get('cid')) for p in pages]
+
+
+def _part_report(rows, directory):
+    from . import pipeline
+    available, pending, offline = set(), set(), set()
+    for row in rows:
+        number = int(pipeline.PART_KEY.fullmatch(row['key'])[3])
+        if row['status'] == 'done':
+            # A dropped volume must never turn an entire upload into a download request.
+            offline.add(number)
+            for path in _object(row['files'], []):
+                if not isinstance(path, str) or Path(path).suffix.lower() not in core.VIDEO_EXT | core.AUDIO_EXT:
+                    continue
+                try:
+                    _stamp(path)
+                    available.add(number)
+                    break
+                except (OSError, ValueError, RuntimeError):
+                    continue
+        elif row['status'] != 'failed' or row['retry_at'] is not None:
+            pending.add(number)
+    expected = {page for page, _, _ in directory}
+    offline = (offline & expected) - available - pending
+    missing = [{'page': page, 'name': title} for page, title, _ in directory
+               if page not in available and page not in pending and page not in offline]
+    return dict(total=len(expected), present=len(available & expected), offline=sorted(offline),
+                pending=len((pending - available) & expected), missing=missing)
+
+
+@app.post('/api/steward/parts/<int:jid>')
+def check_video_parts(jid):
+    from itsdangerous import URLSafeTimedSerializer, BadSignature
+    from . import pipeline
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get('action') not in ('inspect', 'queue'):
+        return _reply(error='请选择检查或补下载'), 400
+    if web.revealed():
+        return _reply(error='请先退出隐私视图'), 403
+    access = library_search.access_stamp(g.owner)
+    _, args = _visible()
+    groups = _part_groups()
+    vid = next((key for key, rows in groups.items() if any(r['id'] == jid for r in rows)), None)
+    if not vid:
+        return _reply(error='视频已不可用，请重新检查'), 404
+    rows = groups[vid]
+    signer = URLSafeTimedSerializer(app.secret_key, salt='steward:parts:v1')
+    queue = body['action'] == 'queue'
+    if queue:
+        selected = body.get('pages')
+        if (not isinstance(selected, list) or not 1 <= len(selected) <= 50
+                or any(type(n) is not int or n < 1 for n in selected) or len(set(selected)) != len(selected)):
+            return _reply(error='每次请选择 1 到 50 个不同的分 P'), 400
+        if not isinstance(body.get('preview'), str):
+            return _reply(error='请先检查目录并选择缺集'), 409
+        try:
+            snapshot = signer.loads(body['preview'], max_age=600)
+        except (BadSignature, TypeError, AttributeError):
+            return _reply(error='检查结果已过期，请重新检查'), 409
+        if (snapshot[:3] != [g.owner, jid, vid] or max(selected) > 10000
+                or any(not (int(snapshot[4], 16) & (1 << n)) for n in selected)):
+            return _reply(error='只能补下载已确认的缺集，请重新检查'), 409
+    directory = _part_directory(vid)
+    if (not _visibility_unchanged(args, [r['id'] for r in rows]) or web.revealed()
+            or library_search.access_stamp(g.owner) != access
+            or request.headers.get('X-Privacy-Token') and not web.privacy_token()):
+        return _reply(error='片库权限已变化，请重新检查'), 409
+    if not directory:
+        return _reply(status='unknown', message='待确认：原站未返回完整分 P 目录，请稍后再查。')
+    revision = hashlib.sha256(json.dumps(directory).encode()).hexdigest()
+    current = _part_groups(vid).get(vid)
+    if not current or not any(row['id'] == jid for row in current):
+        return _reply(error='片库已变化，请刷新'), 409
+    if any(int(pipeline.PART_KEY.fullmatch(r['key'])[3]) > len(directory) for r in current):
+        return _reply(status='unknown', message='待确认：原站分 P 编号有变化，未自动补下载。')
+    report = _part_report(current, directory)
+    if (not _visibility_unchanged(args, [r['id'] for r in current]) or web.revealed()
+            or library_search.access_stamp(g.owner) != access
+            or request.headers.get('X-Privacy-Token') and not web.privacy_token()):
+        return _reply(error='片库权限发生变化，请重新检查'), 409
+    missing = [item['page'] for item in report['missing']]
+    if not queue:
+        # One bit per P keeps even very long directories under the 4 KiB POST limit.
+        mask = sum(1 << n for n in missing)
+        preview = signer.dumps([g.owner, jid, vid, revision, format(mask, 'x')]) if missing else None
+        return _reply(status='checked', preview=preview, **report)
+    if revision != snapshot[3]:
+        return _reply(error='原站分 P 目录已变化，请重新检查'), 409
+    added = 0
+    for number in selected:
+        if number not in missing:
+            continue
+        _, result = pipeline.add_job_ex(pipeline.part_link(vid, number), owner=g.owner, device=g.device_label)
+        if result != 'duplicate':
+            added += 1
+    return _reply(status='queued', added=added, skipped=len(selected)-added)

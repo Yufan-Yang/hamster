@@ -97,7 +97,7 @@ def series_cover(jid):
 def visible_members(owner, jid, hidden, order='id ASC'):
     fields = ('title', 'library', 'show', 'season', 'episode', 'episode_title', 'creator', 'published')
     analysis = 'json_object(' + ','.join("'" + field + "',json_extract(analysis,'$." + field + "')" for field in fields) + ')'
-    rows = [job_dict(row) for row in q('SELECT id,title,source,status,created,files,thumb,' + analysis + ' analysis FROM jobs '
+    rows = [job_dict(row) for row in q('SELECT id,key,title,source,status,created,files,thumb,' + analysis + ' analysis FROM jobs '
                                       "WHERE owner=? AND status!='cancelled' ORDER BY " + order, (owner,)) if row['id'] not in hidden]
     from . import native_series
     native_series.attach(rows)
@@ -106,6 +106,43 @@ def visible_members(owner, jid, hidden, order='id ASC'):
     key = series_identity(current, subscriptions) if current else ''
     members = [job for job in rows if key and series_identity(job, subscriptions) == key]
     return current, members, key, subscriptions
+
+
+def episode_position(job):
+    """Use the upload's P number before inferred episode numbers or display order."""
+    from .pipeline import PART_KEY
+    part = PART_KEY.fullmatch(job.get('key') or '')
+    if part:
+        return part[1], int(part[3])
+    analysis = job['analysis']
+    episode, season = analysis.get('episode'), analysis.get('season')
+    if type(episode) is int and episode > 0:
+        return ('episode', 1 if season is None else season), episode
+    title = unicodedata.normalize('NFKC', str(analysis.get('title') or job.get('title') or ''))
+    match = re.match(r'^(.{2,}?)(?:第|[Ee][Pp]?)?(\d{1,4})(?:[集话話期]|[：:、.\s-]|$)', title)
+    if match and numbered_name(title):
+        return ('title', series_key(match[1]), season), int(match[2])
+    return None
+
+
+def following_episode(current, members):
+    position = episode_position(current)
+    if not position:
+        return None, '集号不明确，请手动选集'
+    group, number = position
+    numbered = [(job, episode_position(job)) for job in members]
+    matches = [job for job, pos in numbered if pos == (group, number + 1)]
+    if len(matches) > 1:
+        return None, '下一集有多个版本，请手动选择'
+    if not matches:
+        if any(pos and pos[0] == group and pos[1] > number + 1 for _, pos in numbered):
+            return None, f'缺少第 {number + 1} 集，已停止连播'
+        return None, '当前合集没有可确认的下一集'
+    target = matches[0]
+    if target['status'] != 'done' or not any(isinstance(f, str) and Path(f).suffix.lower() in VIDEO_EXT | AUDIO_EXT
+                                             for f in target['files']):
+        return None, f'第 {number + 1} 集尚不可播放，已停止连播'
+    return target, ''
 
 
 @app.get('/api/series/<int:jid>')
@@ -138,11 +175,35 @@ def api_series(jid):
     if current is None:
         return jsonify(error='找不到这个视频'), 404
     name = series_name(current, subscriptions)
+    # Evaluate the complete visible series, independent of search, sort and pagination.
+    next_only = request.args.get('next') == '1'
+    if next_only and (term or offset or not key):
+        return jsonify(error='请从当前合集重新选择'), 400
     if term:
         needle = term.casefold()
         members = [job for job in members if needle in (str(job['analysis'].get('title') or job['title'] or '') + ' ' +
                    str(job['analysis'].get('episode_title') or '') + ' ' + str(job['analysis'].get('episode') or '')).casefold()]
     total = len(members)
+    if next_only:
+        target, reason = following_episode(current, members)
+        checked = [jid] + ([target['id']] if target else [])
+        from . import native_series
+        fresh = [dict(row) for row in q('SELECT id,title,analysis,source,status,key FROM jobs WHERE owner=? '
+                                       'AND id IN (SELECT value FROM json_each(?))', (owner, json.dumps(checked)))]
+        for job in fresh:
+            job['analysis'] = json.loads(job['analysis'] or '{}')
+        native_series.attach(fresh)
+        for field in ('hidden_ids', 'privacy_job_ids', 'source_hidden_ids', 'tag_aliases'):
+            g.pop(field, None)
+        if (len(fresh) != len(checked) or web.revealed() != reveal or web.hidden_ids() != hidden
+                or library_search.access_stamp(owner) != access
+                or request.headers.get('X-Privacy-Token') and not web.privacy_token()
+                or any(job['status'] != 'done' or series_identity(job, subscriptions) != key
+                       or episode_position(job) != episode_position(current if job['id'] == jid else target)
+                       for job in fresh)):
+            return jsonify(error='合集或隐私权限已变化，请重新打开'), 403
+        item = {'id':target['id'], 'title':target['analysis'].get('title') or target['title'] or '下一集'} if target else None
+        return jsonify(item=item, reason=reason, storage_owner=owner), 200, {'Cache-Control':'no-store'}
     watched = {row['job_id']: bool(row['done']) for row in q('SELECT job_id,done FROM watch WHERE owner=?', (owner,))}
     items = [{'id': job['id'], 'title': job['analysis'].get('title') or job['title'] or '未命名视频',
               'analysis': job['analysis'], 'created': job['created'], 'status': job['status'],

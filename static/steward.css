@@ -10,3 +10,7 @@
 .steward-item p { margin:6px 0; }
 .steward-item ul { padding-left:20px; }
 .steward-error { color:var(--accent); }
+#partsAudit .parts-checklist { display:grid; gap:4px; max-height:32dvh; overflow:auto; }
+#partsAudit .parts-checklist label, #partsAudit summary { display:flex; align-items:center; min-height:44px; gap:8px; cursor:pointer; overflow-wrap:anywhere; }
+#partsAudit .parts-checklist input { flex:none; width:20px; height:20px; }
+#partsAudit details { border-top:1px solid var(--soft); margin-top:8px; }

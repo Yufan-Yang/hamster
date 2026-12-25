@@ -142,12 +142,12 @@ PART_KEY = re.compile(r"(bilibili:(BV\w+|av\d+):p)(\d+)")
 BILI_BUSY = (-412, -352, -509, -799)  # request intercepted, risk control, rate limited: may answer a little later
 
 
-def bili_view(vid, tries=4):
+def bili_view(vid, tries=4, *, fresh=False):
     """What B站's view API says about a video (BV... or av...): {"pages": [{"page", "part"}...], ...}. {} when B站
     won't give it (no such video, hidden, under review, not for this region or account); None when it didn't answer
     (it turns some requests away with 412: tried again a few times, a little later each time, and not asked again
     for UNANSWERED_FOR seconds)."""
-    if vid in _views:
+    if not fresh and vid in _views:
         return _views[vid]
     if time.time() - _unanswered.get(vid, 0) < UNANSWERED_FOR:
         return None
@@ -166,6 +166,7 @@ def bili_view(vid, tries=4):
             from .native_series import remember_multipart
             remember_multipart(vid, body["data"])
             _views[vid] = body["data"]
+            _unanswered.pop(vid, None)
         elif code is not None and code not in BILI_BUSY:  # B站 answered: this video isn't to be had
             _views[vid] = {}
         else:

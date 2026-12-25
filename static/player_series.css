@@ -29,3 +29,8 @@
   #watchBody > .watch-layout { margin-left: 0; margin-right: 0; }
   .watch-main > :not(.stage), .player-series { margin-left: 12px; margin-right: 12px; }
 }
+#watchBody .autoplay-option { display:flex; gap:10px; min-height:44px; align-items:center; margin-bottom:8px; cursor:pointer; }
+#watchBody .autoplay-option input { margin:0; width:20px; height:20px; }
+#watchBody #nextEpisode:not([hidden]) { order:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; background:var(--panel); padding:10px 14px; font:15px/1.5 system-ui,sans-serif; }
+#nextEpisode span { flex:1 1 160px; min-width:0; overflow-wrap:anywhere; }
+#nextEpisode button { min-height:44px; }
