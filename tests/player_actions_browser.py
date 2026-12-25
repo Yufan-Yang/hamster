@@ -58,7 +58,16 @@ def run(output):
      page.get_by_role('button',name='管理原文件',exact=True).click()
      dialog=page.get_by_role('dialog',name='文件',exact=True);dialog.get_by_role('link',name='下载原文件',exact=True).wait_for()
      dialog.locator('[data-close]').click()
-     page.locator('#watch button[onclick="closeWatch()"]').click();page.wait_for_function("document.querySelector('#watch').hidden")
+     page.locator('#watchSpeed').select_option('1.5')
+     assert page.locator('#watch video').evaluate('m=>m.playbackRate')==1.5
+     page.locator('#watch video').evaluate('m=>{m.pause();m.currentTime=20}')
+     page.get_by_role('button',name='前进 10 秒').click()
+     assert abs(page.locator('#watch video').evaluate('m=>m.currentTime')-30)<0.5
+     page.get_by_role('button',name='后退 10 秒').click()
+     assert abs(page.locator('#watch video').evaluate('m=>m.currentTime')-20)<0.5
+     if width==390:page.go_back()
+     else:page.locator('#watch').get_by_role('button',name='返回',exact=True).click()
+     page.wait_for_function("document.querySelector('#watch').hidden")
      assert page.evaluate('document.activeElement.matches(".cover-open")')
      report['widths'].append({'width':width,'default_actions':4,'keyboard_cover_and_return':True,'native_controls':True,'settings_and_more':True,'file_location':True,'overflow':False})
     assert not errors,errors;report.update(passed=True,page_errors=errors)

@@ -154,6 +154,7 @@ def mobile(page, paths):
     choose_list(page, NAMED)
     expect(page.locator('#pcMembers .pc-title')).to_have_text([FIRST])
     close_panel(page, '#personalCollectionsSheet')
+    page.locator('#libraryTools summary').click()
     page.get_by_role('button', name='回收站', exact=True).click()
     row = page.locator('#trashList .trash-row').filter(has_text=SECOND)
     row.get_by_role('checkbox').check()
@@ -178,6 +179,7 @@ def mobile(page, paths):
     expect(page.locator('#pcMembers .pc-title')).to_have_text([SECOND, FIRST])
     close_panel(page, '#personalCollectionsSheet')
     archive(page, SECOND)
+    page.locator('#libraryTools summary').click()
     page.get_by_role('button', name='回收站', exact=True).click()
     row.get_by_role('button', name='永久删除', exact=True).click()
     expect(page.locator('#trashPreview')).to_contain_text('预计可释放')
@@ -219,6 +221,7 @@ def privacy(page):
 def revoked_trash_preview(page, paths):
     show_private_library(page)
     archive(page, SECRET)
+    page.locator('#libraryTools summary').click()
     page.get_by_role('button', name='回收站', exact=True).click()
     row = page.locator('#trashList .trash-row').filter(has_text=SECRET)
     row.get_by_role('checkbox').check()

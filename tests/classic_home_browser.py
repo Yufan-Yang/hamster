@@ -59,6 +59,24 @@ def run(output):
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
      nav.evaluate('n=>n.scrollLeft=0')
      page.screenshot(path=str(output/f'classic-{width}.png'))
+     if width>=1024:
+      assert nav.bounding_box()['x']+nav.bounding_box()['width']<=page.locator('#chips').bounding_box()['x']
+     else:
+      assert nav.bounding_box()['height']<70
+     if width==390:
+      assert page.locator('#controw .card').first.bounding_box()['y']<470
+      page.locator('#expandCategories').click()
+      assert page.locator('#chips').evaluate('n=>n.scrollWidth<=n.clientWidth+1')
+      page.locator('#chips button').last.click()
+      assert page.locator('#expandCategories').get_attribute('aria-expanded')=='false'
+      nav.get_by_role('button',name='片库',exact=True).click()
+     page.locator('#libraryTools summary').click()
+     assert page.locator('#libraryTools .tool-menu').is_visible()
+     page.keyboard.press('Escape')
+     assert not page.locator('#libraryTools .tool-menu').is_visible()
+     page.keyboard.press('Control+k')
+     assert page.evaluate('document.activeElement.id==="search"')
+     page.locator('#search').blur()
      report['widths'].append({'width':width,'file_preview':True,'content_search':True,'overflow':False})
     page.locator('[data-lq-entry]').click()
     page.wait_for_function('libraryQueryView.enabled && libraryQueryView.pages.length>0')

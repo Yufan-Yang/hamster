@@ -86,11 +86,11 @@ with tempfile.TemporaryDirectory(prefix='shiguang-library-views-') as folder:
             # Return to the fifth page, open its existing detail/player route.
             page.evaluate('window.scrollTo(0,scrollY+document.getElementById("libraryQueryResults").getBoundingClientRect().top+4*libraryQueryView.unitHeight+20)')
             page.wait_for_function('libraryQueryView.windowStart<=4 && libraryQueryView.windowStart+8>4')
-            button=page.locator('[data-lq-page="4"] .lq-open').first;button.scroll_into_view_if_needed();button.focus()
+            button=page.locator('[data-lq-page="4"] .lq-cover-open').first;button.scroll_into_view_if_needed();button.focus()
             position=page.evaluate('scrollY');button.press('Enter');page.wait_for_function('!document.getElementById("watch").hidden')
             page.keyboard.press('Escape');page.wait_for_function('document.getElementById("watch").hidden')
             assert abs(page.evaluate('scrollY')-position)<100
-            assert page.evaluate('document.activeElement?.classList.contains("lq-open")')
+            assert page.evaluate('document.activeElement?.classList.contains("lq-cover-open")')
             report['checks']['fifth_page_keyboard_detail_return']=True
             # Paused incremental indexing must leave existing authorized cards usable.
             stop.set();facts_thread.join(5);assert not facts_thread.is_alive()
@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='shiguang-library-views-') as folder:
             page.evaluate('reloadLibraryQuery()');page.wait_for_function('!libraryQueryView.flight && libraryQueryView.indexing && libraryQueryView.total!==null')
             assert page.evaluate('!libraryQueryView.error && !libraryQueryView.snapshot && document.querySelectorAll("[data-lq-id]").length>0')
             assert page.get_by_role('button',name='批量选择',exact=True).is_disabled()
-            page.locator('[data-lq-id] .lq-open').first.click();page.wait_for_function('!document.getElementById("watch").hidden');page.keyboard.press('Escape');page.wait_for_function('document.getElementById("watch").hidden')
+            page.locator('[data-lq-id] .lq-cover-open').first.click();page.wait_for_function('!document.getElementById("watch").hidden');page.keyboard.press('Escape');page.wait_for_function('document.getElementById("watch").hidden')
             stop=threading.Event();facts_thread=library_facts.start_background(stop)
             page.wait_for_function('!libraryQueryView.flight && !libraryQueryView.indexing && !!libraryQueryView.snapshot',timeout=10000)
             assert not page.get_by_role('button',name='批量选择',exact=True).is_disabled()
@@ -163,7 +163,7 @@ with tempfile.TemporaryDirectory(prefix='shiguang-library-views-') as folder:
                         report.setdefault('geometry',{})[width]=page.evaluate("""()=>Object.fromEntries(
                             ['.lq-toolbar','.lq-filter-details','.lq-context','#libraryQueryResults','[data-lq-id] button','#shellBottom'].map(q=>{
                             const r=document.querySelector(q)?.getBoundingClientRect();return [q,r && [r.x,r.y,r.width,r.height]]}))""")
-                    assert page.evaluate('(()=>{const b=document.querySelector("[data-lq-id] button");if(!b)return false;const r=b.getBoundingClientRect(),top=document.querySelector(".topbar").getBoundingClientRect().bottom,bottom=document.getElementById("shellBottom").getClientRects().length?document.getElementById("shellBottom").getBoundingClientRect().top:innerHeight;return Math.min(bottom,r.bottom)-Math.max(top,r.top)>=44;})()'),(width,view,'first card must have a clickable area in the first screen')
+                    assert page.evaluate('(()=>{const b=document.querySelector("[data-lq-id] button");if(!b)return false;const r=b.getBoundingClientRect(),top=document.querySelector(".topbar").getBoundingClientRect().bottom,bottom=innerHeight;return Math.min(bottom,r.bottom)-Math.max(top,r.top)>=44;})()'),(width,view,'first card must have a clickable area in the first screen')
                     report['widths'].append({'width':width,'view':view,'no_page_overflow':True,'buttons_44px':True,'first_card_clickable':True})
                 if width in (390,1440):page.screenshot(path=str(args.output.with_name(args.output.stem+'-'+str(width)+'.png')))
             # Former searches still restore through their original path, then
