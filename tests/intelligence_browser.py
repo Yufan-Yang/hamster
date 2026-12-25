@@ -241,7 +241,7 @@ try:
                     metrics = assert_layout(page)
                     assert page.locator("#workspaceNav button").count() == 4
                     if key == "all":
-                        assert page.locator("#chips").is_visible()
+                        assert page.locator("#chips").is_visible() == (width > 700)
                         assert page.locator('#libraryTools button[onclick="openLearningPlan()"]').count()==1
                         page.screenshot(path=str(OUT / f"library-{width}.png"), full_page=True)
                     else:
@@ -255,6 +255,7 @@ try:
         def learning_plan():
             page.set_viewport_size({"width": 390, "height": 900})
             page.locator("#workspaceNav").get_by_role("button", name="片库", exact=True).click()
+            if not page.locator("#chips").is_visible():page.locator("#expandCategories").click()
             page.locator("#chips").get_by_role("button", name="Vlog", exact=True).click()
             page.wait_for_function("state.jobs.length === 1 && state.jobs[0].analysis.folder === 'Vlogs'")
             assert not page.evaluate("state.jobs.some(j => j.title.includes('Python'))")

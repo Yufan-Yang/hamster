@@ -70,6 +70,7 @@ function syncMainSearchControls() {
   }[mode] || '');
   if (typeof syncSavedSearchControls === 'function') syncSavedSearchControls();
   const select = $('#mainSearchMode');
+  $('#searchModeLabel').toggleAttribute('data-default', !available || mode === 'exact');
   $('#searchModeLabel').textContent = available && mode !== 'exact' ? select.selectedOptions[0].textContent : '选项';
   $('#searchExtras').hidden = !available && $('#savedSearchTools').hidden && $('#crossSearch').hidden;
 }

@@ -113,6 +113,7 @@ def quick_save(page, title):
 
 
 def archive(page, title):
+    page.locator('#organize summary').click()
     page.locator('#manageBtn').click()
     card(page, title).click()
     page.locator('#selRemove').click()

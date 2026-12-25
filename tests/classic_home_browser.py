@@ -38,7 +38,7 @@ def run(output):
      if 'q=Standalone' in query:assert page.locator('#search').input_value()=='Standalone'
      assert page.locator('#shellSwitch,#shellHome,#shellSidebar,#shellBottom').count()==0
     report['old_links_and_saved_preferences']='passed'
-    for width in (1440,768,390):
+    for width in (1440,768,390,360):
      page.set_viewport_size({'width':width,'height':900})
      nav=page.locator('#workspaceNav')
      assert nav.get_by_role('button').all_text_contents()==['片库','直播切片','随记','书架']
@@ -47,7 +47,7 @@ def run(output):
      assert nav.locator('.on').inner_text()=='片库'
      assert not page.locator('#chips').is_visible()
      page.locator('#libraryBrowse').click()
-     assert page.locator('#chips').is_visible()
+     assert page.locator('#chips').is_visible() == (width > 700)
      if not page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
      assert page.locator('#libraryTools').get_by_role('button',name='文件',exact=True).is_visible()
      page.locator('#libraryTools').get_by_role('button',name='文件',exact=True).click()
@@ -72,14 +72,25 @@ def run(output):
      assert not page.locator('#searchExtras').evaluate('el=>el.open')
      assert not page.locator('#libraryBrowse').is_visible()
      assert page.locator('#libraryPages button:visible').count()==2
+     assert not page.locator('#manageBtn').is_visible()
+     page.locator('#organize summary').click()
+     assert page.locator('#manageBtn').is_visible() and page.locator('#viewTools select').is_visible()
+     page.keyboard.press('Escape')
+     assert page.evaluate('document.activeElement===document.querySelector("#organize summary")')
+     if width<=700:
+      assert page.locator('#workspaceNav').bounding_box()['y']>=830
+      assert page.locator('#search').bounding_box()['width']>=90
+      assert page.locator('#search').bounding_box()['y']<30
+      assert not page.locator('#headerActions').is_visible()
      page.screenshot(path=str(output/f'classic-{width}.png'))
      if width>=1024:
       assert nav.bounding_box()['x']+nav.bounding_box()['width']<=page.locator('#chips').bounding_box()['x']
      else:
       assert nav.bounding_box()['height']<70
-     if width==390:
-      assert page.locator('#controw .card').first.bounding_box()['y']<380
+     if width<=390:
+      assert page.locator('#controw .card').first.bounding_box()['y']<210
       page.locator('#expandCategories').click()
+      assert page.locator('#chips').is_visible()
       assert page.locator('#chips').evaluate('n=>n.scrollWidth<=n.clientWidth+1')
       page.locator('#chips button').last.click()
       assert page.locator('#expandCategories').get_attribute('aria-expanded')=='false'

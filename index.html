@@ -943,31 +943,102 @@ a.link {display: inline-block; max-width: 100%;}
   #searchExtras #savedSearchTools { display:block; margin:0; }
   #searchExtras .link { text-align:left; min-height:44px; padding:10px 4px; }
   #searchExtras .link:hover { background:var(--soft); }
-  .workspace-controls { gap: 6px 14px; padding:8px 0; }
-  .workspace-controls.browse-default .workspace-heading > :first-child {
-    position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
-  }
-  .workspace-controls.browse-default .workspace-heading { flex:1 1 auto; flex-direction:row; justify-content:flex-end; align-items:center; }
-  .workspace-controls.browse-default .view-tools { flex-wrap:nowrap; }
-  .workspace-controls .view-tools .sort-chip, .workspace-controls [data-lq-entry] { background:transparent; border:0; font:14px/1.5 system-ui,sans-serif; }
-  .workspace-controls .view-tools .sort-chip { padding:0; }
-  .workspace-controls .view-tools .sort-chip select { font:inherit; max-width:112px; }
-  .workspace-controls .lq-workspace [data-lq-entry] { background:transparent; border:0; }
   .library-query-active #libraryPages { display:none; }
-  .toolbar .scope { font-size:12px; }
   main > .toolbar { margin:0 0 10px; padding:0; }
-  .toolbar .toolbar-actions:has(> :not([hidden])) { width:auto; margin-left:auto; justify-content:flex-end; }
   #watchBody .watch-menu-body .watch-transport { margin-bottom:10px; }
-  @media(max-width:700px) {
-    .workspace-controls.browse-default { gap:0 6px; padding:4px 0; justify-content:space-between; }
+  /* Keep browsing on one line. Tools open next to the content they affect. */
+  #headerActions, .browse-actions { display:flex; align-items:center; gap:12px; }
+  #mobileActions:empty, .toolbar:not(:has(#transferFilters:not([hidden]), #privState:not(:empty), #workspaceScope:not(:empty))) { display:none; }
+  #workspaceScope:empty, #privState:empty { display:none; }
+  #workspaceScope .scope { font:13px/1.5 system-ui,sans-serif; }
+  .workspace-controls { align-items:center; gap:0 16px; padding:8px 0; }
+  .workspace-controls.browse-default .workspace-heading { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .workspace-controls:not(.browse-default) .workspace-heading { flex:1 0 100%; order:-1; }
+  .workspace-controls .lq-workspace { margin-left:auto; }
+  .browse-actions { order:1; gap:6px; }
+  #organize { position:relative; }
+  #organize summary, .browse-actions #expandCategories, .workspace-controls .lq-workspace [data-lq-entry] {
+    display:flex; align-items:center; min-height:44px; padding:0 10px; cursor:pointer; list-style:none;
+    color:var(--ink); background:transparent; border:0; font:14px system-ui,sans-serif;
+  }
+  .browse-actions #expandCategories { color:var(--blue); }
+  #organize summary::-webkit-details-marker { display:none; }
+  #organize summary::after, .browse-actions #expandCategories::after { content:'▾'; margin-left:4px; }
+  #organize[open] summary, .browse-actions #expandCategories:is(.filtered,[aria-expanded=true]) { background:var(--soft); }
+  #organize .tool-menu { width:min(266px,calc(100vw - 28px)); padding:12px; }
+  #organize .scope { font:13px/1.5 system-ui,sans-serif; padding:10px 8px 4px; border-top:1px solid var(--soft); overflow-wrap:anywhere; }
+  #organize .sort-chip { width:100%; justify-content:space-between; padding-inline:8px; background:transparent; border:0; font:14px system-ui,sans-serif; }
+  #organize select { min-height:44px; max-width:146px; font:inherit; }
+  #organize .link { padding-inline:8px; }
+  .library-query-active .browse-actions, .library-query-active .category-rail { display:none; }
+  .workspace-controls:has(#libraryPages[hidden]) .browse-actions { display:none; }
+  #mobileActions #headerActions button { background:transparent; border:0; box-shadow:none; color:var(--ink); flex:1; }
+  #libraryTools .care-status { padding:0 10px; font:13px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
+  #libraryTools .care-status .link { font-size:13px; padding:0; }
+  #libraryTools section:has(.care-status:not([hidden])) > .steward-link { display:none; }
+  #continue .contitle { margin:6px 0 10px; font:650 18px/1.5 system-ui,sans-serif; }
+  #controw .info { padding-bottom:0; }
+  #continue:not([hidden]) ~ #grid:not([hidden]) { padding-top:16px; border-top:1px solid var(--soft); }
+  main #grid .card .info:has(.pc-quick) { position:relative; padding-right:36px; }
+  main #grid .card .info .pc-quick { position:absolute; top:2px; right:-3px; min-width:36px; min-height:40px; margin:0; padding:0; font-size:0; text-decoration:none; color:var(--muted); }
+  main #grid .card .pc-quick::before { content:"＋"; font:20px system-ui,sans-serif; }
+  main #grid .card .pc-quick:is(:hover,:focus-visible) { background:var(--soft); color:var(--ink); }
+  #controw .title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+  #watch .wbar { padding-block:max(4px,env(safe-area-inset-top)) 4px; }
+  #watch .wbar button { border:0; padding:0; }
+  #watchBody .watch-main > .watch-toolbar { border:0; justify-content:flex-start; gap:4px 10px; padding:4px 0; }
+  #watchBody .watch-toolbar > .btn, #watchBody .watch-tools > summary { min-height:44px; padding:0 12px; background:var(--soft); }
+  #watchBody .watch-tools > summary { display:flex; align-items:center; justify-content:center; }
+  #watchBody .watch-menu-body { margin-top:6px; }
+  @media (max-width:1023px) {
+    .topbar .workspace-nav {
+      position:fixed; inset:auto 0 0; background:var(--bg); border-top:1px solid var(--soft);
+      padding:0 4px env(safe-area-inset-bottom); overflow:visible;
+    }
+    .workspace-nav #workspaceNav { flex:4 1 0; justify-content:stretch; gap:0; }
+    .workspace-nav #libraryTools { min-width:0; }
+    .topbar .workspace-nav #workspaceNav .chip { flex:1 1 0; min-width:0; font:14px system-ui,sans-serif; padding:0; }
+    #workspaceNav .chip, .workspace-nav #libraryTools { flex:1; min-height:52px; padding:0; text-align:center; }
+    .workspace-nav #workspaceNav .chip.on { background:transparent; box-shadow:inset 0 3px var(--accent); font-weight:650; }
+    .workspace-nav #libraryTools summary { padding:0; min-height:52px; justify-content:center; }
+    #libraryTools .tool-menu { top:auto; bottom:100%; max-height:calc(100dvh - 140px); }
+    body { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
+    html { scroll-padding-bottom:calc(70px + env(safe-area-inset-bottom)); }
+    body:has(#selbar:not([hidden])) .workspace-nav { display:none; }
+  }
+  @media (max-width:700px) {
+    .topbar header { flex-wrap:nowrap; gap:10px; }
+    .topbar .logo b { font-size:19px; letter-spacing:0; padding:5px; }
+    .topbar .search { order:0; flex:1; gap:0; }
+    .topbar .search input { border:0; box-shadow:none; background:var(--soft); padding:0 10px; text-overflow:ellipsis; }
+    .topbar .search input:focus { outline:2px solid var(--blue); outline-offset:-2px; }
+    #mainSearchGo, #searchExtras summary { background:var(--soft); border:0; box-shadow:none; font-size:14px; min-width:42px; padding:0 4px; }
+    #searchExtras summary { justify-content:center; }
+    #searchExtras summary::after { display:none; }
+    #searchExtras summary:has(#searchModeLabel[data-default]) { font-size:0; }
+    #searchExtras summary:has(#searchModeLabel[data-default])::after { display:block; content:'•••'; margin:0; color:var(--ink); font:14px system-ui,sans-serif; }
+    .topbar header .search input::placeholder { color:var(--muted); }
+    #searchExtras .tool-menu { right:-64px; }
+    .topbar .right { gap:6px; }
+    .topbar .right .btn { padding:0; min-width:40px; font-size:20px; }
+    .topbar .right .btn span { display:none; }
+    .workspace-controls { padding:0; gap:0 4px; justify-content:space-between; }
     #libraryPages { gap:6px; }
     #libraryPages button { font:14px/1.45 system-ui,sans-serif; min-height:44px; padding:0 4px; }
-    .workspace-controls.browse-default .workspace-heading { flex:1 1 auto; }
-    .workspace-controls.browse-default .sort-chip { font-size:0; gap:0; }
-    .workspace-controls.browse-default .sort-chip select { font:13px system-ui,sans-serif; max-width:98px; }
-    .workspace-controls .lq-workspace [data-lq-entry] { font-size:13px; padding:0 3px; }
-    .toolbar .scope { flex:1; min-width:0; }
-    #searchExtras summary { padding:0 5px; }
+    .workspace-controls .lq-workspace { margin-block:0; }
+    .workspace-controls .lq-workspace [data-lq-entry], .browse-actions #expandCategories, #organize summary { font-size:14px; padding:0 5px; }
+    .browse-actions { gap:2px; min-width:0; }
+    .browse-actions #expandCategories { max-width:25vw; overflow:hidden; white-space:nowrap; }
+    .category-rail #chips:not(.expanded) { display:none; }
+    .category-rail #chips.expanded { padding:4px 0 12px; }
+    #controw { grid-auto-columns:min(64vw,280px); gap:12px; margin-bottom:8px; }
+    #watchBody .watch-main > .watch-toolbar { gap:6px; }
+    #watchBody .watch-toolbar > .btn, #watchBody .watch-tools > summary { font-size:14px; padding:0 10px; }
+  }
+  @media (max-width:370px) {
+    .topbar header { gap:6px; padding-inline:8px; }
+    .topbar .right .avatar { width:36px; }
+    #libraryPages button, #organize summary, .browse-actions #expandCategories, .workspace-controls .lq-workspace [data-lq-entry] { font-size:13px; padding:0 3px; }
   }
 </style>
 </head>
@@ -990,9 +1061,11 @@ a.link {display: inline-block; max-width: 100%;}
     </details>
   </form>
   <div class="right">
-    <button class="btn plain" onclick="openAsk()" title="问拾光：用片库和随记回答问题">问</button>
-    <button class="btn plain" onclick="openTransfers()" style="min-height:44px">传输</button>
-    <button class="btn" onclick="openAdd()">＋ 添加</button>
+    <div id="headerActions">
+      <button class="btn plain" onclick="openAsk()" title="问拾光：用片库和随记回答问题">问</button>
+      <button class="btn plain" onclick="openTransfers()" style="min-height:44px">传输</button>
+    </div>
+    <button class="btn" aria-label="添加" onclick="openAdd()">＋<span> 添加</span></button>
     <button class="avatar" id="avatar" onclick="avatarTap()" title="账号">登</button>
   </div>
 </header>
@@ -1002,10 +1075,12 @@ a.link {display: inline-block; max-width: 100%;}
   <details id="libraryTools">
     <summary>管理</summary>
     <div class="tool-menu">
+      <section id="mobileActions" aria-label="快捷操作"></section>
       <section aria-label="媒体管理">
         <h2>媒体管理</h2>
         <button class="link" id="browseFiles" onclick="openFiles()" hidden>文件</button>
-        <button class="link" onclick="openSteward()">媒体管家</button>
+        <button class="link steward-link" onclick="openSteward()">媒体管家</button>
+        <section id="stewardSummary" class="care-status" aria-label="媒体管家处理情况" hidden></section>
         <button class="link" onclick="openTrash()">回收站</button>
       </section>
       <section aria-label="学习与回顾">
@@ -1030,18 +1105,29 @@ a.link {display: inline-block; max-width: 100%;}
       <button id="librarySubs" onclick="setChip('subs')">追更</button>
       <button onclick="openPersonalCollections()">稍后看与合集</button>
     </nav>
-    <div class="workspace-heading"><div><h1 id="workspaceTitle">片库</h1><p id="workspaceDescription">留存喜欢的内容，随时接着看。</p></div><div class="view-tools" id="viewTools"></div></div>
+    <div class="workspace-heading">
+      <h1 id="workspaceTitle">片库</h1>
+      <p id="workspaceDescription">留存喜欢的内容，随时接着看。</p>
+    </div>
+    <div class="browse-actions">
+      <button id="expandCategories" aria-controls="chips" aria-expanded="false" hidden>分类</button>
+      <details id="organize">
+        <summary>整理</summary>
+        <div class="tool-menu">
+          <div class="view-tools" id="viewTools"></div>
+          <button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button>
+          <div class="scope" id="scope"></div>
+        </div>
+      </details>
+    </div>
   </div>
   <div class="category-rail">
     <div class="chips" id="chips" aria-label="片库分类"></div>
-    <button id="expandCategories" aria-controls="chips" aria-expanded="false" hidden>展开分类</button>
   </div>
   <div class="toolbar">
-    <div class="scope" id="scope"></div><span id="privState"></span>
-    <div class="toolbar-actions">
-      <button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button>
-      <span id="transferFilters" hidden></span>
-    </div>
+    <div id="workspaceScope"></div>
+    <span id="privState"></span>
+    <span id="transferFilters" hidden></span>
   </div>
   <div class="workspace-status" id="workspaceStatus" role="status" aria-live="polite" hidden><p id="workspaceStatusText"></p><button class="btn plain" id="workspaceRetry" onclick="refresh()">重新连接</button></div>
   <div class="understood" id="understood" hidden></div>
@@ -1052,7 +1138,6 @@ a.link {display: inline-block; max-width: 100%;}
   <div id="continue" hidden><div class="contitle">继续观看</div><div class="controw" id="controw"></div></div>
   <div id="contRead" hidden><div class="contitle">继续阅读</div><div class="controw" id="controwRead"></div></div>
   <section id="libraryUpdates" class="library-updates" aria-label="片库更新" hidden></section>
-  <section id="stewardSummary" class="library-updates" aria-label="媒体管家处理情况" hidden></section>
   <div class="grid" id="grid"></div>
   <div id="mainLibraryPages" class="crawl-pagination" hidden><button type="button" class="btn plain" id="mainLibraryPrev" onclick="pageMainLibrary(-1)">上一页</button><span id="mainLibraryPage"></span><button type="button" class="btn plain" id="mainLibraryNext" onclick="pageMainLibrary(1)">下一页</button></div>
   <button class="btn plain" id="more" hidden onclick="loadMore()">加载更多</button>
@@ -1649,6 +1734,7 @@ function renderChips() {
   const following = chip === "subs" || chip.startsWith("sub:");
   const library = workspace === "all" && chip !== "subs";
   $("#libraryPages").hidden = workspace !== "all";
+  $("#organize").hidden = !library;
   $("#libraryBrowse").hidden = !following;
   $("#libraryBrowse").setAttribute("aria-pressed", String(!following));
   $("#librarySubs").setAttribute("aria-pressed", String(following));
@@ -1684,6 +1770,8 @@ function renderChips() {
   const [title, description] = headings[chip] || (sf ? [sf.name, "已关注创作者的内容与下载进度。"] : [catName(chip), "这一分类中的全部内容。"]);
   $(".workspace-controls").classList.toggle("browse-default", library && !query && !deviceFilter && !following && chip !== "active" && chip !== "failed");
   $("#workspaceTitle").textContent = query && library ? `搜索：${query}` : title;
+  $("#expandCategories").classList.toggle("filtered", library && chip !== "all");
+  $("#expandCategories").title = library && chip !== "all" ? title : "分类";
   $("#workspaceDescription").textContent = query && library ? "搜索当前范围内的内容；清空搜索即可返回浏览。" : description;
   syncSearchControl();
 }
@@ -1767,7 +1855,7 @@ function card(j, clearableWatch = false) {
   return `<div data-job="${Number(j.id)}" class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
     ${dismiss}
     ${picking}<button type="button" class="cover cover-open" aria-label="${selecting ? '选择' : j.status==='done' ? '播放' : '查看'} ${esc(titleOf(j))}" onclick="event.stopPropagation();${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ''})`}">${cover}${badge}${parts}${over}</button>
-    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
+    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || clearableWatch || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" title="加入稍后看" aria-label="＋ 稍后看" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
   </div>`;
 }
 
@@ -1880,6 +1968,9 @@ function render() {
     : "只显示这台设备添加的内容 · 登录后，同一账号在不同设备上的内容会合并";
   const voice = $('#recBtn');
   if (!recorder) {voice.textContent = navigator.mediaDevices && window.MediaRecorder ? '语音' : '导入语音';voice.title = navigator.mediaDevices ? '录制语音' : '选择音频文件，或使用键盘语音输入';}
+  const scope = $("#scope");
+  const destination = $("#organize").hidden ? $("#workspaceScope") : $("#organize .tool-menu");
+  if (scope.parentElement !== destination) destination.appendChild(scope);
   renderAvatar();
   if (typeof renderMainSearch === 'function') renderMainSearch();
   if (typeof renderLibraryQuery === 'function') renderLibraryQuery();
@@ -3115,8 +3206,8 @@ async function openWatch(id, part = 0, t = 0) {
   $("#watchBody").innerHTML = `<div id="watchLayout" class="watch-layout"><div class="watch-main">${stage}
     <div class="wtitle">${hl(episodeOf(j) || titleOf(j))}</div>
     ${episodeOf(j) ? `<div class="wsub">${hl(titleOf(j))}</div>` : ""}
-    <div class="wmeta">${meta.map(x => `<span>${x}</span>`).join("")}</div>
     ${parts}
+    <div class="wmeta">${meta.map(x => `<span>${x}</span>`).join("")}</div>
     <div id="introPanel" class="actions" hidden></div>
     <div class="watch-toolbar">
       ${j.privacy_editable !== false ? `<button class="btn plain" onclick="openPersonalCollections([${id}])">收藏</button>` : ''}
@@ -3663,6 +3754,13 @@ async function act(id, action, close) {
   if (watching) openWatch(watching.id, watching.part);
 }
 const modalFocus = new WeakMap();
+function restoreSheetFocus(el) {
+  const previous = modalFocus.get(el);
+  modalFocus.delete(el);
+  if (!previous?.isConnected) return;
+  const parent = previous.closest('details:not([open])');
+  (parent?.querySelector('summary') || previous).focus({preventScroll:true});
+}
 const visibleModals = () => [...document.querySelectorAll('.sheet-bg:not([hidden])')].filter(el => !el.classList.contains('closing'));
 new MutationObserver(records => {
   for (const change of records) {
@@ -3675,11 +3773,11 @@ new MutationObserver(records => {
         const h = panel.querySelector('h2'); if (h) {h.id ||= el.id + 'Title';panel.setAttribute('aria-labelledby',h.id);}
         queueMicrotask(() => { if (!el.hidden && !el.contains(document.activeElement)) (el.querySelector('[autofocus],input:not([type=hidden]),textarea,button,a[href],select') || panel).focus(); });
       } else if (el.hidden && modalFocus.has(el)) {
-        const previous = modalFocus.get(el); modalFocus.delete(el); if (previous?.isConnected) previous.focus();
+        restoreSheetFocus(el);
       }
     }
     if (change.type === 'childList') for (const el of change.removedNodes) {
-      if (modalFocus.has(el)) {const previous = modalFocus.get(el);modalFocus.delete(el);if(previous?.isConnected) previous.focus();}
+      if (modalFocus.has(el)) restoreSheetFocus(el);
     }
   }
 }).observe(document.body, {attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
@@ -5758,13 +5856,28 @@ function setupLibraryNavigation() {
       searchExtras.querySelector('summary').focus();
     }
   }, true);
+  const compact = matchMedia('(max-width: 700px)');
+  const organize = $('#organize');
+  function placeActions() {
+    const actions = $('#headerActions');
+    if (compact.matches) $('#mobileActions').append(actions);
+    else $('.right').prepend(actions);
+    more.open = organize.open = false;
+  }
+  compact.addEventListener('change',placeActions);
+  placeActions();
   const collapse = () => {
     chips.classList.remove('expanded');
     expand.setAttribute('aria-expanded','false');
-    expand.textContent = '展开分类';
+    expand.textContent = compact.matches ? (expand.title || '分类') : '展开分类';
   };
   function updateRail() {
     if (chips.hidden) { collapse(); expand.hidden = true; return; }
+    if (compact.matches) {
+      expand.hidden = false;
+      if (!chips.classList.contains('expanded')) expand.textContent = expand.title || '分类';
+      return;
+    }
     if (!chips.classList.contains('expanded')) {
       expand.hidden = true;
       expand.hidden = chips.scrollWidth <= chips.clientWidth + 1;
@@ -5784,12 +5897,26 @@ function setupLibraryNavigation() {
   });
   new MutationObserver(updateRail).observe(chips,{childList:true,attributes:true,attributeFilter:['hidden']});
   window.addEventListener('resize', () => { collapse(); updateRail(); });
+  collapse();
   updateRail();
+  document.addEventListener('click', event => {
+    if (!organize.contains(event.target) || event.target.closest('#manageBtn')) organize.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !organize.open) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    organize.open = false;
+    organize.querySelector('summary').focus();
+  }, true);
   function dismissTools() {
     more.open = false;
     more.querySelector('summary').focus({preventScroll:true});
   }
   more.querySelector('.tool-menu').addEventListener('click', event => {
+    if (event.target.closest('#headerActions button')) {
+      more.open = false;
+      return;
+    }
     if (event.target.closest('button,a')) dismissTools();
   }, true);
   document.addEventListener('click', event => {

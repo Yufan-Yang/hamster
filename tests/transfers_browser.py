@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix='shiguang-transfer-browser-') as temp:
             assert context.request.post(url+'/api/login',data={'name':'performance-qa','password':'disposable-qa-password'}).ok
             page=context.new_page();transfer_requests=[];page.on('request',lambda request:transfer_requests.append(request.url) if '/api/transfers' in request.url else None);page.on('pageerror',lambda e:report['errors'].append(str(e)))
             page.goto(url,wait_until='domcontentloaded');page.wait_for_function('workspaceLoaded && !workspaceLoading')
+            if not page.locator('#headerActions').is_visible():page.locator('#libraryTools summary').click()
             page.get_by_role('button',name='传输',exact=True).click();page.wait_for_function('transferView?.items.length>0 && !transferView.flight')
             assert 'SECRET_TEST' not in page.locator('#transferSheet').inner_text()
             # Select the ten known test tasks, including two no longer retryable.
@@ -76,6 +77,7 @@ with tempfile.TemporaryDirectory(prefix='shiguang-transfer-browser-') as temp:
             page.keyboard.press('Escape');page.wait_for_function('document.getElementById("transferSheet").hidden')
             page.wait_for_function('document.activeElement?.textContent==="传输"')
             report['escape_restores_focus']=True
+            if not page.locator('#headerActions').is_visible():page.locator('#libraryTools summary').click()
             page.get_by_role('button',name='传输',exact=True).click();page.wait_for_function('transferView && !transferView.flight')
             page.evaluate('window.__qaGrid=document.querySelector("#grid").firstElementChild')
             page.go_back();page.wait_for_function('document.getElementById("transferSheet").hidden')
