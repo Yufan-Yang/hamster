@@ -100,7 +100,9 @@ def seed(owner):
                (owner, f"https://example.invalid/browser-qa/{i}", title,
                 json.dumps(analysis, ensure_ascii=False), now - i, str(thumb)))
         jid = core.q("SELECT MAX(id) id FROM jobs", one=True)["id"]
-        core.q("INSERT INTO watch(owner,job_id,pos,dur,updated) VALUES (?,?,120,1200,?)", (owner, jid, now-i))
+        # Unfinished videos appear on the shelf, not again in the ordinary grid.
+        if i < 3:
+            core.q("INSERT INTO watch(owner,job_id,pos,dur,updated) VALUES (?,?,120,1200,?)", (owner, jid, now-i))
     core.BOOKS_DIR.mkdir(parents=True, exist_ok=True)
     for i, title in enumerate(("理解亲密关系", "乡土生活与社会", "计算机视觉导读")):
         core.q("INSERT INTO books(owner,title,author,fmt,view,status,cover,created,updated) "
@@ -199,9 +201,13 @@ try:
                 if width > 640:
                     assert abs(video["width"] - grid["width"]) < 3, (width,video,grid)
                 one_width = page.evaluate("""() => {
-                    const original = state.jobs; state.jobs = original.slice(0,1); render();
+                    const original = state.jobs; state.jobs = [original.find(job=>job.watch?.pos >= 5)]; render();
                     const width = document.querySelector('#controw .cover').getBoundingClientRect().width;
-                    state.jobs = original; render(); return width;
+                    const onlyResume = !document.querySelector('#grid .cover') && document.querySelector('#empty').hidden
+                      && document.querySelector('#gridHeading').hidden;
+                    state.jobs = original; render();
+                    if (!onlyResume) throw new Error('A single unfinished video appeared twice or triggered an empty library');
+                    return width;
                 }""")
                 assert abs(one_width - video["width"]) < 1, (width,one_width,video)
                 assert_layout(page)
@@ -255,7 +261,7 @@ try:
         def learning_plan():
             page.set_viewport_size({"width": 390, "height": 900})
             page.locator("#workspaceNav").get_by_role("button", name="片库", exact=True).click()
-            if not page.locator("#chips").is_visible():page.locator("#expandCategories").click()
+            if not page.locator("#chips").is_visible():page.locator("#organize summary").click()
             page.locator("#chips").get_by_role("button", name="Vlog", exact=True).click()
             page.wait_for_function("state.jobs.length === 1 && state.jobs[0].analysis.folder === 'Vlogs'")
             assert not page.evaluate("state.jobs.some(j => j.title.includes('Python'))")

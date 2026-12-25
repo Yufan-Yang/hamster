@@ -33,9 +33,9 @@ def run(output):
      cover=card.get_by_role('button',name='播放 Player cleanup QA',exact=True);cover.focus();cover.press('Enter')
      page.wait_for_function("document.querySelector('#watchBody video')?.currentTime>0")
      assert page.locator('#watchBody video').get_attribute('controls') is not None
-     toolbar=page.locator('.watch-toolbar');assert toolbar.locator(':scope > button:visible').count()==2
+     toolbar=page.locator('.watch-toolbar');assert toolbar.locator(':scope > button:visible').count()==1
      assert toolbar.get_by_role('button',name='收藏',exact=True).is_visible()
-     assert toolbar.get_by_role('button',name='分享',exact=True).is_visible()
+     assert page.locator('#watchSpeed').is_visible()
      for selector in ('#playbackSettings','#watchMore'):assert page.locator(selector).get_attribute('open') is None
      assert not page.get_by_role('button',name='投屏到电视',exact=True).is_visible()
      assert not page.get_by_role('button',name='移入回收站…',exact=True).is_visible()
@@ -54,15 +54,15 @@ def run(output):
      page.locator('#watchMore > summary').click()
      assert page.get_by_role('button',name='学习导图',exact=True).is_visible()
      assert page.get_by_role('button',name='投屏到电视',exact=True).is_visible()
+     assert page.get_by_role('button',name='分享',exact=True).is_visible()
      assert page.locator('#watchBody .tags').is_visible()
      page.get_by_role('button',name='管理原文件',exact=True).click()
      dialog=page.get_by_role('dialog',name='文件',exact=True);dialog.get_by_role('link',name='下载原文件',exact=True).wait_for()
      dialog.locator('[data-close]').click()
-     assert not page.locator('#watchSpeed').is_visible()
-     page.locator('#playbackSettings > summary').click()
      page.locator('#watchSpeed').select_option('1.5')
      assert page.locator('#watch video').evaluate('m=>m.playbackRate')==1.5
      page.locator('#watch video').evaluate('m=>{m.pause();m.currentTime=20}')
+     page.locator('#playbackSettings > summary').click()
      page.get_by_role('button',name='前进 10 秒').click()
      assert abs(page.locator('#watch video').evaluate('m=>m.currentTime')-30)<0.5
      page.get_by_role('button',name='后退 10 秒').click()

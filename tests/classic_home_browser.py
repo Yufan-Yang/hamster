@@ -82,6 +82,12 @@ def run(output):
       assert page.locator('#search').bounding_box()['width']>=90
       assert page.locator('#search').bounding_box()['y']<30
       assert not page.locator('#headerActions').is_visible()
+     page.locator('#organize summary').evaluate('el=>el.blur()')
+     assert page.locator('#controw .resume-info').first.is_visible()
+     assert page.evaluate("""() => {
+      const resume = new Set(Array.from(document.querySelectorAll('#controw [data-job]'), n=>n.dataset.job))
+      return Array.from(document.querySelectorAll('#grid > [data-job]')).every(n=>!resume.has(n.dataset.job))
+     }""")
      page.screenshot(path=str(output/f'classic-{width}.png'))
      if width>=1024:
       assert nav.bounding_box()['x']+nav.bounding_box()['width']<=page.locator('#chips').bounding_box()['x']
@@ -89,11 +95,12 @@ def run(output):
       assert nav.bounding_box()['height']<70
      if width<=390:
       assert page.locator('#controw .card').first.bounding_box()['y']<210
-      page.locator('#expandCategories').click()
+      assert page.locator('#expandCategories').is_hidden()
+      page.locator('#organize summary').click()
       assert page.locator('#chips').is_visible()
       assert page.locator('#chips').evaluate('n=>n.scrollWidth<=n.clientWidth+1')
       page.locator('#chips button').last.click()
-      assert page.locator('#expandCategories').get_attribute('aria-expanded')=='false'
+      assert not page.locator('#organize').evaluate('el=>el.open')
       nav.get_by_role('button',name='片库',exact=True).click()
      if page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
      page.locator('#libraryTools summary').click()

@@ -763,10 +763,8 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .watch-main .wtitle { font: 650 clamp(18px,1.6vw,24px)/1.45 system-ui,sans-serif; margin: 16px 0 6px; overflow-wrap:anywhere; }
   #watchBody .wmeta { font: 14px/1.6 system-ui,sans-serif; gap: 6px 14px; }
   .watch-transport { display:flex; align-items:center; background:#242330; color:#fffdf6; gap: 4px; padding: 2px 10px; flex-wrap:wrap; }
-  .watch-transport button, .watch-transport label, .watch-transport select { font: 14px/1.4 system-ui,sans-serif; color:inherit; background:transparent; border:0; min-height:44px; padding: 0 10px; }
-  .watch-transport label { display:flex; align-items:center; margin-left:auto; padding:0; gap:4px; }
-  .watch-transport select { color-scheme:dark; padding: 0 3px; }
-  .watch-transport button:hover, .watch-transport select:hover { background:#403e4d; }
+  .watch-transport button { font: 14px/1.4 system-ui,sans-serif; color:inherit; background:transparent; border:0; min-height:44px; padding: 0 10px; }
+  .watch-transport button:hover { background:#403e4d; }
   #watchBody .parts { display: flex; gap: 6px; overflow-x:auto; flex-wrap:nowrap; }
   #watchBody .parts button { min-height:44px; white-space: nowrap; flex:none; max-width: 85%; overflow:hidden; text-overflow:ellipsis; }
   #watchBody .watch-tools > summary::-webkit-details-marker { display:none; }
@@ -780,7 +778,7 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .watch-menu-body section { margin: 0 0 10px; }
   #watchBody .watch-menu-body section:last-child { margin-bottom: 0; }
   #watchBody .watch-menu-body button, #watchBody .watch-menu-body .btn { box-shadow:none; font-size:14px; }
-  #watchBody .watch-transport button, #watchBody .watch-transport select { margin:0; }
+  #watchBody .watch-transport button { margin:0; }
   #watchBody .player-series { border:1px solid var(--soft); }
   #watchBody .player-series-item { border:0; background:transparent; border-bottom:1px solid var(--soft); margin:0; }
   #watchBody .player-series-item.active { background:var(--yellow); color:var(--ink); box-shadow:inset 4px 0 var(--ink); }
@@ -972,17 +970,35 @@ a.link {display: inline-block; max-width: 100%;}
   #organize .link { padding-inline:8px; }
   .library-query-active .browse-actions, .library-query-active .category-rail { display:none; }
   .workspace-controls:has(#libraryPages[hidden]) .browse-actions { display:none; }
+  #watchBody .watch-speed { display:flex; gap:4px; align-items:center; min-height:44px; color:var(--muted); font:14px system-ui,sans-serif; }
+  #watchBody .watch-speed select { min-height:44px; padding:0 4px; font:inherit; background:transparent; color:var(--ink); border:0; cursor:pointer; }
+  @media (min-width:1024px) {
+    .workspace-nav #libraryPages { flex-direction:column; align-items:stretch; gap:0; margin-top:8px; border-top:1px solid var(--soft); padding-top:8px; }
+    .workspace-nav #libraryPages button { padding:0 16px; text-align:left; }
+    body.library-query-active .workspace-nav #libraryPages { display:none; }
+    body:not(.library-query-active) main:has(.workspace-controls.browse-default) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; }
+    body:not(.library-query-active) main:has(.workspace-controls.browse-default) > * { grid-column:1/-1; min-width:0; }
+    body:not(.library-query-active) main:has(.workspace-controls.browse-default) > .workspace-controls { grid-column:2; grid-row:1; padding-left:12px; }
+    body:not(.library-query-active) main:has(.workspace-controls.browse-default) > .category-rail { grid-column:1; grid-row:1; padding-block:8px; }
+    .workspace-controls.browse-default .lq-workspace { margin:0; }
+  }
   #mobileActions #headerActions button { background:transparent; border:0; box-shadow:none; color:var(--ink); flex:1; }
   #libraryTools .care-status { padding:0 10px; font:13px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
   #libraryTools .care-status .link { font-size:13px; padding:0; }
   #libraryTools section:has(.care-status:not([hidden])) > .steward-link { display:none; }
   #continue .contitle { margin:6px 0 10px; font:650 18px/1.5 system-ui,sans-serif; }
   #controw .info { padding-bottom:0; }
-  #continue:not([hidden]) ~ #grid:not([hidden]) { padding-top:16px; border-top:1px solid var(--soft); }
   main #grid .card .info:has(.pc-quick) { position:relative; padding-right:36px; }
   main #grid .card .info .pc-quick { position:absolute; top:2px; right:-3px; min-width:36px; min-height:40px; margin:0; padding:0; font-size:0; text-decoration:none; color:var(--muted); }
-  main #grid .card .pc-quick::before { content:"＋"; font:20px system-ui,sans-serif; }
+  main #grid .card .pc-quick::before {
+    content:""; display:inline-block; width:16px; height:20px; background:currentColor;
+    clip-path:polygon(evenodd,0 0,100% 0,100% 100%,50% 76%,0 100%,0 0,2px 2px,2px 82%,50% 64%,calc(100% - 2px) 82%,calc(100% - 2px) 2px,2px 2px);
+  }
   main #grid .card .pc-quick:is(:hover,:focus-visible) { background:var(--soft); color:var(--ink); }
+  #continue .resume-info { font:13px/1.6 system-ui,sans-serif; color:var(--muted); }
+  #continue .resume-info b { color:var(--ink); font-weight:500; }
+  #gridHeading { margin:12px 0 14px; font:650 18px/1.5 system-ui,sans-serif; }
+  .library-query-active #gridHeading { display:none; }
   #controw .title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
   #watch .wbar { padding-block:max(4px,env(safe-area-inset-top)) 4px; }
   #watch .wbar button { border:0; padding:0; }
@@ -1028,12 +1044,15 @@ a.link {display: inline-block; max-width: 100%;}
     .workspace-controls .lq-workspace { margin-block:0; }
     .workspace-controls .lq-workspace [data-lq-entry], .browse-actions #expandCategories, #organize summary { font-size:14px; padding:0 5px; }
     .browse-actions { gap:2px; min-width:0; }
-    .browse-actions #expandCategories { max-width:25vw; overflow:hidden; white-space:nowrap; }
-    .category-rail #chips:not(.expanded) { display:none; }
-    .category-rail #chips.expanded { padding:4px 0 12px; }
+    #organize .tool-menu { width:min(340px,calc(100vw - 24px)); max-height:calc(100dvh - 190px); overflow:auto; }
+    #organize .category-rail #chips { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding-bottom:10px; }
+    #organize .category-rail .chip { white-space:normal; overflow-wrap:anywhere; padding:0 4px; min-height:44px; }
+    #organize.filtered summary { box-shadow:inset 0 -3px var(--accent); }
+    #organize summary span { max-width:25vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #controw { grid-auto-columns:min(64vw,280px); gap:12px; margin-bottom:8px; }
     #watchBody .watch-main > .watch-toolbar { gap:6px; }
-    #watchBody .watch-toolbar > .btn, #watchBody .watch-tools > summary { font-size:14px; padding:0 10px; }
+    #watchBody .watch-toolbar > .btn, #watchBody .watch-tools > summary { font-size:14px; padding:0 8px; }
+    #watchBody .watch-speed select { padding:0; }
   }
   @media (max-width:370px) {
     .topbar header { gap:6px; padding-inline:8px; }
@@ -1112,7 +1131,7 @@ a.link {display: inline-block; max-width: 100%;}
     <div class="browse-actions">
       <button id="expandCategories" aria-controls="chips" aria-expanded="false" hidden>分类</button>
       <details id="organize">
-        <summary>整理</summary>
+        <summary><span>整理</span></summary>
         <div class="tool-menu">
           <div class="view-tools" id="viewTools"></div>
           <button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button>
@@ -1121,7 +1140,7 @@ a.link {display: inline-block; max-width: 100%;}
       </details>
     </div>
   </div>
-  <div class="category-rail">
+  <div class="category-rail" id="categoryRail">
     <div class="chips" id="chips" aria-label="片库分类"></div>
   </div>
   <div class="toolbar">
@@ -1138,6 +1157,7 @@ a.link {display: inline-block; max-width: 100%;}
   <div id="continue" hidden><div class="contitle">继续观看</div><div class="controw" id="controw"></div></div>
   <div id="contRead" hidden><div class="contitle">继续阅读</div><div class="controw" id="controwRead"></div></div>
   <section id="libraryUpdates" class="library-updates" aria-label="片库更新" hidden></section>
+  <h2 id="gridHeading" hidden>更多视频</h2>
   <div class="grid" id="grid"></div>
   <div id="mainLibraryPages" class="crawl-pagination" hidden><button type="button" class="btn plain" id="mainLibraryPrev" onclick="pageMainLibrary(-1)">上一页</button><span id="mainLibraryPage"></span><button type="button" class="btn plain" id="mainLibraryNext" onclick="pageMainLibrary(1)">下一页</button></div>
   <button class="btn plain" id="more" hidden onclick="loadMore()">加载更多</button>
@@ -1770,8 +1790,8 @@ function renderChips() {
   const [title, description] = headings[chip] || (sf ? [sf.name, "已关注创作者的内容与下载进度。"] : [catName(chip), "这一分类中的全部内容。"]);
   $(".workspace-controls").classList.toggle("browse-default", library && !query && !deviceFilter && !following && chip !== "active" && chip !== "failed");
   $("#workspaceTitle").textContent = query && library ? `搜索：${query}` : title;
-  $("#expandCategories").classList.toggle("filtered", library && chip !== "all");
-  $("#expandCategories").title = library && chip !== "all" ? title : "分类";
+  $("#organize").classList.toggle("filtered", library && chip !== "all");
+  $("#organize").title = library && chip !== "all" ? title : "";
   $("#workspaceDescription").textContent = query && library ? "搜索当前范围内的内容；清空搜索即可返回浏览。" : description;
   syncSearchControl();
 }
@@ -1824,7 +1844,7 @@ function downloadRetryLabel(j, compact = false) {
 }
 
 function card(j, clearableWatch = false) {
-  const a = j.analysis || {}, m = (j.media || [])[0];
+  const a = j.analysis || {}, m = j.media?.[clearableWatch ? j.watch.part : 0] || j.media?.[0];
   let over = "";
   if (ACTIVE.includes(j.status)) over = `<div class="state">${j.status === "queued" ? "排队中" : esc(STAGES[j.stage] || j.stage || "处理中")}${j.progress ? " " + j.progress.toFixed(0) + "%" : ""}${j.speed ? "<br>" + esc(j.speed) : ""}</div>
                       <div class="prog"><div style="width:${j.progress || 0}%"></div></div>`;
@@ -1851,11 +1871,15 @@ function card(j, clearableWatch = false) {
   if (w && w.done) over += `<span class="badge tr">已看完</span>`;
   else if (typeof libraryUpdateFor === 'function' && libraryUpdateFor(j.id)) over += `<span class="badge tr">新内容</span>`;
   else if (w && w.dur && w.pos >= 5) over += `<div class="watched"><div style="width:${Math.min(100, w.pos / w.dur * 100).toFixed(1)}%"></div></div>`;
+  const remaining = clearableWatch && w.dur > w.pos ? w.dur - w.pos : 0;
+  const info = clearableWatch
+    ? `<div class="resume-info"><b>已看 ${dur(w.pos)}</b>${remaining ? ' · 还剩 ' + dur(remaining) : ''}</div>`
+    : `<div class="meta">${meta}</div>${hit}`;
   const dismiss = clearableWatch ? `<button type="button" class="clear-watch" title="从继续观看移除" aria-label="从继续观看移除" onclick="event.stopPropagation(); dismissWatch(${j.id})">×</button>` : "";
   return `<div data-job="${Number(j.id)}" class="card${selected.has(j.id) ? " picked" : ""}${j.hidden ? " is-hidden" : ""}" onclick="${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ""})`}">
     ${dismiss}
     ${picking}<button type="button" class="cover cover-open" aria-label="${selecting ? '选择' : j.status==='done' ? '播放' : '查看'} ${esc(titleOf(j))}" onclick="event.stopPropagation();${selecting ? `togglePick(${j.id})` : `openWatch(${j.id}${timedHit ? `, ${h0.part}, ${h0.t}` : ''})`}">${cover}${badge}${parts}${over}</button>
-    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div><div class="meta">${meta}</div>${hit}${selecting || clearableWatch || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" title="加入稍后看" aria-label="＋ 稍后看" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
+    <div class="info"><div class="title">${hl(episodeOf(j) || titleOf(j))}</div>${info}${selecting || clearableWatch || j.privacy_editable === false ? '' : `<button type="button" class="link pc-quick" title="加入稍后看" aria-label="＋ 稍后看" onclick="event.stopPropagation(); saveForLater(${Number(j.id)})">＋ 稍后看</button>`}</div>
   </div>`;
 }
 
@@ -1935,9 +1959,13 @@ function render() {
       <div class="info"><div class="title">${esc(b.title)}</div><button class="card-open" type="button" aria-label="继续阅读 ${esc(b.title)}" onclick="event.stopPropagation();openReader(${Number(b.id)})">继续阅读</button><div class="meta">读到 ${pctStr(b.read.pct)} · ${esc(ago(b.read.at))}</div></div></div>`).join("");
   if ($("#controwRead").dataset.html !== readHtml) { $("#controwRead").innerHTML = readHtml; $("#controwRead").dataset.html = readHtml; }
   // Patch only the cards that changed, so covers don't reload and the page doesn't flash
-  const items = mixNotes ? [...(state.book_hits || []).map(b => ({b})),
+  const candidates = mixNotes ? [...(state.book_hits || []).map(b => ({b})),
                            ...[...jobs.map(j => ({j, t: j.created})), ...hits.map(n => ({n, t: n.created}))].sort((a, b) => b.t - a.t)]
                          : query || selecting ? jobs.map(j => ({j})) : seriesItems(jobs);
+  // Deduplicate after grouping so that opening a series still shows every episode.
+  const resumedIds = new Set(resume.map(j => j.id));
+  const items = candidates.filter(x => !x.j || !resumedIds.has(x.j.id));
+  $("#gridHeading").hidden = !resume.length || !items.length;
   const grid = $("#grid"), htmls = items.map(x => x.group ? seriesCard(x.group) : x.j ? card(x.j) : x.b ? bookGridCard(x.b) : noteGridCard(x.n)),
         ids = JSON.stringify(items.map(x => x.group ? "s:" + x.group.key : x.j ? x.j.id : x.b ? "b" + x.b.id : "n" + x.n.id));
   if (grid.dataset.ids !== ids) {
@@ -1950,7 +1978,7 @@ function render() {
   cardHtml = htmls;
   updateSelbar();
   $("#more").hidden = !state.more || list || !!query || !!(FOLDERS[chip] || LIBS[chip]);
-  $("#empty").hidden = items.length > 0 || list || !workspaceLoaded;
+  $("#empty").hidden = items.length > 0 || resume.length > 0 || list || !workspaceLoaded;
   const emptyTitle = query ? "没有找到匹配的内容" : chip === "active" ? "目前没有下载任务" : chip === "failed" ? "没有需要处理的内容" : chip !== "all" ? "这里还没有内容" : "从第一条收藏开始";
   const emptyDescription = query ? "试试更短的关键词，或清空搜索继续浏览。"
     : chip.startsWith("sub:") ? "这个 UP 主的内容会在列表获取后自动开始下载。"
@@ -3211,18 +3239,18 @@ async function openWatch(id, part = 0, t = 0) {
     <div id="introPanel" class="actions" hidden></div>
     <div class="watch-toolbar">
       ${j.privacy_editable !== false ? `<button class="btn plain" onclick="openPersonalCollections([${id}])">收藏</button>` : ''}
-      ${m && j.status === "done" ? `<button class="btn plain" onclick="openShares(${id})">分享</button>` : ""}
+      ${m && !casting ? `<label class="watch-speed">倍速<select aria-label="播放速度" id="watchSpeed">${[0.5,0.75,1,1.25,1.5,1.75,2].map(rate=>`<option value="${rate}" ${rate===1?'selected':''}>${rate}×</option>`).join('')}</select></label>` : ''}
       ${active || waitingDownloadRetry(j) ? `<button class="btn plain" onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
       ${["failed", "cancelled"].includes(j.status) ? `<button class="btn plain" onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
       ${m ? `<details id="playbackSettings" class="watch-tools"><summary>播放设置</summary><div class="watch-menu-body">
         ${!casting ? `<div class="watch-transport" role="group" aria-label="播放控制">
       <button type="button" data-skip="-10" aria-label="后退 10 秒">−10 秒</button>
       <button type="button" data-skip="10" aria-label="前进 10 秒">＋10 秒</button>
-      <label>倍速<select aria-label="播放速度" id="watchSpeed">${[0.5,0.75,1,1.25,1.5,1.75,2].map(rate=>`<option value="${rate}" ${rate===1?'selected':''}>${rate}×</option>`).join('')}</select></label>
     </div>` : ''}
         <div id="playbackVersions"></div><div id="videoPreview"></div><div id="playbackDiagnostics"></div>
       </div></details>` : ''}
       <details id="watchMore" class="watch-tools"><summary>更多</summary><div class="watch-menu-body">
+        ${m && j.status === "done" ? `<button class="btn plain" onclick="openShares(${id})">分享</button>` : ""}
         ${m && !m.audio && j.status === "done" ? `<section><h3>学习</h3><button onclick="openLearningMap(${id}, 'video', ${part})">学习导图</button></section>` : ""}
         ${m ? `<section><h3>投屏</h3>${airplayAvailable() ? '<button onclick="showAirPlay()">AirPlay</button>' : ''}<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button></section>` : ''}
         <section><h3>文件管理</h3>
@@ -3833,7 +3861,8 @@ function resetPrivateViews() {
   for (const id of ['grid','controw','chips','subs','weeklyBody','usageBody','askOut','learningResult']) {
     const el = $('#' + id); el.innerHTML = ''; el.dataset.html = ''; el.dataset.ids = '';
   }
-  $('#continue').hidden = true; $('#askGo').disabled = false;
+  $('#gridHeading').hidden = $('#continue').hidden = true;
+  $('#askGo').disabled = false;
   for (const id of ['weeklySheet','usageSheet','askSheet','learningSheet']) $('#' + id).hidden = true;
   cancelLearningPlan(); $('#learningError').hidden = true;
   if (typeof resetMainSearch === 'function') resetMainSearch();
@@ -5857,27 +5886,34 @@ function setupLibraryNavigation() {
     }
   }, true);
   const compact = matchMedia('(max-width: 700px)');
+  const wide = matchMedia('(min-width: 1024px)');
   const organize = $('#organize');
+  const categories = $('#categoryRail');
+  const libraryLinks = $('#libraryPages');
+  const controls = $('.workspace-controls');
   function placeActions() {
     const actions = $('#headerActions');
     if (compact.matches) $('#mobileActions').append(actions);
     else $('.right').prepend(actions);
+    if (wide.matches) $('#workspaceNav').after(libraryLinks);
+    else controls.prepend(libraryLinks);
+    if (compact.matches) $('#viewTools').before(categories);
+    else controls.after(categories);
     more.open = organize.open = false;
   }
   compact.addEventListener('change',placeActions);
+  wide.addEventListener('change',placeActions);
   placeActions();
   const collapse = () => {
     chips.classList.remove('expanded');
     expand.setAttribute('aria-expanded','false');
-    expand.textContent = compact.matches ? (expand.title || '分类') : '展开分类';
+    expand.textContent = '展开分类';
   };
   function updateRail() {
     if (chips.hidden) { collapse(); expand.hidden = true; return; }
-    if (compact.matches) {
-      expand.hidden = false;
-      if (!chips.classList.contains('expanded')) expand.textContent = expand.title || '分类';
-      return;
-    }
+    const label = organize.querySelector('summary span');
+    label.textContent = compact.matches ? (organize.title || '分类与排序') : '整理';
+    if (compact.matches) { expand.hidden = true; return; }
     if (!chips.classList.contains('expanded')) {
       expand.hidden = true;
       expand.hidden = chips.scrollWidth <= chips.clientWidth + 1;
@@ -5893,7 +5929,12 @@ function setupLibraryNavigation() {
     else { chips.classList.add('expanded'); expand.textContent = '收起分类'; expand.setAttribute('aria-expanded','true'); }
   };
   chips.addEventListener('click', event => {
-    if (event.target.closest('.chip')) { collapse(); updateRail(); }
+    if (!event.target.closest('.chip')) return;
+    if (organize.open) {
+      organize.open = false;
+      organize.querySelector('summary').focus({preventScroll:true});
+    }
+    collapse(); updateRail();
   });
   new MutationObserver(updateRail).observe(chips,{childList:true,attributes:true,attributeFilter:['hidden']});
   window.addEventListener('resize', () => { collapse(); updateRail(); });
