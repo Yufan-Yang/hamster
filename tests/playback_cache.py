@@ -86,6 +86,18 @@ class PlaybackCacheTests(unittest.TestCase):
         probe=subprocess.run(['ffprobe','-v','error','-show_streams','-of','json',str(output)],check=True,capture_output=True,text=True,timeout=30)
         self.assertEqual({s['codec_name'] for s in json.loads(probe.stdout)['streams']},{'h264','aac'})
         self.assertEqual(hashlib.sha256(mkv.read_bytes()).hexdigest(),before)
+    def test_uncached_aac_listening_copies_audio_packets_without_reencoding(self):
+        with patch.object(media_metadata, 'read_cached', return_value=None):
+            output = library.remux_for_browser(self.source, listen=True)
+        def packets(path):
+            args = ['ffprobe','-v','error','-select_streams','a:0','-show_packets',
+                    '-show_data_hash','sha256','-show_entries','packet=data_hash','-of','json',str(path)]
+            result = subprocess.run(args,capture_output=True,text=True,check=True,timeout=15)
+            return [packet['data_hash'] for packet in json.loads(result.stdout)['packets']]
+        original = packets(self.source)
+        self.assertTrue(original)
+        self.assertEqual(packets(output), original)
+
     def test_audio_mode_uses_a_separate_guarded_seekable_track(self):
         item = self.alice.get('/api/jobs',query_string={'only':1,'ids':self.jid}).json['jobs'][0]['media'][0]
         url = item['src'] + '&listen=1'

@@ -671,6 +671,15 @@ def remux_for_browser(path: Path, expected=None, beat=lambda *_: None, *, listen
             cmd=['nice','-n','10','ffmpeg','-nostdin','-y','-v','error','-protocol_whitelist','file,pipe','-i','/dev/fd/'+str(source['fd'])]
             cmd+=['-vn','-map','0:a:0'] if audio_only else ['-map','0:v:0','-map','0:a:0?','-c:v','copy']
             info=media_metadata.read_cached(path)
+            if listen and info is None:
+                # After a disk migration the versioned probe cache starts cold.
+                # Inspect here in the worker so AAC can be copied without encoding.
+                try:
+                    _, probe = media_metadata.inspect_file(path, source['version'], timeout=10)
+                    info = media_metadata.normalize_probe(probe, source['size'])
+                except media_metadata.MediaMetadataError:
+                    # Keep the normal AAC conversion fallback for unknown codecs.
+                    media_metadata.ensure_unchanged(source, path)
             acodec=info['audio'][0]['codec'] if info and info['audio'] else None
             copy_audio = acodec == 'aac' or (not listen and acodec == 'mp3')
             cmd += ['-c:a','copy'] if copy_audio else ['-c:a','aac','-b:a','160k' if listen else '192k']
