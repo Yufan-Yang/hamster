@@ -86,6 +86,7 @@ node --check static/sources.js
 node --check static/ai_activity.js
 node --check static/intro.js
 node --check static/player_series.js
+node --check static/background_audio.js
 node --check static/learning_map.js
 node --check static/library_updates.js
 node --check static/steward.js
@@ -96,6 +97,7 @@ for test in main_schema_bridge bili_share_parts parts_and_next cookie_store spee
   sudo -u grabber "$APP/venv/bin/python" "tests/$test.py"
 done
 sudo -u grabber "$APP/venv/bin/python" tests/player_actions_browser.py
+sudo -u grabber "$APP/venv/bin/python" tests/background_audio_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/parts_next_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/classic_home_browser.py
 sudo -u grabber "$APP/venv/bin/python" tests/devices_browser.py

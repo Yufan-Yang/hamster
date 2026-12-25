@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='private-assets-browser-') as folder:
             assert page.locator('#libraryQueryWorkspace img[data-private-image]').first.get_attribute('src').startswith('blob:')
             report['checks']['e_view_private_blob_decodes']=True
             page.get_by_role('button',name='批量选择',exact=True).click();page.get_by_role('button',name='选择所有匹配项（1 项）',exact=True).click();page.get_by_role('button',name='核对范围',exact=True).click();page.wait_for_function('!!libraryQueryView.selection.review && !libraryQueryView.selection.busy')
-            page.locator('[data-lq-id] .lq-open').first.click()
+            page.locator('[data-lq-id] .lq-cover-open').first.click()
             page.wait_for_function('watching?.private_view && document.querySelector("#watchBody video")?.poster.startsWith("blob:")')
             page.wait_for_function('navigator.mediaSession?.metadata?.artwork[0]?.src.startsWith("blob:")')
             report['checks']['private_player_poster_and_os_artwork_use_authenticated_blobs']=True

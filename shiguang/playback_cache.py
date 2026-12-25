@@ -201,13 +201,13 @@ def prepare(task, beat):
     return {'signature': build(path, task['payload']['signature'], beat), 'ready': True}
 
 
-def request_remux(entry):
+def request_remux(entry, *, listen=False):
     """Deduplicate across references to the same source. Never wait for the encoder."""
     version = entry['version']
-    out = library.PLAY_CACHE / (version + '.mp4')
+    out = library.browser_cache_path(version, listen)
     if out.is_file():
         return out, 'ready'
-    target = 'mp4-v1:' + version
+    target = ('listen-v1:' if listen else 'mp4-v1:') + version
     prior = core.q("SELECT state FROM tasks WHERE kind='browser_remux' AND target=?", (target,), one=True)
     if prior and prior['state'] == 'failed':
         return None, 'failed'
@@ -216,7 +216,7 @@ def request_remux(entry):
             return out, 'ready'
         board.publish('browser_remux', target, 45, force=bool(prior), payload={
             'job': entry['jid'], 'part': entry['part'], 'signature': version,
-            'title': '准备浏览器播放版本'})
+            'title': '准备后台播放音轨' if listen else '准备浏览器播放版本', 'listen':listen})
     return None, 'pending'
 
 
@@ -234,7 +234,8 @@ def prepare_remux(task, beat):
                     continue
         except media_metadata.MediaMetadataError:
             continue
-        if not library.remux_for_browser(Path(name), payload['signature'], beat):
+        listen = payload.get('listen') is True
+        if not library.remux_for_browser(Path(name), payload['signature'], beat, listen=listen):
             raise ValueError('无法生成浏览器播放版本')
         return {'ready': True}
     raise ValueError('原文件已变更')

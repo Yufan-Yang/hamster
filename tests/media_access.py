@@ -36,6 +36,7 @@ class MediaAccessTests(unittest.TestCase):
         response=guest.get(item['src']);self.assertEqual(response.status_code,200);response.close()
         self.assertEqual(self.alice.post('/api/privacy/lock',headers=headers).status_code,204)
         self.assertEqual(guest.get(item['src']).status_code,404)
+        self.assertEqual(guest.head(item['src']+'&listen=1').status_code,404)
         self.assertEqual(self.alice.get(item['src']).status_code,404)
     def test_old_legacy_signature_is_not_an_unlock(self):
         self.reveal();old=library.media_token(self.jid,0)

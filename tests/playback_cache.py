@@ -86,6 +86,38 @@ class PlaybackCacheTests(unittest.TestCase):
         probe=subprocess.run(['ffprobe','-v','error','-show_streams','-of','json',str(output)],check=True,capture_output=True,text=True,timeout=30)
         self.assertEqual({s['codec_name'] for s in json.loads(probe.stdout)['streams']},{'h264','aac'})
         self.assertEqual(hashlib.sha256(mkv.read_bytes()).hexdigest(),before)
+    def test_audio_mode_uses_a_separate_guarded_seekable_track(self):
+        item = self.alice.get('/api/jobs',query_string={'only':1,'ids':self.jid}).json['jobs'][0]['media'][0]
+        url = item['src'] + '&listen=1'
+        guest = core.app.test_client()
+        self.assertEqual(guest.head(f'/play/{self.jid}/0?listen=1').status_code,404)
+        for _ in range(2):
+            self.assertEqual(guest.head(url).status_code,202)
+        tasks = core.q("SELECT * FROM tasks WHERE kind='browser_remux'")
+        self.assertEqual(len(tasks),1)
+        task = board.claim_task('listen-qa',['browser_remux'])
+        self.assertTrue(task['payload']['listen'])
+        board.run_claimed(task,'listen-qa')
+        response = guest.get(url)
+        self.assertEqual((response.status_code,response.mimetype),(200,'audio/mp4'))
+        output = self.media / 'verified-audio.m4a'
+        output.write_bytes(response.data)
+        response.close()
+        info = subprocess.run(['ffprobe','-v','error','-show_streams','-of','json',str(output)],
+                              capture_output=True,text=True,check=True,timeout=20)
+        streams = json.loads(info.stdout)['streams']
+        self.assertEqual([s['codec_type'] for s in streams],['audio'])
+        self.assertEqual(streams[0]['codec_name'],'aac')
+        partial = guest.get(url,headers={'Range':'bytes=0-19'})
+        self.assertEqual((partial.status_code,partial.data),(206,output.read_bytes()[:20]))
+        partial.close()
+        video = guest.get(item['src'])
+        self.assertEqual(video.data, self.source.read_bytes())
+        self.assertEqual(hashlib.sha256(video.data).hexdigest(), self.original)
+        video.close()
+        self.source.write_bytes(b'new revision')
+        self.assertEqual(guest.head(url).status_code,404)
+
     def test_task_handler_is_registered_in_fresh_task_process_import(self):
         result=subprocess.run([sys.executable,'-c',"from shiguang import main,board;assert 'prepare_playback' in board.TASK_KINDS"],cwd=Path(__file__).resolve().parents[1],env={**os.environ,'STATE_DIR':str(self.path/'child-state'),'DB_PATH':str(self.path/'child.db'),'MEDIA_ROOT':str(self.media),'COMPUTE_TOKEN':'qa-only'},capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)

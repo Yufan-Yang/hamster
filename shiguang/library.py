@@ -650,24 +650,32 @@ def remux_lock(out: Path):
         yield
 
 
-def remux_for_browser(path: Path, expected=None, beat=lambda *_: None):
+def browser_cache_path(version, listen=False):
+    # Keep the .mp4 suffix so both variants share the existing LRU and file locks.
+    return PLAY_CACHE / (version + ('.listen.mp4' if listen else '.mp4'))
+
+
+def remux_for_browser(path: Path, expected=None, beat=lambda *_: None, *, listen=False):
     from . import board
     import time
     from . import media_metadata
     with media_metadata.source_file(path) as source:
         if expected and source['version'] != expected: return None
-        out = PLAY_CACHE / (source['version']+'.mp4')
+        out = browser_cache_path(source['version'], listen)
         if out.exists():return out
         with remux_lock(out):
             if out.exists():return out
             PLAY_CACHE.mkdir(parents=True, exist_ok=True)
-            audio_only=path.suffix.lower() in AUDIO_EXT
+            audio_only=listen or path.suffix.lower() in AUDIO_EXT
             tmp=out.with_suffix('.part.mp4')
             cmd=['nice','-n','10','ffmpeg','-nostdin','-y','-v','error','-protocol_whitelist','file,pipe','-i','/dev/fd/'+str(source['fd'])]
             cmd+=['-vn','-map','0:a:0'] if audio_only else ['-map','0:v:0','-map','0:a:0?','-c:v','copy']
             info=media_metadata.read_cached(path)
             acodec=info['audio'][0]['codec'] if info and info['audio'] else None
-            cmd+=['-c:a','copy'] if acodec in ('aac','mp3') else ['-c:a','aac','-b:a','192k']
+            copy_audio = acodec == 'aac' or (not listen and acodec == 'mp3')
+            cmd += ['-c:a','copy'] if copy_audio else ['-c:a','aac','-b:a','160k' if listen else '192k']
+            if listen:
+                cmd += ['-map_metadata', '-1', '-map_chapters', '-1', '-sn', '-dn']
             cmd+=['-movflags','+faststart',str(tmp)]
             try:
                 deadline = time.monotonic() + 1800

@@ -2721,16 +2721,17 @@ def play(jid, n):
     if not m:
         return thumbnail_access.denied()
     path = Path(m["path"])
-    if path.suffix.lower() in library.BROWSER_DIRECT:
+    listen = request.args.get('listen') == '1'
+    if not listen and path.suffix.lower() in library.BROWSER_DIRECT:
         try:return media_access.send(path,m['_access'])
         except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
     # Browsers can't open MKV/AVI/TS (or APE/WMA): repackage once as MP4 into a cache and serve that with
     # Range support (iPhones refuse video without it). Video is copied; only odd audio gets re-encoded.
     from . import playback_cache
-    try:cached,state=playback_cache.request_remux(m['_access'])
+    try:cached,state=playback_cache.request_remux(m['_access'], listen=listen)
     except (OSError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
     if cached:
-        try:return media_access.send(cached,m['_access'],mime='video/mp4')
+        try:return media_access.send(cached,m['_access'],mime='audio/mp4' if listen else 'video/mp4')
         except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
     response = jsonify(state=state)
     response.status_code = 202 if state == 'pending' else 415

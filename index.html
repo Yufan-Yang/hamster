@@ -1059,6 +1059,31 @@ a.link {display: inline-block; max-width: 100%;}
     .topbar .right .avatar { width:36px; }
     #libraryPages button, #organize summary, .browse-actions #expandCategories, .workspace-controls .lq-workspace [data-lq-entry] { font-size:13px; padding:0 3px; }
   }
+  #watch:not(.listening-dock) :is(#listenExpand,#listenStop) { display:none; }
+  #watch .wbar #listenMinimize { margin-left:auto; }
+  #listenStatus, .listen-row { padding:10px 12px; background:var(--panel); font:14px/1.6 system-ui,sans-serif; }
+  #listenStatus button, .listen-row button { min-height:44px; margin-left:12px; }
+  #watch.listening-dock {
+    inset:auto 12px max(12px,env(safe-area-inset-bottom)) auto; width:min(440px,calc(100% - 24px));
+    height:auto; max-height:45dvh; overflow:auto; border:2px solid var(--ink); box-shadow:3px 3px var(--ink);
+  }
+  #watch.listening-dock .wbar { padding:0 10px; gap:10px; }
+  #watch.listening-dock .wbar > :not(#listenExpand,#listenStop),
+  #watch.listening-dock :is(#castNotice,#playerSeries,.watch-main > :not(.stage,#nextEpisode),.stage > :not(audio)) { display:none; }
+  #watch.listening-dock #listenExpand { flex:1; min-width:0; text-align:left; text-overflow:ellipsis; overflow:hidden; font-weight:600; }
+  #watch.listening-dock #listenStop { width:44px; font-size:22px; }
+  #watch.listening-dock :is(#watchBody,#watchLayout,.watch-main,.stage,#stage audio) {
+    display:block; position:static; width:100%; height:auto; min-height:0; max-height:none;
+    aspect-ratio:auto; margin:0; padding:0; border:0; box-shadow:none; background:var(--panel);
+  }
+  #watch.listening-dock #stage audio { height:56px; }
+  #watch.listening-dock .wbar { position:static; }
+  #watch.listening-dock .watch-main { max-width:none; }
+  #watchBody .watch-menu-body #listenToggle { display:block; margin:0 0 8px; }
+  body.listening-active main { padding-bottom:154px; }
+  @media(max-width:1023px) {
+    #watch.listening-dock { bottom:calc(60px + env(safe-area-inset-bottom)); }
+  }
 </style>
 </head>
 <body>
@@ -1370,7 +1395,11 @@ a.link {display: inline-block; max-width: 100%;}
 
 <!-- watch -->
 <div id="watch" hidden>
-  <div class="wbar"><button onclick="leaveWatch()" aria-label="返回">‹ 返回</button><b id="watchOrigin">片库</b></div>
+  <div class="wbar"><button onclick="leaveWatch()" aria-label="返回">‹ 返回</button><b id="watchOrigin">片库</b>
+    <button id="listenMinimize" onclick="compactListening(true)" hidden>收起</button>
+    <button id="listenExpand" onclick="compactListening(false)" aria-label="展开播放器"></button>
+    <button id="listenStop" onclick="closeWatch()" aria-label="关闭后台播放">×</button>
+  </div>
   <div class="castNotice" id="watchCastNotice" hidden></div>
   <div class="wrap" id="watchBody"></div>
 </div>
@@ -3153,10 +3182,11 @@ async function prepareBrowserPlayback(el, playback) {
   if (current()) status.textContent = "暂时无法确认准备进度，请稍后重新打开。";
 }
 
-async function openWatch(id, part = 0, t = 0) {
+async function openWatch(id, part = 0, t = 0, handoff = null) {
+  if (handoff && (watching !== handoff.from || casting || handoff.job.id !== id || watching.part !== part)) return;
   const openEpoch = ++watchOpenEpoch, owner = storageOwner;
   if (!watching || $('#watch').hidden) watchReturnContext = {focus:document.activeElement,owner,privacy:privateViewEpoch,chip,query,sort:videoSort,y:window.scrollY,id};
-  let item = state.jobs.find(x => x.id === id);
+  let item = handoff?.job || state.jobs.find(x => x.id === id);
   const privacyEpoch = typeof privateViewEpoch === 'undefined' ? 0 : privateViewEpoch;
   const searchEpoch = typeof mainSearchEpoch === 'undefined' ? 0 : mainSearchEpoch;
   const searchContext = query && item?.hits?.length ? {q: query, mode: typeof mainSearchMode === 'function' ? mainSearchMode() : '',
@@ -3165,7 +3195,7 @@ async function openWatch(id, part = 0, t = 0) {
     && privacyEpoch === (typeof privateViewEpoch === 'undefined' ? 0 : privateViewEpoch)
     && (!searchContext || searchEpoch === (typeof mainSearchEpoch === 'undefined' ? 0 : mainSearchEpoch)
       && searchContext.q === query && searchContext.mode === (typeof mainSearchMode === 'function' ? mainSearchMode() : ''));
-  if (!item || item.compact || searchContext || item.media?.some(m => m.file_version || m.original_src)) {
+  if (!handoff && (!item || item.compact || searchContext || item.media?.some(m => m.file_version || m.original_src))) {
     try {
       const response = await fetch(`/api/jobs?${searchContext ? 'mode=exact&' : ''}only=1&ids=${id}&detail=1`);
       if (response.status === 403 && stillCurrent() && typeof clearMainSearchPermission === 'function') { clearMainSearchPermission('播放权限已变化，请重新解锁或登录'); return; }
@@ -3186,24 +3216,28 @@ async function openWatch(id, part = 0, t = 0) {
     } catch(e) {if (stillCurrent()) toast('视频详情加载失败，请重试');return;}
   }
   const explicitTime = arguments.length >= 3;
-  const j = state.jobs.find(x => x.id === id); if (!j) return;
-  if (explicitTime && (!validSearchHit({part, t}) || !(j.media || [])[part]
+  const j = handoff?.job || state.jobs.find(x => x.id === id); if (!j) return;
+  if (!handoff && explicitTime && (!validSearchHit({part, t}) || !(j.media || [])[part]
       || Number(j.media[part].duration) > 0 && t > Number(j.media[part].duration))) {
     toast('这个原文位置已不可用，请重新搜索后打开'); return;
   }
+  const continueListening = !handoff && watching?.listening && !casting && !watching.private_view && watching.id === id;
   stopMedia();  // re-rendering (another part, a retry...) must not leave the old player sounding
   // opened from the list (not from a search hit or a part button): carry on where you left off, on any device
   const w = j.watch, resumed = arguments.length < 2 && w && !w.done && w.pos >= 5 && (j.media || [])[w.part];
   if (resumed) { part = w.part; t = w.pos; toast(`从 ${dur(w.pos)} 接着播放`); }
   if (arguments.length < 2 && casting && casting.id === id) { part = casting.part; t = casting.position; }
   const playback = watching = {id, part, secs: 0, resumeDismissal: w?.resume_dismissal,private_view:!!(privacyToken && state.privacy?.revealed)};
-  const a = j.analysis || {}, media = j.media || [], m = media[part];
+  const a = j.analysis || {}, media = j.media || [], original = media[part];
+  playback.switchPosition = t;
+  const listening = playback.listening = !!(original && !original.audio && !casting && (handoff?.listening ?? continueListening));
+  const m = listening ? {...original, audio:true, src:listenURL(original.src), needs_remux:!handoff} : original;
   let stage;
   if (m) {
     // Audio: cover (or a note) fills the frame, controls sit along its bottom edge like a video player
     stage = m.audio
       ? `<div class="stage audio" id="stage">${j.thumb ? `<img ${thumbnailAttributes(id)} alt="">` : `<div class="note-big">♪</div>`}
-           <audio ${casting ? 'preload="none"' : 'controls autoplay'} ${m.needs_remux ? "data-remux" : "src"}="${m.src}${t ? "#t=" + t.toFixed(1) : ""}"></audio><div class="castOverlay" id="castOverlay" hidden></div></div>`
+           <audio ${casting ? 'preload="none"' : handoff?.paused ? 'controls preload="metadata"' : 'controls autoplay'} ${m.needs_remux ? "data-remux" : "src"}="${m.src}${t ? "#t=" + t.toFixed(1) : ""}"></audio><div class="castOverlay" id="castOverlay" hidden></div></div>`
       : `<div class="stage" id="stage">${videoTag(j, m, t)}<div class="castOverlay" id="castOverlay" hidden></div></div>`;
     if (!m.audio && ["vp9", "av1"].includes(m.vcodec) && /iPhone|iPad/.test(navigator.userAgent))
       stage += `<div class="warn">这个视频是 ${m.vcodec.toUpperCase()} 格式，部分 iPhone 放不了，可以用支持该编码的播放器观看。</div>`;
@@ -3232,6 +3266,8 @@ async function openWatch(id, part = 0, t = 0) {
       <div class="toggle expand">…展开</div>
     </div>` : "";
   $("#watchBody").innerHTML = `<div id="watchLayout" class="watch-layout"><div class="watch-main">${stage}
+    ${m && !casting ? '<div id="listenStatus" role="status" hidden></div>' : ''}
+    ${listening ? '<div class="listen-row"><b>后台听</b><button class="link" id="backToVideo">切回视频</button></div>' : ''}
     <div id="nextEpisode" role="status" hidden></div>
     <div class="wtitle">${hl(episodeOf(j) || titleOf(j))}</div>
     ${episodeOf(j) ? `<div class="wsub">${hl(titleOf(j))}</div>` : ""}
@@ -3244,6 +3280,7 @@ async function openWatch(id, part = 0, t = 0) {
       ${active || waitingDownloadRetry(j) ? `<button class="btn plain" onclick="act(${id},'cancel')">${waitingDownloadRetry(j) ? '取消自动重试' : '取消下载'}</button>` : ""}
       ${["failed", "cancelled"].includes(j.status) ? `<button class="btn plain" onclick="act(${id},'retry')">${waitingDownloadRetry(j) ? '立即重试' : '重试'}</button>` : ""}
       ${m ? `<details id="playbackSettings" class="watch-tools"><summary>播放设置</summary><div class="watch-menu-body">
+        ${!casting && !original.audio && !listening && original.src?.startsWith('/play/') ? '<button type="button" class="btn plain" id="listenToggle">后台听</button>' : ''}
         <label class="autoplay-option" id="autoplayOption" hidden>
           <input type="checkbox" id="autoplaySeries" onchange="toggleSeriesAutoplay(this.checked)">当前合集连播
         </label>
@@ -3284,17 +3321,17 @@ async function openWatch(id, part = 0, t = 0) {
   $("#watch").hidden = false;
   document.body.style.overflow = "hidden";
   updateWatchStatus();
-  if (m) setupMediaSession(j);
   loadSimilar(id);
   loadPointTimes(id);
   if (typeof startRecap === 'function') startRecap(j,part,resumed);
   const el = $("#watchBody video, #watchBody audio");
   if (el) {
-    el.addEventListener('error', () => fallbackBrowserVideo(el, m, t));
+    if (!casting) { try { setupMediaSession(j); } catch (_) {} }
+    if (!listening) el.addEventListener('error', () => fallbackBrowserVideo(el, m, t));
     for (const track of el.textTracks) track.mode = "disabled";
-    if (m && typeof setupVideoPreview === "function") setupVideoPreview(el,m,playback);
+    if (m && !listening && typeof setupVideoPreview === "function") setupVideoPreview(el,m,playback);
     if (m && typeof observePlayback === "function") observePlayback(el,m,playback,t);
-    if (m) setupVersions(el,m,playback);
+    if (m && !listening) setupVersions(el,m,playback);
     if (el.dataset.remux && !casting) prepareBrowserPlayback(el, playback);
     el.addEventListener("play", () => { if (casting) el.pause(); });
     // the volume you set carries over to the next video (this browser; iPhones have only the hardware buttons)
@@ -3302,6 +3339,20 @@ async function openWatch(id, part = 0, t = 0) {
       const vol = JSON.parse(localStorage.getItem("playerVolume") || "null");
       if (vol) { el.volume = Math.min(1, Math.max(0, +vol.volume || 0)); el.muted = !!vol.muted; }
     } catch (e) {}
+    if (handoff) {
+      try { el.volume = handoff.volume; el.muted = handoff.muted; } catch (_) {}
+      el.defaultPlaybackRate = el.playbackRate = handoff.rate;
+      const setPosition = () => {
+        if (watching !== playback || !el.isConnected) return;
+        if (t && isFinite(el.duration) && t < el.duration) el.currentTime = t;
+        el.defaultPlaybackRate = el.playbackRate = handoff.rate;
+      };
+      if (el.readyState) setPosition(); else el.addEventListener('loadedmetadata',setPosition,{once:true});
+      if (handoff.paused) { el.autoplay = false; el.pause(); }
+      else el.play().catch(error => {
+        if (watching === playback && error.name === 'NotAllowedError') toast('请点播放继续');
+      });
+    }
     el.addEventListener("volumechange", () => {
       try { localStorage.setItem("playerVolume", JSON.stringify({volume: el.volume, muted: el.muted})); } catch (e) {}
     });
@@ -3314,7 +3365,7 @@ async function openWatch(id, part = 0, t = 0) {
       if (Date.now() - last > 10000) { last = Date.now(); saveWatch(); }
     });
     el.addEventListener("seeking", () => { lastT = null; });
-    el.addEventListener("pause", () => saveWatch());
+    el.addEventListener("pause", () => { if (watching === playback) saveWatch(); });
     el.addEventListener("ended", () => {
       if (watching !== playback) return;
       saveWatch(true);
@@ -3329,6 +3380,14 @@ async function openWatch(id, part = 0, t = 0) {
   }
   renderCastNotice();
   if (typeof setupIntro === 'function') setupIntro(j, part, m, {explicit: explicitTime});
+  if (el && !casting) {
+    if (typeof bindSystemPlayback === 'function') bindSystemPlayback(el,playback);
+    if (typeof setupListening === 'function') setupListening(j,original,playback,el);
+    if (el.tagName === 'AUDIO') {
+      $('#listenMinimize').hidden = false;
+      $('#listenExpand').textContent = playback.private_view ? '返回播放页' : episodeOf(j) || titleOf(j);
+    }
+  }
   if (typeof setupPlayerSeries === 'function') setupPlayerSeries(j);
   if (typeof setupSeriesAutoplay === 'function') setupSeriesAutoplay(j, playback, el);
 }
@@ -3498,6 +3557,12 @@ function seekTo(id, part, t) {
 /* ---------- player ----------
    Only one media element ever exists; re-rendering or closing stops it first, so two sounds can't play at once. */
 function stopMedia() {
+  watching?.stopListen?.();
+  watching?.stopSystem?.();
+  $('#watch')?.classList.remove('listening-dock');
+  document.body.classList.remove('listening-active');
+  if ($('#listenMinimize')) $('#listenMinimize').hidden = true;
+  if ($('#listenExpand')) $('#listenExpand').textContent = '';
   if (typeof cancelNextEpisode === 'function') cancelNextEpisode();
   watching?.stopHealth?.();
   if (typeof stopRecap === 'function') stopRecap();
@@ -3506,7 +3571,13 @@ function stopMedia() {
   document.querySelectorAll("#watchBody video, #watchBody audio").forEach(el => { el.pause(); el.removeAttribute("src"); el.load(); });
 }
 function setupMediaSession(j) {
-  if (!("mediaSession" in navigator)) return;
+  if (!navigator.mediaSession || typeof MediaMetadata !== 'function') return;
+  if (watching?.private_view && watching.listening) {
+    const generic = {title:'私密播放'};
+    if (typeof privateMediaArtwork === 'function' && privateMediaArtwork(j.id,generic,false)) return;
+    navigator.mediaSession.metadata = new MediaMetadata(generic);
+    return;
+  }
   const descriptor={title:titleOf(j),artist:(j.analysis || {}).creator || '拾光'};
   if(typeof privateMediaArtwork==='function' && privateMediaArtwork(j.id,descriptor,!!j.thumb))return;
   navigator.mediaSession.metadata = new MediaMetadata({...descriptor,
@@ -3770,6 +3841,7 @@ function closeWatch() {
   }
   ++watchOpenEpoch;
   if (typeof stopPlayerSeries === 'function') stopPlayerSeries();
+  if ($('#watch').classList.contains('listening-dock')) watchReturnContext = null;
   stopMedia();
   watching = null; document.body.style.overflow = "";
   const back = watchReturnContext; watchReturnContext = null;
@@ -5978,7 +6050,7 @@ function setupLibraryNavigation() {
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && more.open) {event.preventDefault(); event.stopImmediatePropagation(); dismissTools();}
-    if (watching && !rd.id && !visibleModals().length && !event.defaultPrevented &&
+    if (watching && !$('#watch').classList.contains('listening-dock') && !rd.id && !visibleModals().length && !event.defaultPrevented &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         (event.target === document.body || event.target === $('#watch') || event.target === $('#watch .wbar button'))) {
       const media = $('#stage video, #stage audio');
@@ -6035,6 +6107,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/ai_activity.js?v=20261024-v2"></script>
 <script defer src="/static/health_monitor.js?v=20261115-v1"></script>
 <script defer src="/static/video_preview.js?v=20261213-clean"></script>
+<script defer src="/static/background_audio.js?v=20261226-a1"></script>
 <script defer src="/static/playback_health.js?v=20261213-clean"></script>
 <script defer src="/static/playback_assist.js?v=20261115-v1"></script>
 <script defer src="/static/steward.js?v=20261226-parts"></script>
