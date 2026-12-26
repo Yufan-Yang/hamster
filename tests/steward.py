@@ -170,6 +170,20 @@ class StewardTests(unittest.TestCase):
         for k in ('duration', 'language', 'speech_stamp', 'speech_context'):
             self.assertEqual(payload[k], expected[k])
 
+    def test_no_usable_speech_does_not_requeue_the_same_file_automatically(self):
+        jid, _ = self.media()
+        self.policy(automatic=True)
+        with patch.object(library, 'duration_of', return_value=93):
+            self.assertEqual(steward.scan(self.owner, apply=True)['dispatched'], 1)
+            core.q("UPDATE tasks SET state='done',result=? WHERE kind='transcribe'",
+                   (json.dumps({'skipped': 'no usable speech'}),))
+            core.q('UPDATE media_steward_actions SET created=?', (time.time() - steward.COOLDOWN - 1,))
+            item = self.item(jid)
+            action = next(a for a in item['plan'] if a['kind'] == 'transcribe')
+            opts = steward.policy(self.owner)
+            self.assertFalse(steward.dispatch(self.owner, item, action, opts, automatic=True))
+            self.assertTrue(steward.dispatch(self.owner, item, action, opts, automatic=False))
+
     def test_failed_task_is_not_blindly_reset(self):
         jid, _ = self.media()
         steward.scan(self.owner, apply=True)

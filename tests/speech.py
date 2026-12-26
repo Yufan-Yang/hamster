@@ -58,6 +58,48 @@ class SpeechRecords(unittest.TestCase):
     def save(self):
         return speech.save_result(self.task, self.result, self.media)
 
+    def no_speech(self):
+        self.result.update(pipeline='speech-v2-6', cues=[], segments=[], speakers=[])
+        self.result['quality'].update(coverage='unrecognized', words=0, speech_windows=0, vad_seconds=0)
+
+    def test_explicit_skip_keeps_confirmed_subtitles_and_index(self):
+        self.save()
+        before = self.subtitle.read_bytes()
+        state = lambda: tuple(core.q('SELECT analysis,speech,transcript FROM jobs', one=True))
+        row = state()
+        self.no_speech()
+        self.assertEqual(self.save()['skipped'], 'no usable speech')
+        self.assertEqual(self.subtitle.read_bytes(), before)
+        self.assertEqual(state(), row)
+        self.assertEqual(core.q('SELECT COUNT(*) FROM seg', one=True)[0], 2)
+        self.assertNotIn('lines', self.drop.call_args.args[1])
+
+    def test_explicit_skip_only_records_an_observation(self):
+        self.subtitle.unlink()
+        self.no_speech()
+        with self.assertRaises(ValueError):
+            speech.validate(self.result, 30)
+        self.assertEqual(self.save()['skipped'], 'no usable speech')
+        self.assertFalse(self.subtitle.exists())
+        row = core.q('SELECT analysis,speech,transcript FROM jobs', one=True)
+        self.assertFalse(json.loads(row['speech'] or '{}'))
+        self.assertFalse(row['transcript'])
+        self.assertEqual(json.loads(row['analysis'])['speech']['0']['quality']['coverage'], 'unrecognized')
+        self.assertEqual(core.q('SELECT COUNT(*) FROM seg', one=True)[0], 0)
+        self.publish.assert_not_called()
+        self.schedule.assert_not_called()
+
+    def test_blank_or_inconsistent_results_still_fail(self):
+        for fields in ({'coverage': 'sparse'}, {'words': 1}, {'speech_windows': 1},
+                       {'vad_seconds': -1}, {'speech_windows': 3, 'vad_seconds': .25},
+                       {'speech_windows': 2, 'vad_seconds': 7.5}, {'sample_clock_frames': 1}):
+            self.no_speech()
+            self.result['quality'].update(fields)
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                self.save()
+        self.drop.assert_not_called()
+        self.assertEqual(self.subtitle.read_bytes(), b'original subtitles')
+
     def test_typed_record_srt_and_manual_summary(self):
         self.save()
         self.assertIn('[Speaker B] B的观点', self.subtitle.read_text())

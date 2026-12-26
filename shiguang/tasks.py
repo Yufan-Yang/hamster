@@ -3,6 +3,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import requests
@@ -561,6 +562,96 @@ def pi_save_frames(task, beat):
     return {"kept": len(res.get("frames") or [])}
 
 
+_CPU_VAD = {"min_silence_duration_ms": 500, "speech_pad_ms": 120}
+_CPU_TIMING = "words-v1"
+
+
+def _cpu_words(segment):
+    """Take lexical boundaries from Whisper, punctuation and spacing from the original text."""
+    text = segment.text.strip()
+    if not any(c.isalnum() for c in text):
+        return []
+    words = getattr(segment, "words", None)
+    if not words:
+        # Older decoders may only return a segment. Never guess word times across a pause.
+        if 0 < segment.end - segment.start <= 2:
+            return [[segment.start, segment.end, text]]
+        raise ValueError("缺少字幕词级时间，保留已有字幕")
+    pieces, cursor = [], 0
+    for word in words:
+        token = word.word.strip()
+        if not any(c.isalnum() for c in token):
+            continue
+        pos = text.find(token, cursor)
+        if pos < 0 or any(c.isalnum() for c in text[cursor:pos]):
+            raise ValueError("字幕与词级时间不匹配，保留已有字幕")
+        gap = text[cursor:pos]
+        if pieces:
+            # Keep a detached comma with the previous word and an opening quote with the next.
+            suffix = re.sub(r"[\s“‘「『【《（(\[]+$", "", gap)
+            pieces[-1][2] += suffix
+            gap = gap[len(suffix):]
+        pieces.append([word.start, word.end, gap + token])
+        cursor = pos + len(token)
+    if not pieces or any(c.isalnum() for c in text[cursor:]):
+        raise ValueError("字幕与词级时间不匹配，保留已有字幕")
+    pieces[-1][2] += text[cursor:]
+    return pieces
+
+
+def _cpu_cues(segments, audio, offset, duration):
+    """Whisper already maps each word back to the PCM clock. Add the chunk offset only once."""
+    limit = round(min(len(audio) / 16000, duration) * 1000)
+    spans, rows = None, []
+    for segment in segments:
+        timed, pending, pending_at = [], "", None
+        for start, end, text in _cpu_words(segment):
+            if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end):
+                raise ValueError("字幕词级时间无效，保留已有字幕")
+            a, b = round(start * 1000), round(end * 1000)
+            if b > limit + 80:
+                raise ValueError("字幕超出音频范围，保留已有字幕")
+            a, b = min(a, limit), min(b, limit)
+            if b - a > 2000:
+                # Check an unusually long word against the same detector, once per chunk.
+                # Guessing the first five seconds could move the word into a long silence.
+                if spans is None:
+                    from faster_whisper.vad import get_speech_timestamps
+                    spans = [(round(s["start"] / 16), round(s["end"] / 16))
+                             for s in get_speech_timestamps(audio, **_CPU_VAD)]
+                hits = [(max(a, x), min(b, y)) for x, y in spans if x < b and y > a]
+                if len(hits) != 1 or not 0 < hits[0][1] - hits[0][0] <= 5000:
+                    raise ValueError("字幕长词无法定位到单段语音，保留已有字幕")
+                a, b = hits[0]
+            if a == b:
+                # Some characters share a timestamp. Attach text without inventing a duration.
+                if not pending and timed and 0 <= a - timed[-1][1] < 500:
+                    timed[-1][2] += text
+                else:
+                    if not pending:
+                        pending_at = a
+                    pending += text
+                continue
+            if pending and not 0 <= a - pending_at < 500:
+                raise ValueError("字幕存在无法定位的词，保留已有字幕")
+            timed.append([a, b, pending + text])
+            pending = ""
+        if pending:
+            raise ValueError("字幕存在无法定位的词，保留已有字幕")
+        for i, (a, b, text) in enumerate(timed):
+            if rows and a < rows[-1][1]:
+                if rows[-1][1] - a > 160 or a <= rows[-1][0]:
+                    raise ValueError("字幕词级时间倒退，保留已有字幕")
+                rows[-1][1] = a
+            if (i == 0 or a - rows[-1][1] >= 500 or b - rows[-1][0] > 5000
+                    or len(rows[-1][2]) + len(text) > 42 or rows[-1][2].rstrip().endswith(tuple("。！？!?"))):
+                rows.append([a, b, text])
+            else:
+                rows[-1][1] = b
+                rows[-1][2] += text
+    return [[(offset * 1000 + a) / 1000, (offset * 1000 + b) / 1000, text.strip()] for a, b, text in rows]
+
+
 @board.task("transcribe", "转文字", "cpu", prefer="gpu", remote=True, then=after_transcribe)
 def pi_transcribe(task, beat):
     """Speech-to-text on the Pi's CPU (whisper small, ~1x realtime) when no Mac is around: 90 seconds at a time,
@@ -568,8 +659,13 @@ def pi_transcribe(task, beat):
     from faster_whisper import WhisperModel
     import numpy as np
     path, _ = board.task_media(task)
+    video = task.get("kind", "transcribe") == "transcribe"
+    options = {"word_timestamps": True, "vad_parameters": _CPU_VAD} if video else {}
     prog = task["progress"] if (task["progress"] or {}).get("by") == "pi" else {}
-    until, segs, lang = prog.get("until", 0), prog.get("segs", []), prog.get("language") or task["payload"].get("language")
+    if video and prog.get("timing") != _CPU_TIMING:
+        prog = {}  # Never mix unbounded segment timestamps from an earlier CPU checkpoint.
+    until, segs = prog.get("until", 0), list(prog.get("segs", []))
+    lang = prog.get("language") or task["payload"].get("language")
     dur, chunk, started = library.duration_of(str(path)) or 0, 90, time.time()
     model = None
     try:
@@ -578,6 +674,8 @@ def pi_transcribe(task, beat):
                 raise board.Paused()
             pcm = library.decode_speech_pcm(path, until, chunk)
             if not pcm:
+                if video and dur - until > 1:
+                    raise ValueError("音频未完整解码，保留已有字幕")
                 break
             audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768.0
             if model is None:
@@ -590,13 +688,24 @@ def pi_transcribe(task, beat):
                 # the prompt keeps Chinese in simplified characters (search is by simplified text)
                 found, _ = model.transcribe(audio, language=lang, vad_filter=True, beam_size=1,
                                             initial_prompt="以下是普通话的句子，用简体中文。" if lang == "zh" else None,
-                                            **WHISPER_FAST)
-                segs += [[round(until + s.start, 2), round(until + s.end, 2), s.text.strip()] for s in found if s.text.strip()]
+                                            **WHISPER_FAST, **options)
+                if video:
+                    segs.extend(_cpu_cues(found, audio, until, dur - until))
+                else:
+                    segs += [[round(until + s.start, 2), round(until + s.end, 2), s.text.strip()] for s in found if s.text.strip()]
             until += chunk
-            if not beat({"by": "pi", "until": until, "segs": segs, "language": lang, "pct": round(min(until / dur, 1) * 100)}):
+            if video and until >= dur and not segs:
+                break
+            progress = {"by": "pi", "until": until, "segs": list(segs), "language": lang,
+                        "pct": round(min(until / dur, 1) * 100)}
+            if video:
+                progress["timing"] = _CPU_TIMING
+            if not beat(progress):
                 raise board.Paused()  # the task isn't ours any more
     finally:
         prog_seconds = time.time() - started
+    if video and not segs:
+        raise ValueError("未识别到可用语音，保留已有字幕")
     return {"language": lang, "segments": segs, "audio_seconds": round(min(until, dur), 1), "seconds": round(prog_seconds, 1)}
 
 

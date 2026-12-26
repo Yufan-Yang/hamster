@@ -61,6 +61,30 @@ class PauseRefinement(unittest.TestCase):
         self.ends[1] = 5.60
         self.check()
 
+    def test_long_syllable_across_fading_activity_requires_unanimous_side(self):
+        self.spans = [(2, 5.48), (6.04, 8)]
+        self.words[3]['end'] = 6.32
+        self.words[4].update(start=6.32, end=6.52)
+        self.probs[70][0] = .21
+        self.onsets, self.ends = [6.08] * 9, [6.32] * 9
+        self.onsets[1] = 4.80
+        self.check()
+        self.onsets[1] = 6.08
+        self.calls.clear()
+        self.check(start=6.08)
+
+    def test_pre_pause_syllable_keeps_latest_supported_ending(self):
+        self.spans = [(2, 5.48), (6.04, 8)]
+        self.words[3]['end'] = 6.32
+        self.words[4].update(start=6.32, end=6.52)
+        self.probs[70][0] = .15
+        self.onsets, self.ends = [4.8] * 9, [4.88] * 5 + [4.8] * 4
+        self.ends[1] = 6.32
+        self.check()
+        self.ends[1] = 5.08
+        self.calls.clear()
+        self.check(end=5.08)
+
     def test_no_inference_on_conflicting_or_unconfirmed_evidence(self):
         for edit in (lambda: self.probs[64].__setitem__(0, .12),
                      lambda: self.probs[69].__setitem__(slice(0, 2), [.82, .74]),

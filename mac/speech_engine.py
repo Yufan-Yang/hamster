@@ -373,8 +373,14 @@ def refine_pauses(words, spans, probs, align, duration):
                 and start - previous >= 250 and end - right <= 240)
         if not stretched and not tail:
             continue
-        # No speech inside full frames of the putative gap; no overlapping or competing voices.
-        if any(not all(0 <= score < .12 for score in frame) for frame in probs[(left + 79) // 80:right // 80]):
+        # A fading voice can leave a weak tail. For a very long single syllable
+        # require at least six quiet frames and unanimous votes on the side.
+        frames = probs[(left + 79) // 80:right // 80]
+        if not len(frames) or any(not all(0 <= score < .25 for score in frame) for frame in frames):
+            continue
+        peaks = [float(max(frame)) for frame in frames]
+        fading = max(peaks) >= .12
+        if fading and (not stretched or end - start < 1250 or len(peaks) < 6 or sum(peaks) > .18 * len(peaks)):
             continue
         voices = {k for frame in probs[start // 80:(end + (80 if tail else 0) + 79) // 80]
                   for k, score in enumerate(frame) if score >= .5}
@@ -387,11 +393,21 @@ def refine_pauses(words, spans, probs, align, duration):
         if len(votes) != 9:
             continue
         if stretched:
-            onsets = [u for prev, (u, v), _ in votes if prev[1] <= min(left, previous + 80)
+            onsets = [u for prev, (u, v), _ in votes if prev[1] <= (left if fading else min(left, previous + 80))
                       and right - 40 <= u <= end - 80 and v - u >= 79 and v <= end + 80]
-            if len(onsets) >= 8 and max(onsets) - min(onsets) <= 100:
+            if len(onsets) >= (9 if fading else 8) and max(onsets) - min(onsets) <= 100:
                 w['start'] = round(median(onsets)) / 1000
                 fixes += 1
+            elif (all(start - 80 <= u <= v <= left - 40 and nxt and nxt[0] >= right
+                      for _, (u, v), nxt in votes)
+                  and sum(abs(u - start) <= 80 for _, (u, v), _ in votes) >= 6
+                  and sum(v - u >= 79 for _, (u, v), _ in votes) >= 5):
+                # All contexts put the syllable before the pause. Keep the
+                # latest supported ending so the sound is never cut short.
+                latest = max(v for _, (_, v), _ in votes)
+                if latest >= start + 80:
+                    w['end'] = latest / 1000
+                    fixes += 1
         else:
             if not all(last and left - 80 <= first[0] < right < last[0] and
                        first[1] <= last[0] and end - 80 <= last[0] <= end for _, first, last in votes):
@@ -482,6 +498,22 @@ def repetition_loop(text):
     return bool(re.search(r'(.)\1{23,}|(.{2,12})\2{11,}', text, re.S))
 
 
+def decode_sections(ids, audio, generate):
+    """Stop obvious loops early. A busy short utterance still gets the full token budget."""
+    limit = min(ASR_LIMIT, max(96, math.ceil(max(map(len, audio)) / RATE * 12)))
+    texts, counts, _, processed = generate(ids, audio, limit)
+    if not len(ids) == len(texts) == len(counts) == len(processed):
+        raise ValueError('incomplete ASR batch')
+    if limit < ASR_LIMIT:
+        for i, count in enumerate(counts):
+            if count >= limit and not repetition_loop(texts[i]):
+                more, sizes, _, flags = generate([ids[i]], [audio[i]], ASR_LIMIT)
+                if not len(more) == len(sizes) == len(flags) == 1:
+                    raise ValueError('incomplete ASR batch')
+                texts[i], counts[i], processed[i] = more[0], sizes[0], flags[0]
+    return texts, counts, processed
+
+
 def recognize_batch(indices, sections, decode, save, core_audio=None):
     """Persist good members first. Retry only suspect inputs, dropping hints and then context."""
     def checked(ids, audio, attempt):
@@ -510,6 +542,16 @@ def recognize_batch(indices, sections, decode, save, core_audio=None):
         else:
             raise ValueError('unresolved ASR decoding loop')
     return [i for i, _ in pending]
+
+
+def coverage(duration, words, windows, vad_seconds):
+    # An empty transcript is a separate, non-publishable outcome. If VAD
+    # heard substantial speech, keep treating a missing result as a failure.
+    if not words and (not windows or (len(windows) <= 2 and vad_seconds <= min(3, duration * .01))):
+        return 'unrecognized'
+    if duration >= 120 and (len(words) <= 5 or vad_seconds < duration * .01):
+        return 'sparse'
+    return 'normal'
 
 
 def atomic_json(path, value):
@@ -647,11 +689,14 @@ def run(request):
             from mlx_audio.stt.utils import merge_hotwords
             # The pinned batch interface exposes the token count and completion
             # flag per input, including for a single section.
-            generated, counts, _, processed = asr._generate_chunks_batched(
-                list(zip(audio, map(float, ids))), max_tokens=ASR_LIMIT, sampler=make_sampler(0),
-                logits_processors=None, language=None if attempt >= 2 else 'Chinese',
-                system_prompt=None if attempt else merge_hotwords(None, terms),
-                batch_size=len(ids), verbose=False)
+            def generate(indices, sections, limit):
+                return asr._generate_chunks_batched(
+                    list(zip(sections, map(float, indices))), max_tokens=limit, sampler=make_sampler(0),
+                    logits_processors=None, language=None if attempt >= 2 else 'Chinese',
+                    system_prompt=None if attempt else merge_hotwords(None, terms),
+                    batch_size=len(indices), verbose=False)
+
+            generated, counts, processed = decode_sections(ids, audio, generate)
             if attempt >= 2:
                 generated = [asr.extract_language(t)[1] for t in generated]
             return generated, counts, processed
@@ -735,7 +780,7 @@ def run(request):
         mx.clear_cache()
         cues = cue_rows(words, spans=spans)
         vad_seconds = sum(b - a for a, b in spans)
-        sparse = duration >= 120 and (len(words) <= 5 or vad_seconds < duration * .01)
+        activity = coverage(duration, words, windows, vad_seconds)
         unknown_seconds = sum(c['end'] - c['start'] for c in cues if c['speaker'] == 'Unknown')
         result = {'schema': 2, 'pipeline': PIPELINE, 'language': 'zh', 'audio_seconds': round(duration, 3),
                   'seconds': round(time.monotonic() - started, 2),
@@ -743,7 +788,7 @@ def run(request):
                   'cues': [{**c, 'start': round(c['start'], 3), 'end': round(c['end'], 3)} for c in cues],
                   'speakers': [{'id': name, 'activity_seconds': round(float(raw_speaker_seconds[slot]), 2)} for slot, name in names.items()],
                   'quality': {'unknown_seconds': round(unknown_seconds, 2), 'sample_clock_frames': len(probs),
-                              'vad_seconds': round(vad_seconds, 3), 'coverage': 'sparse' if sparse else 'normal',
+                              'vad_seconds': round(vad_seconds, 3), 'coverage': activity,
                               'speech_windows': len(windows), 'words': len(words),
                               'recognition_retries': len(retried),
                               'realigned_windows': recovered, 'pause_refinements': corrected,

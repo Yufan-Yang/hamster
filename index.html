@@ -3133,6 +3133,12 @@ function setupVersions(el, m, playback, speechTrack) {
       menu.setAttribute("aria-describedby", note.id);
       menu.after(note);
     }
+  } else if (speechTrack?.quality?.coverage === "unrecognized" && !m.subs?.length) {
+    const note = document.createElement("small");
+    note.id = "subtitleCoverage";
+    note.className = "sub";
+    note.textContent = "未识别到可用对白，未生成字幕";
+    box.prepend(note);
   }
   let audio = null;
   function setupAudio(tracks) {

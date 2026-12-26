@@ -17,7 +17,7 @@ def stamp(path):
     return {'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns}
 
 
-def validate(result, duration):
+def validate(result, duration, *, allow_unrecognized=False):
     if not isinstance(result, dict) or result.get('schema') != 2 or not str(result.get('pipeline', '')).startswith('speech-v2-'):
         raise ValueError('unsupported speech result')
     actual = result.get('audio_seconds')
@@ -32,7 +32,7 @@ def validate(result, duration):
             raise ValueError('invalid speaker identity')
         names.add(speaker['id'])
     cues, segments = result.get('cues'), result.get('segments')
-    if not isinstance(cues, list) or not cues or len(cues) > 100000 or not isinstance(segments, list) or len(cues) != len(segments):
+    if not isinstance(cues, list) or len(cues) > 100000 or not isinstance(segments, list) or len(cues) != len(segments):
         raise ValueError('empty or incomplete speech result')
     previous, characters = 0, 0
     for cue, segment in zip(cues, segments):
@@ -58,6 +58,15 @@ def validate(result, duration):
     if not isinstance(quality, dict) or type(quality.get('sample_clock_frames')) is not int \
             or abs(quality['sample_clock_frames'] - math.ceil(actual / .08)) > 1:
         raise ValueError('speaker timeline does not cover source audio')
+    if quality.get('coverage') == 'unrecognized':
+        windows, seconds = quality.get('speech_windows'), quality.get('vad_seconds')
+        if (not allow_unrecognized or cues or type(quality.get('words')) is not int or quality['words'] != 0
+                or type(windows) is not int or not 0 <= windows <= 2
+                or type(seconds) not in (int, float) or not 0 <= seconds <= min(3, actual * .01 + .001)
+                or bool(windows) != bool(seconds)):
+            raise ValueError('unverified absence of speech')
+    elif not cues:
+        raise ValueError('empty or incomplete speech result')
     return cues
 
 
@@ -114,18 +123,43 @@ def _replace(path, data):
         temp.unlink(missing_ok=True)
 
 
+def _record_unrecognized(task, result, path, before):
+    """Record an explicit skip, never promote empty captions or replace previous work."""
+    p = task['payload']
+    jid, part = p['job'], p['part']
+    with board.mutation(durable=True) as db:
+        row = db.execute('SELECT files,owner,ref,status,analysis,speech,transcript FROM jobs WHERE id=?', (jid,)).fetchone()
+        if not row or any(row[k] != before[k] for k in ('files', 'owner', 'ref', 'status')) or stamp(path) != p['speech_stamp']:
+            raise ValueError('video deleted or replaced before speech check')
+        analysis = json.loads(row['analysis'] or '{}')
+        indexed = db.execute("SELECT 1 FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕' LIMIT 1",
+                             (jid, part)).fetchone()
+        if (not indexed and not (part == 0 and row['transcript']) and not library.subtitle_paths(path)
+                and str(part) not in json.loads(row['speech'] or '{}')):
+            analysis.setdefault('speech', {})[str(part)] = {
+                k: result[k] for k in ('pipeline', 'audio_seconds', 'quality')}
+            db.execute('UPDATE jobs SET analysis=?,updated=? WHERE id=?',
+                       (json.dumps(analysis, ensure_ascii=False), time.time(), jid))
+    outcome = {'skipped': 'no usable speech', 'pipeline': result['pipeline'], 'language': 'zh'}
+    board.drop_parent_result(task, outcome)
+    core.ring('jobs')
+    return outcome
+
+
 def save_result(task, result, path):
     p = task['payload']
     jid, part = p['job'], p['part']
     expected = p.get('speech_stamp')
     if not expected or stamp(path) != expected or result.get('source_stamp') != expected:
         raise ValueError('media changed since transcription started')
-    cues = validate(result, library.duration_of(str(path)))
+    cues = validate(result, library.duration_of(str(path)), allow_unrecognized=True)
     sparse = sparse_coverage(result)
     before = core.q('SELECT * FROM jobs WHERE id=?', (jid,), one=True)
     media = library.playable(core.job_dict(before)) if before else []
     if not 0 <= part < len(media) or Path(media[part]['path']) != path:
         raise ValueError('transcript no longer belongs to this video part')
+    if not cues:
+        return _record_unrecognized(task, result, path, before)
     multiple = len(result['speakers']) > 1
     lines = [[c['start'], c['end'], labeled(c, multiple)] for c in cues]
     subtitle = path.with_name(f'{path.stem}.zh.srt')

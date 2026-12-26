@@ -18,6 +18,28 @@ spec.loader.exec_module(engine)
 
 
 class SpeechRecovery(unittest.TestCase):
+    def test_short_window_cap_only_ends_loops_and_keeps_other_audio(self):
+        audio = [b'a', b'b', b'c']
+        calls = []
+        def generate(ids, samples, limit):
+            calls.append((ids, samples, limit))
+            if limit == 96:
+                return ['完成', '需扩展', '噪音' * 48], [2, 96, 96], [], [True] * 3
+            return ['完整内容'], [170], [], [True]
+        texts, counts, _ = engine.decode_sections([3, 4, 6], audio, generate)
+        self.assertEqual(calls, [([3, 4, 6], audio, 96), ([4], [b'b'], 512)])
+        self.assertEqual(texts[:2], ['完成', '完整内容'])
+        self.assertEqual(counts, [2, 170, 96])
+        self.assertTrue(engine.repetition_loop(texts[2]))
+
+    def test_no_alignment_is_only_an_explicit_skip_with_negligible_activity(self):
+        self.assertEqual(engine.coverage(93, [], [], 0), 'unrecognized')
+        self.assertEqual(engine.coverage(4093, [], [1, 2], 2.63), 'unrecognized')
+        for duration, windows, seconds in [(100, [1], 1.1), (600, [1, 2, 3], 2), (600, [1], 3.1)]:
+            self.assertNotEqual(engine.coverage(duration, [], windows, seconds), 'unrecognized')
+        self.assertEqual(engine.coverage(600, [1], [1], 1.5), 'sparse')
+        self.assertEqual(engine.coverage(600, list(range(10)), [1], 25), 'normal')
+
     def test_repetition_filter_distinguishes_loops_from_ordinary_repetition(self):
         for text in ('', '走吧，走吧，再等一下。', '我说得很慢，' * 4, 'Please wait. ' * 3):
             self.assertFalse(engine.repetition_loop(text))
@@ -114,7 +136,7 @@ class SpeechRecovery(unittest.TestCase):
         def generate(inputs, **options):
             self.assertEqual(inputs, [(b'clip', 17.0)])
             self.assertEqual(options['batch_size'], 1)
-            self.assertEqual(options['max_tokens'], 512)
+            self.assertEqual(options['max_tokens'], 96)
             if options['language'] is None:
                 self.assertIsNone(options['system_prompt'])
                 return [tagged], [8], None, [True]

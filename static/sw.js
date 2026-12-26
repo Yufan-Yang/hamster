@@ -1,5 +1,5 @@
 // Network first for the app shell. Private data, media and API traffic bypass this worker.
-const CACHE = "shiguang-shell-v34-speech";
+const CACHE = "shiguang-shell-v35-speech";
 const SHELL = [
   "/",
   "/static/favicon.png?v=2",

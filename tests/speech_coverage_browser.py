@@ -31,6 +31,8 @@ def run():
             ({'audio_seconds': 600, 'quality': {'words': 2}}, 'zh', False),
             ({'quality': {'coverage': 'sparse'}}, 'en', False),
             ({'audio_seconds': 600, 'quality': {'coverage': 'normal', 'words': 1, 'speech_windows': 2}}, 'zh', False),
+            ({'quality': {'coverage': 'unrecognized'}}, None, True),
+            ({'quality': {'coverage': 'unrecognized'}}, 'zh', False),
         ]
         files = []
         for part, (_, language, _) in enumerate(cases):
@@ -41,7 +43,8 @@ def run():
                 subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
                                 'color=c=black:s=160x90:r=10', '-t', '2', '-c:v', 'libx264', '-threads', '1',
                                 str(media)], check=True, timeout=30)
-            media.with_suffix(f'.{language}.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nFixture\n')
+            if language:
+                media.with_suffix(f'.{language}.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nFixture\n')
             files.append(str(media))
         analysis = {'speech': {str(i): case[0] for i, case in enumerate(cases)}}
         core.q("INSERT INTO jobs(owner,url,title,status,files,analysis,created,updated) "
@@ -67,15 +70,17 @@ def run():
                 page.wait_for_function('workspaceLoaded && !workspaceLoading')
                 for width in (390, 1440):
                     page.set_viewport_size({'width': width, 'height': 950})
-                    for part, (_, _, expected) in enumerate(cases):
+                    for part, (_, language, expected) in enumerate(cases):
                         page.evaluate('([id,part]) => openWatch(id,part)', [jid, part])
                         note = page.locator('#subtitleCoverage')
                         assert not note.is_visible()
                         page.locator('#playbackSettings > summary').click()
                         menu = page.get_by_role('combobox', name='字幕语言')
-                        assert menu.is_visible()
+                        assert menu.is_visible() == bool(language)
                         assert note.count() == int(expected), (width, part)
-                        if expected:
+                        if not language:
+                            assert note.is_visible() and note.inner_text() == '未识别到可用对白，未生成字幕'
+                        elif expected:
                             assert menu.get_attribute('aria-describedby') == 'subtitleCoverage'
                             assert note.is_visible() and note.inner_text() == '检测到的语音很少，字幕可能不完整'
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')

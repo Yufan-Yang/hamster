@@ -318,8 +318,13 @@ def dispatch(owner, item, action, settings, automatic=False):
                              (row['id'], action['kind'], action['target'], action['input_version'])).fetchone()
         if recent >= DAILY_LIMIT or prior['n'] >= MAX_ATTEMPTS or (prior['last'] and now - prior['last'] < COOLDOWN):
             return False
-        task = conn.execute('SELECT id,state FROM tasks WHERE kind=? AND target=?', (action['kind'], action['target'])).fetchone()
+        task = conn.execute('SELECT id,state,payload,result FROM tasks WHERE kind=? AND target=?',
+                            (action['kind'], action['target'])).fetchone()
         if task and task['state'] in ('queued', 'running', 'failed'):
+            return False
+        if (automatic and task and action['kind'] == 'transcribe'
+                and _object(task['result'], {}).get('skipped') == 'no usable speech'
+                and _object(task['payload'], {}).get('speech_stamp') == payload['speech_stamp']):
             return False
         if task:
             tid = task['id']
