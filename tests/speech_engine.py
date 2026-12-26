@@ -189,20 +189,40 @@ class SpeechRecovery(unittest.TestCase):
                     engine.align_window(self.raw(), self.window, [], 15, retry)
                 retry.assert_called()
 
+    def test_dense_continuous_speech_can_realign_the_owned_text_without_context(self):
+        for required in (.16, .64):
+            def realign(text, start, end, pad):
+                if (start, end) != (10, 13) or pad != required:
+                    return [], start
+                self.assertEqual(text, '甲乙。')
+                return [dict(text='甲', start=pad+.25, end=pad+.5),
+                        dict(text='乙', start=pad+1, end=pad+1.25)], start-pad
+            words, retried = engine.align_window(self.raw(), self.window, [(8, 15)], 15, realign)
+            self.assertTrue(retried)
+            self.assertEqual(''.join(w['text'] for w in words), '甲乙。')
+            self.assertAlmostEqual(words[0]['start'], 10.25)
+            self.assertAlmostEqual(words[-1]['end'], 11.25)
+
     def test_realign_independent_utterances_keeps_punctuation_and_the_silent_gap(self):
         spans = [(10, 11.5), (12, 13)]
         raw = dict(text='甲乙。丙丁', offset=9, items=[
             dict(text='甲', start=0, end=2.25), dict(text='乙', start=2.25, end=2.375),
             dict(text='丙', start=3.125, end=3.25), dict(text='丁', start=3.5, end=3.75)])
 
+        pads = {10: [], 12: []}
         def realign(text, start, end, pad):
             if (start, end) not in spans:
                 return [], start  # full-window timing remains unusable
             self.assertEqual(text, '甲乙。' if start == 10 else '丙丁')
-            return [dict(text=text[0], start=.125, end=.25),
-                    dict(text=text[1], start=.375, end=.625)], start
+            pads[start].append(pad)
+            if pad != (.08 if start == 10 else .32):
+                # Aligning just the first character must never count as a success.
+                return [dict(text=text[0], start=.125, end=.25)], start
+            return [dict(text=text[0], start=.125 + pad, end=.25 + pad),
+                    dict(text=text[1], start=.375 + pad, end=.625 + pad)], start - pad
 
         words, retried = engine.align_window(raw, self.window, spans, 15, realign)
+        self.assertEqual(pads, {10: [None, .08], 12: [None, .08, .32]})
         self.assertTrue(retried)
         rows = engine.cue_rows(words, spans=spans)
         self.assertEqual([(r['start'], r['end'], r['text']) for r in rows],

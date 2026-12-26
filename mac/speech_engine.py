@@ -269,22 +269,33 @@ def align_window(raw, window, spans, duration, realign):
             parts = []
             for a, b, group in groups:
                 text = ''.join(t['text'] for t in group)
-                items, offset = realign(text, a, b, None)
-                try:
-                    part = restore_aligned_text(text, items, offset, (a, b), [(a, b)])
-                    part = list(window_words(part, window, spans, duration))
-                except ValueError:
-                    part = []
+                # A dense run of untimed words can require a different frame
+                # offset in each utterance. Never transfer words between them.
+                part = []
+                for pad in (None, .08, .32, .48):
+                    items, offset = realign(text, a, b, pad)
+                    try:
+                        aligned = restore_aligned_text(text, items, offset, (a, b), [(a, b)])
+                        attempt = [dict(t, start=max(a, t['start']), end=min(b, t['end']))
+                                   for t in window_words(aligned, window, spans, duration)]
+                        cue_rows(attempt)
+                    except ValueError:
+                        continue
+                    if ''.join(t['text'] for t in attempt) == text:
+                        part = attempt
+                        break
                 if not part and len(group) == 1 and group[0]['start'] <= a < b <= group[0]['end'] and b-a <= 2:
                     # A single token that covers the entire short utterance.
                     part = [dict(text=text, start=a, end=b, timing='vad')]
                 if ''.join(t['text'] for t in part) != text:
                     break
-                parts.extend(dict(t, start=max(a, t['start']), end=min(b, t['end'])) for t in part)
+                parts.extend(part)
             else:
                 cue_rows(parts, spans=spans)
                 return parts, True
-        for pad in (None, .24):
+        # Long continuous speech may have no independent break to split on.
+        # Remove neighboring context and retry just the owned transcript.
+        for pad in (None, .24, .16, .64):
             items, offset = realign(expected, *bounds, pad)
             try:
                 retry = restore(expected, items, offset)
