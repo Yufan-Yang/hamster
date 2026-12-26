@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import threading
 
-from . import core, read_connection
+from . import core, read_connection, storage
 
 
 def install(db):
@@ -121,7 +121,6 @@ def _facts(row,source,db):
     files=parse(source['files'],[],list)
     files=list(dict.fromkeys(value for value in files if isinstance(value,str)))
     media=[]
-    root=core.MEDIA.resolve()
     for value in files if isinstance(files,list) else []:
         if not isinstance(value,str):continue
         path=Path(value)
@@ -129,7 +128,7 @@ def _facts(row,source,db):
         try:
             # Only inspect the configured managed media root. Unindexed or
             # unsupported paths stay unknown; a query never follows them.
-            if not path.resolve().is_relative_to(root):continue
+            if storage.root_for(core.MEDIA, path) is None:continue
             stat=path.stat()
             if not path.is_file():continue
             probe=db.execute('SELECT duration FROM probes WHERE path=? AND mtime=?',(str(path),stat.st_mtime)).fetchone()

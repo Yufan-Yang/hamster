@@ -139,7 +139,7 @@ def client_ip():
     return request.remote_addr
 
 
-from . import performance, read_connection, job_stream
+from . import performance, read_connection, job_stream, storage
 performance.install(app)
 job_stream.install_routes(app)
 from . import transfers
@@ -1445,7 +1445,7 @@ def jobs(*, metadata_override=False):
     if detail_only:
         response = jsonify(jobs=out, storage_owner=g.owner)
     else:
-        usage = None if deferred else shutil.disk_usage(MEDIA)
+        usage = None if deferred else storage.usage(MEDIA)
         listed_subs, listed_cats = ([], {}) if deferred else (subs_list(), category_counts(owner_only=bool(search_mode)))
         if search_mode and g.admin:
             owned_subs = {r['id'] for r in q('SELECT id FROM subs WHERE owner=?', (g.owner,))}

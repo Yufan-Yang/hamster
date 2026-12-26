@@ -16,6 +16,7 @@ import traceback
 from flask import request
 from pathlib import Path
 from .migrations import once
+from . import storage
 from .core import (AUDIO_EXT, MEDIA, STATE, SUB_EXT, TRANSCRIBE_MAX_MIN, VIDEO_EXT, VIDEO_FOLDERS, WHISPER_FAST, WHISPER_MODEL, app, check_cancel, ffprobe, heavy_slot, log_usage, q, safe_name, unique_path, update)
 
 
@@ -284,7 +285,11 @@ def refile(r, b, dry_run=False):
         return None  # several videos from one page keep their numbered names
     main = media[0]
     dest_dir, base = destination(b, main.suffix.lower(), main.stem)
-    line = f"#{r['id']} {main.relative_to(MEDIA)} -> {(dest_dir / base).relative_to(MEDIA)}{main.suffix}"
+    root = storage.root_for(MEDIA, main)
+    if root is None:
+        raise ValueError("unmanaged media")
+    dest_dir = root / dest_dir.relative_to(MEDIA)
+    line = f"#{r['id']} {main.relative_to(root)} -> {(dest_dir / base).relative_to(root)}{main.suffix}"
     if dry_run:
         return line
     moved = move_with_sidecars(main, dest_dir, base)

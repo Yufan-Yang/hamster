@@ -11,6 +11,7 @@ from urllib.parse import quote
 from flask import g, jsonify, request
 
 from . import core
+from . import storage
 from .core import AUDIO_EXT, MEDIA, SUB_EXT, VIDEO_EXT, app, db_lock, q
 
 RETENTION_DAYS = 30
@@ -32,10 +33,20 @@ def _paths(row):
     return list(dict.fromkeys(paths))
 
 
+def _require_storage(snapshot):
+    location = os.environ.get('SHIGUANG_EXPANSION_ROOT')
+    if location and any(Path(v).is_relative_to(location) for v in _paths(snapshot)) and storage.expansion(MEDIA) is None:
+        raise ValueError('扩展盘暂时离线，请连接后重试')
+
+
 def _safe_path(value, *, root=None):
     try:
         root = MEDIA.resolve() if root is None else root
         path = Path(value).resolve()
+        if not path.is_relative_to(root):
+            root = storage.expansion(MEDIA)
+            if not root:
+                return None
         parts, base = path.parts, root.parts
         return path if len(parts) > len(base) and parts[:len(base)] == base else None
     except (ValueError, OSError, RuntimeError, TypeError):
@@ -191,6 +202,7 @@ def restore(trash_id, owner):
         try:
             entry = _owned(db, trash_id, owner)
             snapshot = _json(entry['snapshot'], {})
+            _require_storage(snapshot)
             private = snapshot_private(db, owner, entry['job_id'], snapshot)
             if not snapshot.get('url'):
                 raise ValueError('回收站记录不完整')
@@ -288,6 +300,7 @@ def purge(trash_id, owner, now=None, expired_only=False, *, check_visibility=Fal
                 db.rollback()
                 return {'files': 0, 'kept_shared': False, 'skipped': True}
             snapshot = _json(entry['snapshot'], {})
+            _require_storage(snapshot)
             references = _referenced(db, except_trash=(trash_id,))
             protection = _FileProtection(references)
             receipt = {'kept_shared': False, 'cache_files': 0}
@@ -358,8 +371,11 @@ def scan_orphans(owner, limit=300):
     candidates, examined, truncated = [], 0, False
     started = time.monotonic()
     # Only managed library roots, never private notes/books, caches or incomplete downloads.
-    for folder in ('Videos', 'Movies', 'TV', 'Music', 'Music Videos'):
-        directory = root / folder
+    roots = [root]
+    extra = storage.expansion(MEDIA)
+    if extra:
+        roots.append(extra)
+    for directory in (base / folder for base in roots for folder in ('Videos', 'Movies', 'TV', 'Music', 'Music Videos')):
         if not directory.exists() or directory.is_symlink():
             continue
         for parent, dirs, files in os.walk(directory, followlinks=False):
@@ -393,7 +409,7 @@ def scan_orphans(owner, limit=300):
                         sidecars.append(str(sibling))
                 stamp = time.time()
                 url = 'recovered:' + hashlib.sha256(str(resolved).encode()).hexdigest()
-                relative = resolved.relative_to(root)
+                relative = resolved.relative_to(next(r for r in roots if resolved.is_relative_to(r)))
                 analysis = {'title': path.stem, 'library': relative.parts[0]}
                 if relative.parts[0] == 'Videos' and len(relative.parts) > 2:
                     analysis['category'] = relative.parts[1]

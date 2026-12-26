@@ -10,6 +10,7 @@ import time
 from flask import g, jsonify, request
 
 from . import ai_activity, board, core, library, library_search, llm, media_workflows, web
+from . import storage
 from .core import app, q
 
 BATCH = 25
@@ -56,10 +57,9 @@ def _object(raw, fallback):
 
 def _stamp(path):
     """No recursive scanning or media decoding. Never follow media outside the managed root."""
-    root = core.MEDIA.resolve(strict=True)
     candidate = Path(path)
     resolved = candidate.resolve(strict=True)
-    if candidate.is_symlink() or not resolved.is_relative_to(root) or not resolved.is_file():
+    if candidate.is_symlink() or storage.root_for(core.MEDIA, resolved) is None or not resolved.is_file():
         raise ValueError('unmanaged file')
     stat = resolved.stat()
     if not stat.st_size:

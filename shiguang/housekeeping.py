@@ -8,6 +8,7 @@ import time
 from flask import g, request
 
 from . import board, core, library, pipeline, steward
+from . import storage
 from .core import app, q
 
 INTERVAL = 6 * 3600
@@ -16,8 +17,8 @@ ATTACHMENTS = core.SUB_EXT | {'.jpg', '.jpeg', '.png', '.webp', '.nfo'}
 
 def _safe(path):
     path = Path(path)
-    root = core.MEDIA.resolve(strict=True)
-    if not path.is_absolute() or path.is_symlink() or not path.resolve().is_relative_to(root) or path.resolve() == root:
+    root = storage.root_for(core.MEDIA, path)
+    if not path.is_absolute() or path.is_symlink() or root is None or path.resolve() == root:
         raise ValueError('路径不在受管媒体目录内')
     # Parent symlinks can change independently of a recorded file stamp.
     for parent in [path, *path.parents]:
@@ -66,6 +67,7 @@ def layout(row):
     main = _safe(media[0])
     analysis = steward._object(row['analysis'], {})
     directory, base = library.destination(analysis, main.suffix.lower(), main.stem)
+    directory = storage.root_for(core.MEDIA, main) / directory.relative_to(core.MEDIA)
     target = _safe(directory / (base + main.suffix))
     # Numeric collision suffixes were deliberately assigned by the original archiver.
     if main.parent == target.parent and (main == target or re.fullmatch(re.escape(base) + r' \(\d+\)', main.stem)):
@@ -129,8 +131,8 @@ def diagnose(row):
                     evidence.append(proposal['moves'])
                     issues.append('文件位置或名称与当前分类、标题不一致')
                     actions.append({'id': 'organize_files', 'label': '按当前分类归档', 'detail': '同时移动字幕和封面，更新媒体记录；完成后可撤销',
-                                    'moves': [{'from': str(Path(m['source']).relative_to(core.MEDIA)),
-                                               'to': str(Path(m['destination']).relative_to(core.MEDIA))} for m in proposal['moves']]})
+                                    'moves': [{'from': str(Path(m['source']).relative_to(storage.root_for(core.MEDIA, Path(m['source'])))),
+                                               'to': str(Path(m['destination']).relative_to(storage.root_for(core.MEDIA, Path(m['destination']))))} for m in proposal['moves']]})
             except (OSError, ValueError, RuntimeError) as error:
                 issues.append(str(error) if isinstance(error, ValueError) else '文件归档预览暂不可用')
     identity = _snapshot(row)
@@ -231,9 +233,12 @@ def _transfer_file(source, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     _safe(destination)
     parent = destination.parent
+    root = storage.root_for(core.MEDIA, destination)
+    if root is None:
+        raise ValueError('存储暂不可用')
     while True:
         _sync_dir(parent)
-        if parent.resolve() == core.MEDIA.resolve():
+        if parent.resolve() == root or parent == parent.parent:
             break
         parent=parent.parent
     if destination.exists():

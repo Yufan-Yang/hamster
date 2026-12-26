@@ -10,6 +10,7 @@ import traceback
 from flask import jsonify
 from flask import request
 from pathlib import Path
+from . import storage
 from .migrations import once
 from .core import (MEDIA, app, kv_get, kv_set, host_memory_mb, q)
 
@@ -69,6 +70,9 @@ def read_health():
     available, total = host_memory_mb()
     if sys.platform == "darwin" and MEDIA.is_dir():
         disks = [{"mount": str(MEDIA), "model": MEDIA.parent.name, "serial": str(MEDIA.stat().st_dev), "temp": None}]
+        extra = storage.expansion(MEDIA)
+        if extra is not None:
+            disks.append(dict(mount=str(extra), model=extra.parent.name, serial=os.environ["SHIGUANG_EXPANSION_UUID"], temp=None))
     for d in disks:  # used as df counts it (blocks in use), not size minus what's still free to write
         try:
             u = shutil.disk_usage(d["mount"])
@@ -234,7 +238,7 @@ def usage_summary():
                    board=board.board_summary(since), health=health_summary(),
                    index={"lines": q("SELECT COUNT(*) n FROM seg", one=True)["n"],
                           "pictures": q("SELECT COUNT(*) n FROM vec", one=True)["n"]},
-                   disk=dict(zip(("total", "used", "free"), shutil.disk_usage(MEDIA))), space=kv_get("space"))
+                   disk=dict(zip(("total", "used", "free"), storage.usage(MEDIA))), space=kv_get("space"))
     response.headers['Cache-Control'] = 'private, no-store'
     return response
 

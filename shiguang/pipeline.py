@@ -14,6 +14,7 @@ import time
 import traceback
 
 from pathlib import Path
+from . import storage
 from .migrations import once
 from .core import (AUDIO_EXT, Cancelled, DOWNLOAD_WORKERS, ENTRY, INCOMPLETE, LLM_API_KEY, MEDIA, SUB_EXT, UA, VIDEO_EXT, bell_mark, bell_wait, check_cancel, db_lock, ffprobe, finishing_touch, human, job_dict, link_key, log_usage, q, ring, unique_path, update)
 
@@ -458,6 +459,7 @@ def process(job_id):
                   or ("sample" not in p.name.lower() and p.stat().st_size > 30 << 20))]
 
     from guessit import guessit
+    filing = storage.filing_root(MEDIA, files)
     results, final_files, plex_items = [], [], []
     thumb_url = ""
     for idx, m in enumerate(media):
@@ -520,6 +522,8 @@ def process(job_id):
                 update(job_id, transcript=transcript[:200_000])
         a.setdefault("tags", [])
         dest_dir, base = library.destination(a, m.suffix.lower(), m.stem)
+        if filing != MEDIA:
+            dest_dir = filing / dest_dir.relative_to(MEDIA)
         if dest_dir.parent.name == "Videos":
             a["library"] = "Videos"  # e.g. a "movie" without a year can't go in Movies
             a["folder"] = dest_dir.name
@@ -541,7 +545,8 @@ def process(job_id):
                 continue
             if not media or any(p.suffix.lower() not in SUB_EXT | {".jpg", ".nfo", ".txt"} for p in
                                 ([item] if item.is_file() else item.rglob("*"))):
-                target = unique_path(MEDIA / "Downloads" / item.name)
+                (filing / "Downloads").mkdir(exist_ok=True)
+                target = unique_path(filing / "Downloads" / item.name)
                 shutil.move(str(item), str(target))
                 final_files.append(str(target))
     shutil.rmtree(workdir, ignore_errors=True)
@@ -827,7 +832,8 @@ def _job_file_targets(row, protection, *, preview=False):
             # the parent for aliases while retaining the link's own name.
             stored_path = path
             path = path.parent.resolve() / path.name
-            if path.name == '..' or not path.is_relative_to(protection.root) or path == protection.root:
+            owner_root = protection.root if path.is_relative_to(protection.root) else storage.expansion(MEDIA)
+            if path.name == '..' or owner_root is None or not path.is_relative_to(owner_root) or path == owner_root:
                 yield 'unknown', path, None
                 return
             if path in visited:
@@ -874,7 +880,6 @@ def delete_job_files(row, protected_files=None, *, protection=None, receipt=None
             with db_lock:
                 protected_files = trash._referenced(core.DB)
         protection = trash._FileProtection(protected_files)
-    root = protection.root
     removed = 0
     for kind, path, _info in _job_file_targets(row, protection):
         if kind == 'shared' and receipt is not None:
@@ -891,6 +896,9 @@ def delete_job_files(row, protected_files=None, *, protection=None, receipt=None
                 if receipt is not None:
                     receipt['cache_files'] += 1
                 continue
+            root = protection.root if path.is_relative_to(protection.root) else storage.expansion(MEDIA)
+            if root is None or not path.is_relative_to(root):
+                raise OSError("media volume unavailable")
             path.unlink()
             removed += 1
             parent = path.parent
