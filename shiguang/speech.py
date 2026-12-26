@@ -68,6 +68,39 @@ def labeled(cue, multiple):
     return f"[{label}] {cue['text'].strip()}"
 
 
+def sparse_coverage(track):
+    """Honor the engine flag, or require all three signals on older results."""
+    quality = track.get('quality') if isinstance(track, dict) else None
+    if not isinstance(quality, dict):
+        return False
+    if 'coverage' in quality:
+        return quality['coverage'] == 'sparse'
+    seconds = track.get('audio_seconds')
+    return (type(seconds) in (int, float) and math.isfinite(seconds) and seconds >= 600
+            and all(type(quality.get(k)) is int and 0 <= quality[k] <= 5 for k in ('words', 'speech_windows')))
+
+
+def uses_sparse_speech(jid, part, analysis, *, summary_transcript=None):
+    """Check the actual model input. An edited transcript or a new subtitle index may supersede speech."""
+    tracks = analysis.get('speech')
+    track = tracks.get(str(part)) if isinstance(tracks, dict) else None
+    if not sparse_coverage(track):
+        return False
+    row = core.q('SELECT json_extract(speech, ?) AS cues FROM jobs WHERE id=?',
+                 (f'$."{part}".body.cues', jid), one=True)
+    if not row or not row['cues']:
+        return False
+    cues = json.loads(row['cues'])
+    multiple = len(track.get('speakers') or []) > 1
+    lines = [labeled(cue, multiple) for cue in cues]
+    indexed = core.q("SELECT text FROM seg WHERE kind='job' AND ref=? AND part=? "
+                     "AND src='字幕' AND t IS NOT NULL ORDER BY t", (jid, part))
+    # Mirror pi_summarize's choice between the plain transcript and the timed index.
+    if summary_transcript is not None and len(indexed) < 20:
+        return summary_transcript == '\n'.join(lines)[:200000]
+    return lines == [r['text'] for r in indexed]
+
+
 def _replace(path, data):
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.speech-', delete=False) as f:
         temp = Path(f.name)
@@ -88,6 +121,7 @@ def save_result(task, result, path):
     if not expected or stamp(path) != expected or result.get('source_stamp') != expected:
         raise ValueError('media changed since transcription started')
     cues = validate(result, library.duration_of(str(path)))
+    sparse = sparse_coverage(result)
     before = core.q('SELECT * FROM jobs WHERE id=?', (jid,), one=True)
     media = library.playable(core.job_dict(before)) if before else []
     if not 0 <= part < len(media) or Path(media[part]['path']) != path:
@@ -122,9 +156,10 @@ def save_result(task, result, path):
             tracks[str(part)] = {'body': result, 'updated': time.time(), 'previous_subtitle':
                                  base64.b64encode(old).decode() if old is not None else None}
             a.setdefault('speech', {})[str(part)] = {k: result[k] for k in ('pipeline', 'models', 'quality', 'speakers', 'audio_seconds')}
-            a.get('chapters', {}).pop(str(part), None)
-            if part == 0:
-                a.pop('point_times', None)
+            if not sparse:
+                a.get('chapters', {}).pop(str(part), None)
+                if part == 0:
+                    a.pop('point_times', None)
             transcript = '\n'.join(text for _, _, text in lines)[:200000] if part == 0 else row['transcript']
             db.execute("DELETE FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕'", (jid, part))
             db.executemany("INSERT INTO seg(kind,ref,part,t,src,text) VALUES('job',?,?,?,'字幕',?)",
@@ -143,15 +178,17 @@ def save_result(task, result, path):
                 _replace(subtitle, old)
         raise
     priority = task['priority']
-    when = __import__('shiguang.tasks', fromlist=['ai_when']).ai_when(priority)
-    if part == 0 and a.get('needs_transcript') and (not a.get('key_points') or auto_summary) and core.LLM_API_KEY:
-        board.publish('summarize', f'job:{jid}', priority, parent=task['id'], force=True, not_before=when)
-    else:
-        board.publish('chapters', task['target'], priority - 1, parent=task['id'], force=True, not_before=when)
+    if not sparse:
+        when = __import__('shiguang.tasks', fromlist=['ai_when']).ai_when(priority)
+        if part == 0 and a.get('needs_transcript') and (not a.get('key_points') or auto_summary) and core.LLM_API_KEY:
+            board.publish('summarize', f'job:{jid}', priority, parent=task['id'], force=True, not_before=when)
+        else:
+            board.publish('chapters', task['target'], priority - 1, parent=task['id'], force=True, not_before=when)
     library._cues.cache_clear()
     core.ring('jobs')
     library.plex_refresh()
-    from . import learning_map
-    learning_map.schedule(jid, part, priority - 5)
+    if not sparse:
+        from . import learning_map
+        learning_map.schedule(jid, part, priority - 5)
     board.drop_parent_result(task, {'language': 'zh', 'lines': len(cues), 'pipeline': result['pipeline']})
     return {'lines': len(cues), 'language': 'zh', 'speakers': len(result['speakers'])}

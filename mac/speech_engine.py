@@ -18,9 +18,10 @@ RATE = 16000
 FRAME = 0.08
 # Version the model inputs separately from the derived word timing rules.
 INFERENCE_CACHE = 'speech-pcm-v1'
-PIPELINE = 'speech-v2-5'
+PIPELINE = 'speech-v2-6'
 MAX_TOKEN_GAP = .481
 MAX_TOKEN_SPAN = .321
+ASR_LIMIT = 512
 
 
 def merge_spans(spans, gap=0):
@@ -142,13 +143,15 @@ def _attach_untimed(pending, out, right, ownership, spans):
         raise ValueError('unplaceable zero-duration words' if right else 'unplaceable final words')
     if before:
         left['text'] += ''.join(w['text'] for w in before)
+        if ownership and before[-1]['end'] > left['end']:
+            left['_untimed_tail'] = True
         left['end'] = max(left['end'], before[-1]['end'])
     if after:
         right['text'] = ''.join(w['text'] for w in after) + right['text']
         right['start'] = min(right['start'], after[0]['start'])
 
 
-def restore_aligned_text(text, items, offset, ownership=None, spans=()):
+def _owned_tokens(text, items, offset, ownership):
     """Keep punctuation and zero-duration tokens; never silently lose transcript characters."""
     words, cursor = [], 0
     for item in items:
@@ -178,17 +181,24 @@ def restore_aligned_text(text, items, offset, ownership=None, spans=()):
         raise ValueError('transcription text lost during alignment')
     # Validate the entire transcript first. Assign ownership before any merge:
     # context words cannot pull a neighboring token across the window boundary.
-    out, pending = [], []
-    if ownership:
-        first, limit = (round(t * RATE) for t in ownership)
+    if not ownership:
+        return words
+    first, limit = (round(t * RATE) for t in ownership)
+    selected = []
     for word in words:
         untimed = word['end'] - word['start'] < .001
         anchor = word['start'] if untimed else (word['start'] + word['end']) / 2
         # Different context offsets can represent the same boundary sample
         # with different floats. Assign it exactly once on the source clock.
-        if ownership and not first <= round(anchor * RATE) < limit:
-            continue
-        if untimed:
+        if first <= round(anchor * RATE) < limit:
+            selected.append(word)
+    return selected
+
+
+def restore_aligned_text(text, items, offset, ownership=None, spans=()):
+    out, pending = [], []
+    for word in _owned_tokens(text, items, offset, ownership):
+        if word['end'] - word['start'] < .001:
             pending.append(word)
             continue
         _attach_untimed(pending, out, word, ownership, spans)
@@ -217,6 +227,186 @@ def window_words(aligned, window, spans, duration):
         yield word
 
 
+def align_window(raw, window, spans, duration, realign):
+    """Retry a timing failure locally, without moving text between neighboring windows."""
+    bounds = window['start'], window['end']
+
+    def restore(text, items, offset):
+        aligned = restore_aligned_text(text, items, offset, bounds, spans)
+        words = list(window_words(aligned, window, spans, duration))
+        cue_rows(words, spans=spans)
+        return words
+
+    try:
+        return restore(raw['text'], raw['items'], raw['offset']), False
+    except ValueError as error:
+        if str(error) not in ('unplaceable zero-duration words', 'unplaceable final words',
+                              'alignment outside original audio bounds'):
+            raise
+        tokens = _owned_tokens(raw['text'], raw['items'], raw['offset'], bounds)
+        if not tokens or any(t['start'] < 0 or t['end'] > duration + FRAME for t in tokens):
+            raise
+        expected = ''.join(w['text'] for w in tokens)
+        # Preserve original ownership. Vary only the aligner's padding first.
+        for pad in (.08, .48, .72):
+            items, offset = realign(raw['text'], window['left'], window['right'], pad)
+            try:
+                retry = restore(raw['text'], items, offset)
+            except ValueError:
+                continue
+            if retry and ''.join(w['text'] for w in retry) == expected:
+                return retry, True
+        # A single context token spanning several utterances can still make
+        # every full-window pass unusable. Isolate independent speech spans
+        # only when every original token has one unambiguous owner.
+        groups = []
+        for a, b in spans:
+            if bounds[0] <= a < b <= bounds[1]:
+                group = [t for t in tokens if a <= (t['start'] + t['end']) / 2 < b]
+                if group:
+                    groups.append((a, b, group))
+        if len(groups) > 1 and [t for _, _, g in groups for t in g] == tokens:
+            parts = []
+            for a, b, group in groups:
+                text = ''.join(t['text'] for t in group)
+                items, offset = realign(text, a, b, None)
+                try:
+                    part = restore_aligned_text(text, items, offset, (a, b), [(a, b)])
+                    part = list(window_words(part, window, spans, duration))
+                except ValueError:
+                    part = []
+                if not part and len(group) == 1 and group[0]['start'] <= a < b <= group[0]['end'] and b-a <= 2:
+                    # A single token that covers the entire short utterance.
+                    part = [dict(text=text, start=a, end=b, timing='vad')]
+                if ''.join(t['text'] for t in part) != text:
+                    break
+                parts.extend(dict(t, start=max(a, t['start']), end=min(b, t['end'])) for t in part)
+            else:
+                cue_rows(parts, spans=spans)
+                return parts, True
+        for pad in (None, .24):
+            items, offset = realign(expected, *bounds, pad)
+            try:
+                retry = restore(expected, items, offset)
+            except ValueError:
+                continue
+            if retry and ''.join(w['text'] for w in retry) == expected:
+                return retry, True
+        raise
+
+
+def _pause_trials(words, i, a, b, align, duration):
+    """Return local token positions in source ms. No generated text is ever copied to the transcript."""
+    def key(text):
+        return ''.join(c for c in text.lower() if c.isalnum())
+
+    window = words[i].get('_window')
+    seen = set()
+    for context, margin in ((1.35, .02), (1.35, .16), (1.35, .36),
+                            (2.8, .02), (2.8, .16), (2.8, .36),
+                            (1.9, .08), (2.25, .24), (3.5, .04)):
+        lo, hi = i, i + 1
+        while lo and words[lo - 1].get('_window') == window and words[lo - 1]['start'] >= a - context:
+            lo -= 1
+        while hi < len(words) and words[hi].get('_window') == window and words[hi]['end'] <= b + context:
+            hi += 1
+        text = ''.join(w['text'] for w in words[lo:hi])
+        target = len(key(''.join(w['text'] for w in words[lo:i])))
+        if not target or len(text) > 128:
+            return
+        # Real surrounding audio, never synthesized padding. Clip to the source sample grid.
+        start = max(0, round((words[lo]['start'] - margin) * RATE)) / RATE
+        end = round(min(duration, words[hi - 1]['end'] + margin) * RATE) / RATE
+        if (start, end) in seen or not 0 < end - start <= 8:
+            continue
+        seen.add((start, end))
+        try:
+            items, offset = align(text, start, end)
+            if not math.isfinite(offset) or abs(offset - start) > 1 / RATE:
+                return
+            clocks, keys = [], []
+            for item in items:
+                token = key(item['text'])
+                left, right = offset + float(item['start']), offset + float(item['end'])
+                if not start - .001 <= left <= right <= end + .08 or len(clocks) + len(token) > len(text):
+                    return
+                keys.append(token)
+                clocks.extend([(round(left * 1000), round(right * 1000))] * len(token))
+            if ''.join(keys) != key(text):
+                return
+            yield clocks[target - 1], clocks[target], clocks[target + 1] if target + 1 < len(clocks) else None
+        except (ValueError, TypeError, IndexError, KeyError, OverflowError):
+            return
+
+
+def refine_pauses(words, spans, probs, align, duration):
+    """Only repair a stretched syllable or an untimed final token with corroborating local evidence."""
+    from statistics import median
+
+    if not words or not spans or len(probs) != math.ceil(round(duration * RATE) / 1280):
+        return 0
+    # A linear scan and cheap gates first. Bound the number of optional model passes on long recordings.
+    budget = max(2, math.ceil(duration / 300))
+    i = fixes = 0
+    for (_, a), (b, stop) in zip(spans, spans[1:]):
+        if not 250 <= round((b - a) * 1000) <= 700:
+            continue
+        while i < len(words) and words[i]['end'] <= a:
+            i += 1
+        if i == len(words) or not budget:
+            break
+        if not i:
+            continue
+        w = words[i]
+        if (w.get('speaker') != 'Unknown' or w.get('assignment') != 'low_activity'
+                or w.get('timing') == 'vad' or words[i - 1].get('_window') != w.get('_window')):
+            continue
+        start, end = round(w['start'] * 1000), round(w['end'] * 1000)
+        left, right = round(a * 1000), round(b * 1000)
+        previous = round(words[i - 1]['end'] * 1000)
+        following = words[i + 1]['start'] if i + 1 < len(words) else duration
+        if not 0 <= previous <= start < right < end <= round(min(stop, following) * 1000):
+            continue
+        letters = sum(c.isalnum() for c in w['text'])
+        stretched = letters == 1 and start < left and end - start >= 600
+        tail = (letters == 2 and w.get('_untimed_tail') and left <= start and previous < left
+                and start - previous >= 250 and end - right <= 240)
+        if not stretched and not tail:
+            continue
+        # No speech inside full frames of the putative gap; no overlapping or competing voices.
+        if any(not all(0 <= score < .12 for score in frame) for frame in probs[(left + 79) // 80:right // 80]):
+            continue
+        voices = {k for frame in probs[start // 80:(end + (80 if tail else 0) + 79) // 80]
+                  for k, score in enumerate(frame) if score >= .5}
+        neighbors = {x.get('speaker') for x in words[i - 1:i + 2] if
+                     x['end'] >= w['start'] - .4 and x['start'] <= w['end'] + .4} - {'Unknown'}
+        if len(voices) > 1 or len(neighbors) > 1 or 'Overlap' in neighbors:
+            continue
+        budget -= 1
+        votes = list(_pause_trials(words, i, a, b, align, duration))
+        if len(votes) != 9:
+            continue
+        if stretched:
+            onsets = [u for prev, (u, v), _ in votes if prev[1] <= min(left, previous + 80)
+                      and right - 40 <= u <= end - 80 and v - u >= 79 and v <= end + 80]
+            if len(onsets) >= 8 and max(onsets) - min(onsets) <= 100:
+                w['start'] = round(median(onsets)) / 1000
+                fixes += 1
+        else:
+            if not all(last and left - 80 <= first[0] < right < last[0] and
+                       first[1] <= last[0] and end - 80 <= last[0] <= end for _, first, last in votes):
+                continue
+            ends = [last[1] for _, _, last in votes]
+            # Include zero-duration votes in the median. Never extend across the next word or speech span.
+            proposed = median(ends) / 1000
+            if (sum(last[1] - last[0] >= 79 for _, _, last in votes) >= 6
+                    and max(ends) - min(ends) <= 80 and 0 < median(ends) - end <= 80
+                    and proposed <= min(duration, following, stop)):
+                w['end'] = proposed
+                fixes += 1
+    return fixes
+
+
 def cue_rows(words, max_chars=42, spans=()):
     """Never preview the next utterance while a confirmed pause is still ahead."""
     # VAD already includes 120 ms padding on both sides. Leave the remaining
@@ -233,6 +423,15 @@ def cue_rows(words, max_chars=42, spans=()):
             raise ValueError('non-monotonic speech alignment')
         center = (a + b) / 2
         paused = False
+        # Padded VAD can contain an audible edge on either side. Preserve the
+        # aligned times there, splitting only at a natural punctuation break.
+        if (rows and gap and previous_center is not None
+                and not (previous_center <= gap[0] and gap[1] <= center)
+                and round(1000 * (a - rows[-1]['end'])) >= 80
+                and rows[-1]['end'] < gap[1] and round(a * 1000) >= round(gap[0] * 1000)
+                and rows[-1]['text'].rstrip().endswith(tuple('，、,：:；;'))):
+            paused = True
+            gap = next(gaps, None)
         while gap and gap[1] <= center:
             if previous_center is not None and previous_center <= gap[0]:
                 rows[-1]['end'] = min(rows[-1]['end'], gap[0])
@@ -274,6 +473,43 @@ def simplify_preserving_names(text, terms, converter):
         if simplified != term and len(term) >= 2:
             text = text.replace(simplified, term)
     return text
+
+
+def repetition_loop(text):
+    """Detect long exact decoding loops, not a speaker repeating a short phrase."""
+    if len(text) < 24:
+        return False
+    return bool(re.search(r'(.)\1{23,}|(.{2,12})\2{11,}', text, re.S))
+
+
+def recognize_batch(indices, sections, decode, save, core_audio=None):
+    """Persist good members first. Retry only suspect inputs, dropping hints and then context."""
+    def checked(ids, audio, attempt):
+        if len(audio) != len(ids):
+            raise ValueError('incomplete ASR batch')
+        texts, counts, processed = decode(ids, audio, attempt)
+        if not len(ids) == len(texts) == len(counts) == len(processed):
+            raise ValueError('incomplete ASR batch')
+        return zip(ids, audio, texts, counts, processed)
+
+    pending = []
+    for i, audio, text, count, complete in checked(indices, sections, 0):
+        if not complete or count >= ASR_LIMIT or repetition_loop(text):
+            pending.append((i, audio))
+        else:
+            save(i, text)
+    for i, audio in pending:
+        for attempt in ((1, 2, 3) if core_audio else (1, 2)):
+            # The eight-second context of an isolated utterance may be almost
+            # entirely background noise. Try just the owned samples last.
+            section = core_audio(i) if attempt == 3 else audio
+            _, _, text, count, complete = next(checked([i], [section], attempt))
+            if complete and count < ASR_LIMIT and not repetition_loop(text):
+                save(i, text)
+                break
+        else:
+            raise ValueError('unresolved ASR decoding loop')
+    return [i for i, _ in pending]
 
 
 def atomic_json(path, value):
@@ -399,31 +635,41 @@ def run(request):
         for i, window in enumerate(windows):
             path = cache / f'asr-{i:05}.json'
             if path.exists():
-                texts[i] = json.loads(path.read_text())
+                cached = json.loads(path.read_text())
+                if not repetition_loop(cached):
+                    texts[i] = cached
         pending = [i for i, text in enumerate(texts) if text is None]
         batch_size = max(1, min(4, int(settings.get('batch_size', 1))))
+        retried = []
+
+        def decode(ids, audio, attempt):
+            from mlx_audio.lm.sample_utils import make_sampler
+            from mlx_audio.stt.utils import merge_hotwords
+            # The pinned batch interface exposes the token count and completion
+            # flag per input, including for a single section.
+            generated, counts, _, processed = asr._generate_chunks_batched(
+                list(zip(audio, map(float, ids))), max_tokens=ASR_LIMIT, sampler=make_sampler(0),
+                logits_processors=None, language=None if attempt >= 2 else 'Chinese',
+                system_prompt=None if attempt else merge_hotwords(None, terms),
+                batch_size=len(ids), verbose=False)
+            if attempt >= 2:
+                generated = [asr.extract_language(t)[1] for t in generated]
+            return generated, counts, processed
+
+        def save_text(i, text):
+            texts[i] = simplify_preserving_names(text.strip(), terms, cc)
+            atomic_json(cache / f'asr-{i:05}.json', texts[i])
+
+        def core_audio(i):
+            window = windows[i]
+            return np.asarray(samples[round(window['start'] * RATE):round(window['end'] * RATE)])
+
         for at in range(0, len(pending), batch_size):
             indices = pending[at:at + batch_size]
             if asr is None:
                 asr = load_stt(settings['asr'])
             sections = [np.asarray(samples[round(windows[i]['left'] * RATE):round(windows[i]['right'] * RATE)]) for i in indices]
-            if batch_size > 1:
-                # This pinned mlx-audio API preserves an explicit input/output index;
-                # concatenating non-adjacent audio would lose the original timeline.
-                from mlx_audio.lm.sample_utils import make_sampler
-                from mlx_audio.stt.utils import merge_hotwords
-                generated, generated_tokens, _, processed = asr._generate_chunks_batched(
-                    [(audio, float(i)) for i, audio in zip(indices, sections)], max_tokens=512,
-                    sampler=make_sampler(0), logits_processors=None, language='Chinese',
-                    system_prompt=merge_hotwords(None, terms), batch_size=batch_size, verbose=False)
-                if not all(processed) or len(generated) != len(indices) or any(n >= 512 for n in generated_tokens):
-                    raise ValueError('incomplete ASR batch')
-            else:
-                generated = [asr.generate(sections[0], language='Chinese', hotwords=terms,
-                                          max_tokens=512, chunk_duration=30).text]
-            for i, text in zip(indices, generated):
-                texts[i] = simplify_preserving_names(text.strip(), terms, cc)
-                atomic_json(cache / f'asr-{i:05}.json', texts[i])
+            retried.extend(recognize_batch(indices, sections, decode, save_text, core_audio))
             progress('recognizing', completed=min(at + batch_size, len(pending)), total=len(pending),
                      seconds=round(windows[indices[-1]]['end'], 2))
         del asr
@@ -431,25 +677,37 @@ def run(request):
         mx.clear_cache()
 
         aligner, words = None, []
+        recovered = 0
+
+        def align(text, start, end, pad=None):
+            nonlocal aligner
+            if aligner is None:
+                aligner = load_stt(settings['aligner'])
+            lo, hi = round(start * RATE), round(end * RATE)
+            section = np.asarray(samples[lo:hi])
+            if pad is not None:
+                padding = round(pad * RATE)
+                section = np.pad(section, (padding, round(.16 * RATE)))
+                start = (lo - padding) / RATE
+            return aligner.generate(section, text=text, language='Chinese').segments, start
+
         for i, (window, text) in enumerate(zip(windows, texts)):
             if not text:
                 continue
-            path = cache / f'words-v4-{i:05}.json'
-            if path.exists():
-                aligned = json.loads(path.read_text())
+            path = cache / f'words-v6-{i:05}.json'
+            saved = json.loads(path.read_text()) if path.exists() else None
+            if saved and saved['text'] == text:
+                aligned, retried_window = saved['words'], saved['retried']
             else:
                 raw_path = cache / f'alignment-raw-{i:05}.json'
                 raw = json.loads(raw_path.read_text()) if raw_path.exists() else None
                 if not raw or raw.get('text') != text or raw.get('offset') != window['left']:
-                    if aligner is None:
-                        aligner = load_stt(settings['aligner'])
-                    section = np.asarray(samples[round(window['left'] * RATE):round(window['right'] * RATE)])
-                    result = aligner.generate(section, text=text, language='Chinese')
-                    raw = {'text': text, 'items': result.segments, 'offset': window['left']}
+                    items, offset = align(text, window['left'], window['right'])
+                    raw = {'text': text, 'items': items, 'offset': offset}
                     atomic_json(raw_path, raw)
-                aligned = restore_aligned_text(text, raw['items'], window['left'],
-                                               (window['start'], window['end']), spans)
-                atomic_json(path, aligned)
+                aligned, retried_window = align_window(raw, window, spans, duration, align)
+                atomic_json(path, dict(text=text, words=aligned, retried=retried_window))
+            recovered += int(retried_window)
             for w in window_words(aligned, window, spans, duration):
                 # Membership was decided before joining tokens. Do not reassign
                 # them based on the midpoint of the combined phrase.
@@ -470,10 +728,14 @@ def run(request):
                               'activity_score': round(float(scores[slot]), 3)})
             if i % 10 == 0:
                 progress('aligning', completed=i + 1, total=len(windows), seconds=round(window['end'], 2))
+        bridge_low_activity(words)
+        corrected = refine_pauses(words, spans, probs, align, duration)
         del aligner
         gc.collect()
         mx.clear_cache()
-        cues = cue_rows(bridge_low_activity(words), spans=spans)
+        cues = cue_rows(words, spans=spans)
+        vad_seconds = sum(b - a for a, b in spans)
+        sparse = duration >= 120 and (len(words) <= 5 or vad_seconds < duration * .01)
         unknown_seconds = sum(c['end'] - c['start'] for c in cues if c['speaker'] == 'Unknown')
         result = {'schema': 2, 'pipeline': PIPELINE, 'language': 'zh', 'audio_seconds': round(duration, 3),
                   'seconds': round(time.monotonic() - started, 2),
@@ -481,7 +743,10 @@ def run(request):
                   'cues': [{**c, 'start': round(c['start'], 3), 'end': round(c['end'], 3)} for c in cues],
                   'speakers': [{'id': name, 'activity_seconds': round(float(raw_speaker_seconds[slot]), 2)} for slot, name in names.items()],
                   'quality': {'unknown_seconds': round(unknown_seconds, 2), 'sample_clock_frames': len(probs),
+                              'vad_seconds': round(vad_seconds, 3), 'coverage': 'sparse' if sparse else 'normal',
                               'speech_windows': len(windows), 'words': len(words),
+                              'recognition_retries': len(retried),
+                              'realigned_windows': recovered, 'pause_refinements': corrected,
                               'vad_timed_phrases': sum(w.get('timing') == 'vad' for w in words)},
                   'models': {k: Path(settings[k]).name for k in ('asr', 'aligner', 'diarizer', 'vad')},
                   'source_sha256': digest.hexdigest()}
@@ -496,6 +761,8 @@ if __name__ == '__main__':
     except Exception as error:
         # Only pass fixed categories to the worker. Exceptions can contain media text.
         code = {
+            'incomplete ASR batch': 'ASR_INCOMPLETE',
+            'unresolved ASR decoding loop': 'ASR_REPETITION',
             'unplaceable zero-duration words': 'ALIGN_ZERO_DURATION',
             'unplaceable final words': 'ALIGN_UNPLACED_FINAL',
             'aligner text differs from transcription': 'ALIGN_TEXT_MISMATCH',

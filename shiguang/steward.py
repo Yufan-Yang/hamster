@@ -285,11 +285,25 @@ def dispatch(owner, item, action, settings, automatic=False):
         return False
     now = time.time()
     payload = {'job': row['id'], 'owner': owner, 'title': row['title'] or '媒体补全'}
+    if action['kind'] in ('summarize', 'chapters'):
+        from . import speech
+        payload['automatic'] = automatic
+        transcript = row['transcript'] if action['kind'] == 'summarize' else None
+        if automatic and speech.uses_sparse_speech(row['id'], action['part'] or 0,
+                                                 _object(row['analysis'], {}), summary_transcript=transcript):
+            return False
     if action['part'] is not None:
         payload.update(part=action['part'], language=board.whisper_lang(_object(row['analysis'], {}).get('language')))
         payload['_steward_files'] = row['files']
         media = [f for f in _object(row['files'], []) if isinstance(f, str) and Path(f).suffix.lower() in core.VIDEO_EXT | core.AUDIO_EXT]
         payload['_steward_stamp'] = _stamp(media[action['part']])
+        if action['kind'] == 'transcribe':
+            # Use the same source clock and model context as a direct transcription.
+            # Keep the steward's independent ownership and file-list guards.
+            payload.update(board.task_payload('transcribe', action['target']))
+            _, size, mtime = payload['_steward_stamp']
+            if payload['speech_stamp'] != {'size': size, 'mtime_ns': mtime}:
+                return False
     with board.mutation() as conn:
         saved_policy = conn.execute('SELECT v FROM kv WHERE k=?', (POLICY_PREFIX + owner,)).fetchone()
         current_policy = {**DEFAULT_POLICY, **(_object(saved_policy['v'], {}) if saved_policy else {})}
@@ -309,7 +323,10 @@ def dispatch(owner, item, action, settings, automatic=False):
             return False
         if task:
             tid = task['id']
+            if action['kind'] == 'transcribe':
+                payload['_prefer_since'] = now
             conn.execute("UPDATE tasks SET state='queued',priority=20,payload=?,result=NULL,progress=NULL,error='',"
+                         "parent=NULL,published_by='media-steward',"
                          "attempts=0,worker=NULL,lease_until=NULL,not_before=NULL,updated=? WHERE id=?",
                          (json.dumps(payload), now, tid))
         else:

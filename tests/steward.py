@@ -154,6 +154,22 @@ class StewardTests(unittest.TestCase):
         self.assertEqual(self.item(jid)['state'], 'blocked')
         self.assertEqual(steward.scan(self.owner, apply=True)['dispatched'], 0)
 
+    def test_steward_transcription_uses_the_normal_speech_inputs_on_rerun(self):
+        jid, paths = self.media()
+        with patch.object(library, 'duration_of', return_value=198.25):
+            expected = board.task_payload('transcribe', f'job:{jid}:0')
+            self.assertEqual(steward.scan(self.owner, apply=True)['dispatched'], 1)
+            core.q("UPDATE tasks SET state='done',created=1,result='{}' WHERE kind='transcribe'")
+            core.q('UPDATE media_steward_actions SET created=?', (time.time() - steward.COOLDOWN - 1,))
+            self.assertEqual(steward.scan(self.owner, apply=True)['dispatched'], 1)
+        row = self.task('transcribe')
+        payload = json.loads(row['payload'])
+        self.assertEqual(payload['_prefer_since'], row['updated'])
+        self.assertEqual(payload['_steward_stamp'], steward._stamp(paths[0]))
+        self.assertEqual(payload['owner'], self.owner)
+        for k in ('duration', 'language', 'speech_stamp', 'speech_context'):
+            self.assertEqual(payload[k], expected[k])
+
     def test_failed_task_is_not_blindly_reset(self):
         jid, _ = self.media()
         steward.scan(self.owner, apply=True)

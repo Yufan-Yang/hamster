@@ -1,4 +1,5 @@
 """Offline regressions for silence, context overlap and uncertain speaker evidence."""
+import ast
 import importlib.util
 import os
 from pathlib import Path
@@ -7,13 +8,192 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from ai_routing import load_functions
 
 spec = importlib.util.spec_from_file_location('engine', Path(__file__).resolve().parents[1] / 'mac/speech_engine.py')
 engine = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(engine)
+
+
+class SpeechRecovery(unittest.TestCase):
+    def test_repetition_filter_distinguishes_loops_from_ordinary_repetition(self):
+        for text in ('', '走吧，走吧，再等一下。', '我说得很慢，' * 4, 'Please wait. ' * 3):
+            self.assertFalse(engine.repetition_loop(text))
+        for text in ('啊' * 24, '开头' + '再见' * 12 + '结尾', 'go\n' * 15):
+            self.assertTrue(engine.repetition_loop(text))
+
+    def test_good_windows_saved_before_isolated_retries_keep_original_ids_and_audio(self):
+        ids, samples, saved = [3, 11, 24, 62], [object() for _ in range(4)], []
+        by_id = dict(zip(ids, samples))
+
+        def decode(indices, sections, attempt):
+            self.assertEqual(sections, [by_id[i] for i in indices])
+            if not attempt:
+                self.assertEqual(indices, ids)
+                return ['正常', '截断', '', '未完成'], [511, 512, 0, 3], [True, True, True, False]
+            self.assertEqual(len(indices), 1)
+            self.assertIn(indices[0], (11, 62))
+            self.assertCountEqual(saved[:2], [(3, '正常'), (24, '')])
+            return ['补全' + str(indices[0])], [5], [True]
+
+        retried = engine.recognize_batch(ids, samples, decode, lambda i, text: saved.append((i, text)))
+        self.assertCountEqual(retried, [11, 62])
+        self.assertCountEqual(saved, [(3, '正常'), (24, ''), (11, '补全11'), (62, '补全62')])
+
+    def test_incomplete_output_vectors_cannot_shift_neighboring_text(self):
+        for field in range(3):
+            with self.subTest(field=field):
+                output = (['甲', '乙'], [1, 1], [True, True])
+                output[field].pop()
+                save = Mock()
+                with self.assertRaisesRegex(ValueError, 'incomplete ASR batch'):
+                    engine.recognize_batch([0, 4], [b'a', b'b'], Mock(return_value=output), save)
+                save.assert_not_called()
+
+    def test_asr_final_retry_uses_only_owned_audio_and_never_saves_a_loop(self):
+        for final in ('', '一句话', '哈' * 50):
+            with self.subTest(empty=not final, loop=len(final) > 24):
+                save = Mock()
+                def decode(ids, sections, attempt):
+                    self.assertEqual(ids, [7])
+                    self.assertEqual(sections, [b'core' if attempt == 3 else b'padded'])
+                    return [final if attempt == 3 else '哈' * 25], [30], [True]
+
+                call = lambda: engine.recognize_batch([7], [b'padded'], decode, save, {7: b'core'}.__getitem__)
+                if len(final) > 24:
+                    with self.assertRaisesRegex(ValueError, 'unresolved'):
+                        call()
+                    save.assert_not_called()
+                else:
+                    self.assertEqual(call(), [7])
+                    save.assert_called_once_with(7, final)
+
+    def test_punctuation_can_split_a_pause_with_word_centers_in_its_padded_edges(self):
+        words = [dict(start=.1, end=.48, text='第一，'), dict(start=.60, end=.84, text='第二。')]
+        spans = [(.04, .30), (.80, 1.2)]
+        rows = engine.cue_rows(words, spans=spans)
+        self.assertEqual([(c['start'], c['end'], c['text']) for c in rows],
+                         [(.1, .48, '第一，'), (.60, .84, '第二。')])
+        self.assertEqual(len(engine.cue_rows(words)), 1)
+        words[0]['text'] = '第一'
+        self.assertEqual(len(engine.cue_rows(words, spans=spans)), 1)
+        words[0].update(text='第一，', end=.55)
+        self.assertEqual(len(engine.cue_rows(words, spans=spans)), 1)
+
+    def test_unresolved_retries_do_not_erase_success_or_publish_truncated_text(self):
+        for bad in (('不可用', 512, True), ('超长', 513, True), ('未完成', 5, False), ('循环' * 12, 24, True)):
+            with self.subTest(count=bad[1], complete=bad[2]):
+                saved = []
+
+                def decode(ids, audio, attempt):
+                    if not attempt:
+                        return ['重复' * 15, '保留'], [30, 3], [True, True]
+                    self.assertEqual((ids, audio), ([7], [b'bad']))
+                    return [bad[0]], [bad[1]], [bad[2]]
+
+                with self.assertRaisesRegex(ValueError, 'unresolved ASR decoding loop') as caught:
+                    engine.recognize_batch([7, 13], [b'bad', b'good'], decode, lambda *x: saved.append(x))
+                self.assertEqual(saved, [(13, '保留')])
+                self.assertNotIn(bad[0], str(caught.exception))
+
+    def test_language_detection_retry_strips_model_header_without_translating_speech(self):
+        # Exercise run's real decoder adapter without importing the optional ML stack.
+        tree = ast.parse(Path(engine.__file__).read_text())
+        run = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'run')
+        adapter = next(n for n in ast.walk(run) if isinstance(n, ast.FunctionDef) and n.name == 'decode')
+        model = Mock()
+        scope = dict(vars(engine), asr=model, terms=['摄影'])
+        exec(compile(ast.Module(body=[adapter], type_ignores=[]), engine.__file__, 'exec'), scope)
+        modules = {'mlx_audio.lm.sample_utils': Mock(), 'mlx_audio.stt.utils': Mock()}
+        modules['mlx_audio.stt.utils'].merge_hotwords.return_value = 'hint'
+        tagged = 'language Japanese<asr_text>こんにちは'
+        model.extract_language.return_value = ('Japanese', 'こんにちは')
+
+        def generate(inputs, **options):
+            self.assertEqual(inputs, [(b'clip', 17.0)])
+            self.assertEqual(options['batch_size'], 1)
+            self.assertEqual(options['max_tokens'], 512)
+            if options['language'] is None:
+                self.assertIsNone(options['system_prompt'])
+                return [tagged], [8], None, [True]
+            self.assertEqual(options['language'], 'Chinese')
+            return ['循环' * 12], [24], None, [True]
+
+        model._generate_chunks_batched.side_effect = generate
+        save = Mock()
+        with patch.dict(sys.modules, modules):
+            self.assertEqual(engine.recognize_batch([17], [b'clip'], scope['decode'], save), [17])
+        calls = model._generate_chunks_batched.call_args_list
+        self.assertEqual(calls[0].kwargs['system_prompt'], 'hint')
+        self.assertTrue(all(c.kwargs['system_prompt'] is None for c in calls[1:]))
+        model.extract_language.assert_called_with(tagged)
+        save.assert_called_once_with(17, 'こんにちは')
+
+    window = dict(left=9, start=10, end=13, right=14)
+
+    def raw(self):
+        return dict(text='前甲乙。后', offset=9, items=[
+            dict(text='前', start=.1, end=.4), dict(text='甲', start=1.25, end=1.5),
+            dict(text='乙', start=2.5, end=2.5), dict(text='后', start=4.25, end=4.5)])
+
+    def test_realign_rejects_shifted_ownership_then_accepts_only_exact_original_words(self):
+        raw = self.raw()
+        rejected = []
+
+        def realign(text, start, end, pad):
+            offset = start - (pad or 0)
+            times = {'前': 9.25, '甲': 10.25, '乙': 11.5, '后': 13.25}
+            if not rejected:
+                # Valid transcript, but moving 乙 across the boundary would drop it.
+                times['乙'] = 13.0
+                rejected.append(True)
+            return [dict(text=c, start=times[c]-offset, end=times[c]+.125-offset)
+                    for c in text if c != '。'], offset
+
+        words, retried = engine.align_window(raw, self.window, [], 15, realign)
+        self.assertTrue(retried)
+        self.assertEqual(''.join(w['text'] for w in words), '甲乙。')
+        self.assertEqual([(w['start'], w['end']) for w in words], [(10.25, 10.375), (11.5, 11.625)])
+        self.assertEqual(raw, self.raw())
+
+    def test_recovery_cannot_replace_an_owned_word_even_with_valid_timestamps(self):
+        for changed in ('甲错', '甲', '前甲乙后'):
+            with self.subTest(changed=changed):
+                retry = Mock(return_value=([dict(text=c, start=.2*i, end=.2*i+.125)
+                                            for i, c in enumerate(changed)], 10))
+                with self.assertRaises(ValueError):
+                    engine.align_window(self.raw(), self.window, [], 15, retry)
+                retry.assert_called()
+
+    def test_realign_independent_utterances_keeps_punctuation_and_the_silent_gap(self):
+        spans = [(10, 11.5), (12, 13)]
+        raw = dict(text='甲乙。丙丁', offset=9, items=[
+            dict(text='甲', start=0, end=2.25), dict(text='乙', start=2.25, end=2.375),
+            dict(text='丙', start=3.125, end=3.25), dict(text='丁', start=3.5, end=3.75)])
+
+        def realign(text, start, end, pad):
+            if (start, end) not in spans:
+                return [], start  # full-window timing remains unusable
+            self.assertEqual(text, '甲乙。' if start == 10 else '丙丁')
+            return [dict(text=text[0], start=.125, end=.25),
+                    dict(text=text[1], start=.375, end=.625)], start
+
+        words, retried = engine.align_window(raw, self.window, spans, 15, realign)
+        self.assertTrue(retried)
+        rows = engine.cue_rows(words, spans=spans)
+        self.assertEqual([(r['start'], r['end'], r['text']) for r in rows],
+                         [(10.125, 10.625, '甲乙。'), (12.125, 12.625, '丙丁')])
+
+    def test_mismatched_or_missing_original_text_must_not_be_repaired_by_retiming(self):
+        for text in ('前甲错。后', '前甲缺乙。后', '前甲乙。后缺', '缺前甲乙。后'):
+            with self.subTest(text=text):
+                raw = dict(self.raw(), text=text)
+                retry = Mock(side_effect=AssertionError('text mismatch is not a timing failure'))
+                with self.assertRaisesRegex(ValueError, 'differs|omitted|incomplete'):
+                    engine.align_window(raw, self.window, [], 15, retry)
+                retry.assert_not_called()
 
 
 class SpeechTiming(unittest.TestCase):
@@ -95,7 +275,7 @@ class SpeechTiming(unittest.TestCase):
                  dict(text='丙', start=.80, end=.80), dict(text='丁', start=.80, end=.80),
                  dict(text='戊', start=.80, end=.80), dict(text='己', start=.88, end=1.2)]
         out = engine.restore_aligned_text('甲乙。丙丁戊己！', items, 0, (0, 2))
-        self.assertEqual(out, [dict(text='甲乙。', start=.08, end=.32),
+        self.assertEqual(out, [dict(text='甲乙。', start=.08, end=.32, _untimed_tail=True),
                                dict(text='丙丁戊己！', start=.80, end=1.2)])
 
     def test_mixed_boundary_run_has_one_owner_per_token(self):
@@ -106,7 +286,7 @@ class SpeechTiming(unittest.TestCase):
         text = '甲乙丙，丁戊。'
         left = engine.restore_aligned_text(text, items, 12, (12, 12.8))
         right = engine.restore_aligned_text(text, items, 12, (12.8, 14))
-        self.assertEqual(left, [dict(text='甲乙丙，', start=12, end=12.64)])
+        self.assertEqual(left, [dict(text='甲乙丙，', start=12, end=12.64, _untimed_tail=True)])
         self.assertEqual(right[0]['text'], '丁戊。')
         self.assertEqual(right[0]['start'], 12.8)
         self.assertEqual(''.join(w['text'] for w in left+right), text)

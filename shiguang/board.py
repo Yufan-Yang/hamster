@@ -186,16 +186,22 @@ def publish(kind, target, priority=0, parent=None, by="pi", force=False, not_bef
     (a request to Codex carries its whole prompt)."""
     if kind not in TASK_KINDS:
         raise ValueError(f"unknown kind {kind}")
-    payload = json.dumps(payload if payload is not None else task_payload(kind, target), ensure_ascii=False)
+    data = dict(payload if payload is not None else task_payload(kind, target))
+    data.pop("_prefer_since", None)  # scheduling belongs to this run, not the caller or a parent task
+    payload = json.dumps(data, ensure_ascii=False)
     now = time.time()
     _guarded_write("INSERT OR IGNORE INTO tasks (kind, target, priority, payload, parent, published_by, not_before, created, "
            "updated) VALUES (?,?,?,?,?,?,?,?,?)", (kind, target, priority, payload, parent, by, not_before, now, now))
     row = q("SELECT id, state FROM tasks WHERE kind=? AND target=?", (kind, target), one=True)
-    ring("tasks")
     if force and row["state"] in ("done", "failed"):
+        # Preserve the original creation date. A deliberate rerun gets one new
+        # preference window; retries, heartbeats and lease recovery do not.
+        if TASK_KINDS[kind].get("prefer"):
+            payload = json.dumps({**data, "_prefer_since": now}, ensure_ascii=False)
         _guarded_write("UPDATE tasks SET state='queued', priority=?, payload=?, parent=?, published_by=?, result=NULL, "
                "progress=NULL, error='', attempts=0, worker=NULL, lease_until=NULL, not_before=?, updated=? "
                "WHERE id=? AND state IN ('done','failed')", (priority, payload, parent, by, not_before, now, row["id"]))
+    ring("tasks")
     return row["id"]
 
 
@@ -242,6 +248,7 @@ def seen_worker(name, caps, task=None, paused=None):
 
 def task_dict(row):
     payload = json.loads(row["payload"])
+    payload.pop("_prefer_since", None)
     return {"id": row["id"], "kind": row["kind"], "target": row["target"], "priority": row["priority"],
             "claim_token": payload.pop("_claim_token", None),
             "payload": payload, "progress": json.loads(row["progress"] or "null"), "attempt": row["attempts"]}
@@ -274,16 +281,18 @@ def claim_task(worker, caps):
         if resource_budget.defer_nonurgent('media-task'):
             cond += " AND NOT (kind IN ('index_subs','frames','cover') AND priority<50)"
     for k in waived:  # until it has waited that kind's prefer_wait
-        cond += " AND NOT (kind = ? AND created > ?)"
+        cond += " AND NOT (kind = ? AND COALESCE(json_extract(payload,'$._prefer_since'), created) > ?)"
         args += [k, now - TASK_KINDS[k]["prefer_wait"]]
     for _ in range(5):  # another worker may take the same row first: try the next one
         row = q(f"SELECT * FROM tasks WHERE {cond} ORDER BY priority DESC, id DESC LIMIT 1", args, one=True)
         if not row:
             return None
         token = secrets.token_hex(16)
+        # The previous run may have finished and been force-published between
+        # selection and claim. Re-evaluate eligibility if that row changed.
         if _write("UPDATE tasks SET state='running', worker=?, lease_until=?, attempts=attempts+1, updated=?, "
-                  "payload=json_set(payload,'$._claim_token',?) WHERE id=? AND state='queued'",
-                  (worker, now + LEASE, now, token, row["id"])):
+                  "payload=json_set(payload,'$._claim_token',?) WHERE id=? AND state='queued' AND updated IS ?",
+                  (worker, now + LEASE, now, token, row["id"], row["updated"])):
             seen_worker(worker, caps, row["id"])
             return task_dict(row) | {"lease": LEASE, "attempt": row["attempts"] + 1, "claim_token": token}
     return None

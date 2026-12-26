@@ -3057,7 +3057,15 @@ async function deleteNote(id) {
 
 /* ---------- watch page ---------- */
 let watchOpenEpoch = 0;
-function setupVersions(el, m, playback) {
+function sparseSpeechCoverage(track) {
+  const quality = track?.quality;
+  if (!quality || typeof quality !== "object") return false;
+  if ("coverage" in quality) return quality.coverage === "sparse";
+  // Older speech records have no flag. Missing counts are not evidence of silence.
+  return Number.isFinite(track.audio_seconds) && track.audio_seconds >= 600 &&
+    [quality.words, quality.speech_windows].every(n => Number.isInteger(n) && n >= 0 && n <= 5);
+}
+function setupVersions(el, m, playback, speechTrack) {
   const box = $("#playbackVersions");
   if (!box || m.audio || casting || !m.src.startsWith("/play/")) return;
   const current = () => watching === playback && el.isConnected && box.isConnected;
@@ -3117,6 +3125,14 @@ function setupVersions(el, m, playback) {
     });
     select(initial);
     box.prepend(menu);
+    if (m.subs.includes("zh") && sparseSpeechCoverage(speechTrack)) {
+      const note = document.createElement("small");
+      note.id = "subtitleCoverage";
+      note.className = "sub";
+      note.textContent = "检测到的语音很少，字幕可能不完整";
+      menu.setAttribute("aria-describedby", note.id);
+      menu.after(note);
+    }
   }
   let audio = null;
   function setupAudio(tracks) {
@@ -3391,7 +3407,7 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
     for (const track of el.textTracks) track.mode = "disabled";
     if (m && !listening && typeof setupVideoPreview === "function") setupVideoPreview(el,m,playback);
     if (m && typeof observePlayback === "function") observePlayback(el,m,playback,t);
-    if (m && !listening) setupVersions(el,m,playback);
+    if (m && !listening) setupVersions(el,m,playback,a.speech?.[part]);
     if (el.dataset.remux && !casting) prepareBrowserPlayback(el, playback);
     el.addEventListener("play", () => { if (casting) el.pause(); });
     // the volume you set carries over to the next video (this browser; iPhones have only the hardware buttons)

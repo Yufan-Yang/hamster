@@ -15,7 +15,7 @@ import urllib.parse
 
 from pathlib import Path
 
-from . import board, books, channels, download, library, llm, notes, search
+from . import board, books, channels, download, library, llm, notes, read_connection, search, speech
 from .migrations import once
 from .core import (AUDIO_EXT, INCOMPLETE, LLM_API_KEY, NOTES_DIR, NOTE_WHISPER_MODEL, STATE, UA, VIDEO_EXT, WHISPER_FAST, ffprobe, heavy_slot, job_dict, log_usage)
 
@@ -69,9 +69,8 @@ def pi_save_subs(task, beat):
     index, the transcript; then the summary that waited for them."""
     res = board.parent_result(task)
     if res.get('schema') == 2:
-        from .speech import save_result
         path, _ = board.task_media(task)
-        return save_result(task, res, path)
+        return speech.save_result(task, res, path)
     segs = [[float(a), float(b), str(t).strip()] for a, b, t in res.get("segments") or [] if str(t).strip()]
     lang = re.sub(r"[^a-z-]", "", str(res.get("language") or "und"))[:8] or "und"
     path, _ = board.task_media(task)
@@ -124,28 +123,45 @@ def ai_when(priority):
     return None if priority >= 50 else llm.offpeak_from()
 
 
+def _automatic_derivative(task):
+    """Direct requests and explicit retries have no parent, unlike subtitle follow-ups."""
+    origin = q('SELECT parent,published_by FROM tasks WHERE id=?', (task['id'],), one=True)
+    if not origin:
+        return False
+    if origin['published_by'] == 'media-steward':
+        return task['payload'].get('automatic') is True
+    return origin['published_by'] == 'pi' and origin['parent'] is not None and 'owner' not in task['payload']
+
+
 @board.task("summarize", "AI 总结", "ai-quick", remote=True)
 def pi_summarize(task, beat):
     jid = task["payload"]["job"]
-    row = q("SELECT analysis, transcript, files FROM jobs WHERE id=?", (jid,), one=True)
-    if not row:
-        return {"skipped": "video deleted"}
-    a = json.loads(row["analysis"] or "{}")
+    # Validate exactly the input we will send, even if another task is replacing the index.
+    with read_connection.snapshot():
+        row = q("SELECT analysis, transcript, files FROM jobs WHERE id=?", (jid,), one=True)
+        if not row:
+            return {"skipped": "video deleted"}
+        if not row["transcript"]:
+            return {"skipped": "no transcript"}
+        a = json.loads(row["analysis"] or "{}")
+        text, lines, end = llm.timed_transcript(jid, 0)
+        automatic = _automatic_derivative(task)
+        if automatic and speech.uses_sparse_speech(jid, 0, a, summary_transcript=row['transcript']):
+            return {"skipped": "sparse speech"}
     before = copy.deepcopy(a)
-    if not row["transcript"]:
-        return {"skipped": "no transcript"}
     a.pop("note", None)
-    text, lines, end = llm.timed_transcript(jid, 0)
     with_chapters = False
     if lines >= 20:  # chapters and where each key point is said come in the same answer
         with_chapters = llm.summarize_timed(jid, a, text, end)
     else:
         a = llm.summarize(jid, a, row["transcript"], "(subtitles of the whole video)")
-    with board.mutation() as conn:
+    with board.mutation() as conn, read_connection.using(conn):
         latest = conn.execute("SELECT analysis,transcript FROM jobs WHERE id=?", (jid,)).fetchone()
         if not latest or latest["transcript"] != row["transcript"]:
             return {"skipped": "video or transcript changed"}
         current = json.loads(latest["analysis"] or "{}")
+        if automatic and speech.uses_sparse_speech(jid, 0, current, summary_transcript=row['transcript']):
+            return {"skipped": "sparse speech"}
         points_unchanged = current.get("key_points") == before.get("key_points")
         # Only fields owned by this generation may change. Concurrent manual edits win.
         for key in ("summary", "key_points", "point_times", "note"):
@@ -433,10 +449,17 @@ def pi_chapters(task, beat):
     """Chapters of a video, and where each key point of its summary is said, from its subtitles (one AI call
     without thinking: ~¥0.03 for an hour and a half). The watch page lists both; a click jumps there."""
     jid, n = task["payload"]["job"], task["payload"]["part"]
-    text, lines, end = llm.timed_transcript(jid, n)  # ~30-second blocks keep the input small
-    if lines < 20:
-        return {"skipped": "too few subtitles"}
-    a = json.loads(q("SELECT analysis FROM jobs WHERE id=?", (jid,), one=True)["analysis"] or "{}")
+    with read_connection.snapshot():
+        text, lines, end = llm.timed_transcript(jid, n)  # ~30-second blocks keep the input small
+        if lines < 20:
+            return {"skipped": "too few subtitles"}
+        row = q("SELECT analysis FROM jobs WHERE id=?", (jid,), one=True)
+        if not row:
+            return {"skipped": "video deleted"}
+        a = json.loads(row["analysis"] or "{}")
+        automatic = _automatic_derivative(task)
+        if automatic and speech.uses_sparse_speech(jid, n, a):
+            return {"skipped": "sparse speech"}
     points = (a.get("key_points") or []) if n == 0 else []
     user = f"{text}\n\n{CHAPTERS_TASK}" + "\n".join(f"{i + 1}. {p}" for i, p in enumerate(points))
     out = llm.llm_json(llm.TRANSCRIPT_SYSTEM, user, {"chapters": "array", "points": "array"}, 4000, {}, "chapters", jid,
@@ -445,11 +468,18 @@ def pi_chapters(task, beat):
     chapters, times = llm.clean_chapters(out.get("chapters"), out.get("points"), end)
     if not chapters and lines >= 40:  # enough to talk about but nothing came back (happened once): ask again later
         raise RuntimeError("no chapters in the answer")
-    a = json.loads(q("SELECT analysis FROM jobs WHERE id=?", (jid,), one=True)["analysis"] or "{}")
-    a.setdefault("chapters", {})[str(n)] = chapters
-    if n == 0 and len(times) == len(points):
-        a["point_times"] = times
-    update(jid, analysis=a)
+    with board.mutation() as conn, read_connection.using(conn):
+        current = conn.execute("SELECT analysis FROM jobs WHERE id=?", (jid,)).fetchone()
+        if not current:
+            return {"skipped": "video deleted"}
+        latest = json.loads(current["analysis"] or "{}")
+        if automatic and speech.uses_sparse_speech(jid, n, latest):
+            return {"skipped": "sparse speech"}
+        latest.setdefault("chapters", {})[str(n)] = chapters
+        if n == 0 and len(times) == len(points):
+            latest["point_times"] = times
+        conn.execute("UPDATE jobs SET analysis=?,updated=? WHERE id=?",
+                     (json.dumps(latest, ensure_ascii=False), time.time(), jid))
     return {"chapters": len(chapters), "points": sum(t is not None for t in times)}
 
 

@@ -59,6 +59,74 @@ class TaskLifecycleTests(unittest.TestCase):
         self.assertEqual(claim["id"], child["id"])
         return board.run_claimed(claim, "retry")
 
+    def test_force_rerun_prefers_mac_again_without_changing_creation_or_worker_payload(self):
+        for i, state in enumerate(("failed", "done"), 1):
+            with self.subTest(state=state):
+                target, payload = f"job:{i}:0", {"job": i, "part": 0}
+                tid = board.publish("transcribe", target, payload=payload)
+                created = time.time() - board.PREFER_WAIT - 10
+                core.q("UPDATE tasks SET state=?, created=? WHERE id=?", (state, created, tid))
+                board.seen_worker("mac", ["gpu", "transcribe"])
+                self.assertEqual(board.publish("transcribe", target, force=True, payload=payload), tid)
+                self.assertEqual(self.row(tid)["created"], created)
+                self.assertIsNone(board.claim_task("cpu", ["transcribe"]))
+                task = board.claim_task("mac", ["gpu", "transcribe"])
+                self.assertEqual(task["id"], tid)
+                self.assertEqual(task["payload"], {"job": i, "part": 0})
+                self.assertEqual(task["payload"], payload)
+
+    def test_force_does_not_restart_a_queued_legacy_task_or_block_cpu_when_mac_is_absent(self):
+        tid = board.publish("transcribe", "job:1:0", payload={})
+        core.q("UPDATE tasks SET created=created-? WHERE id=?", (board.PREFER_WAIT + 1, tid))
+        board.seen_worker("mac", ["transcribe", "gpu"])
+        board.publish("transcribe", "job:1:0", payload={}, force=True)
+        self.assertEqual(board.claim_task("cpu", ["transcribe"])["id"], tid)
+        core.q("UPDATE tasks SET state='failed' WHERE id=?", (tid,))
+        core.q("UPDATE workers SET seen=0 WHERE name='mac'")
+        board.publish("transcribe", "job:1:0", payload={}, force=True)
+        self.assertEqual(board.claim_task("cpu", ["transcribe"])["id"], tid)
+
+    def test_rerun_window_expires_despite_heartbeats_retry_release_or_lease_recovery(self):
+        start = 1_800_000_000
+        board.task("preferred", "preferred", "cpu", prefer="gpu", prefer_wait=120)(lambda *_: {})
+        for action in ("retry", "release", "expire"):
+            with self.subTest(action=action), patch.object(board.time, "time", return_value=start) as clock, \
+                    patch.object(board, "LEASE", 40):
+                core.q("DELETE FROM tasks")
+                tid = board.publish("preferred", "audit:1", payload={})
+                core.q("UPDATE tasks SET state='failed',created=1 WHERE id=?", (tid,))
+                board.publish("preferred", "audit:1", payload={}, force=True)
+                clock.return_value = start + 10
+                self.assertEqual(board.claim_task("mac", ["gpu", "preferred"])["id"], tid)
+                clock.return_value = start + 20
+                self.assertTrue(board.heartbeat_task(tid, "mac", {"progress": 1}))
+                board.publish("preferred", "audit:1", payload={}, force=True)  # running
+                if action == "retry":
+                    self.assertTrue(board.fail_task(tid, "mac", "temporary", retry=True))
+                elif action == "release":
+                    self.assertTrue(board.release_task(tid, "mac"))
+                clock.return_value = start + 119
+                self.assertIsNone(board.claim_task("cpu", ["preferred"]))
+                board.publish("preferred", "audit:1", payload={}, force=True)  # queued
+                clock.return_value = start + 120
+                self.assertEqual(board.claim_task("cpu", ["preferred"])["id"], tid)
+
+    def test_cpu_cannot_claim_a_new_generation_selected_before_force_requeue(self):
+        tid = board.publish("transcribe", "job:1:0", payload={})
+        core.q("UPDATE tasks SET created=1,updated=1 WHERE id=?", (tid,))
+        board.seen_worker("mac", ["transcribe", "gpu"])
+        write = board._write
+
+        def finish_and_republish(sql, args):
+            if sql.startswith("UPDATE tasks SET state='running'"):
+                core.q("UPDATE tasks SET state='done' WHERE id=?", (tid,))
+                board.publish("transcribe", "job:1:0", payload={"job": 1}, force=True)
+            return write(sql, args)
+
+        with patch.object(board, "_write", side_effect=finish_and_republish):
+            self.assertIsNone(board.claim_task("cpu", ["transcribe"]))
+        self.assertEqual(board.claim_task("mac", ["transcribe", "gpu"])["payload"], {"job": 1})
+
     def test_followup_failure_keeps_result_and_retries_without_compute(self):
         calls = []
 
