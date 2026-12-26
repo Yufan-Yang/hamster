@@ -22,6 +22,29 @@ def _exclude(title, goal):
     return ''
 
 
+def _owned_uploads():
+    """A hidden upload is still owned. Never infer ownership from another library."""
+    rows = core.q("""SELECT key FROM jobs WHERE owner=? AND key GLOB 'bilibili:BV*:p[0-9]*'
+                     AND status NOT IN ('deleted','cancelled')""", (g.owner,))
+    return {match[2] for row in rows if (match := pipeline.PART_KEY.fullmatch(row['key']))}
+
+
+def visible_report(result):
+    """An upload may have joined the library since the last scheduled check."""
+    if not result.get('rows'):
+        return result
+    owned = _owned_uploads()
+    rows = []
+    for row in result['rows']:
+        vid = row.get('related_bvid')
+        if not vid:  # Reports saved before the structured reference was added.
+            match = re.search(r' · (BV[0-9A-Za-z]{10})$', row.get('detail', ''))
+            vid = match[1] if match else None
+        if vid not in owned:
+            rows.append(row)
+    return {**result, 'rows': rows}
+
+
 def _related(vid, goal):
     """Use only episodes explicitly linked in this upload's collection metadata."""
     view = pipeline._views.get(vid)
@@ -40,15 +63,17 @@ def _related(vid, goal):
                 entries[key] = str(ep.get('title') or key)[:100]
     if vid not in entries:
         return []
-    groups = steward._part_groups()
+    owned = _owned_uploads()
     candidates = []
     for key, name in entries.items():
-        if key == vid or key in groups:
+        if key == vid or key in owned:
             continue
         skip = _exclude(name, goal)
         reason = f'标题含「{skip}」，建议跳过' if skip else '同一合集的独立投稿，归属待确认'
-        candidates.append(dict(label=name, detail=f'{reason} · {key}'))
-    return candidates[:10]
+        candidates.append(dict(label=name, detail=f'{reason} · {key}', related_bvid=key))
+        if len(candidates) == 10:
+            break
+    return candidates
 
 
 def _directory_id(directory):

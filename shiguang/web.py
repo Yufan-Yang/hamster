@@ -232,7 +232,7 @@ def identify():
     expected_owner = urllib.parse.unquote(request.headers.get('X-Storage-Owner', ''))
     if (expected_owner and expected_owner != g.owner and request.method not in ('GET','HEAD','OPTIONS')
             and request.path not in ('/api/login','/api/register','/api/logout')):
-        return jsonify(error='账号已切换，请刷新后重试'), 409
+        return jsonify(error='账号已切换，请刷新后重试', owner_changed=True), 409
     if g.external and not g.user:
         # No anonymous device mode on the internet: show the page and the login form, nothing else
         if request.path == "/api/jobs":
@@ -2823,7 +2823,12 @@ def subs(jid, n, k):
         return thumbnail_access.denied()
     try:text=media_access.text(m['subs'][k],m['_access'])
     except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
-    if k == 0 and getattr(g, 'owner', None) and not m['_access'].get('_grant'):
+    # Normal player URLs are signed too. A media grant alone must never expose
+    # personal corrections to a share recipient or a cookie-less player.
+    access = m['_access']
+    if (k == 0 and (g.user or not g.external) and not access.get('share') and not access.get('view')
+            and g.owner == access['owner'] == access['record_owner']
+            and g.device == access['device'] and g.user == access['user']):
         from . import goal_evidence
         text = goal_evidence.subtitles(text, jid, n)
     if not text.startswith("WEBVTT"):  # SRT -> WebVTT: header + dot as the millisecond separator

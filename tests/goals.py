@@ -19,6 +19,11 @@ class Goals(unittest.TestCase):
 
     def setUp(self):
         fixtures.HomeSearchTests.setUp(self)
+        for target, name, value in ((core, 'MEDIA', self.path), (core, 'WAKE_DIR', self.path / 'wake'),
+                                    (library, 'MEDIA', self.path), (library, 'STATE', self.path)):
+            mock = patch.object(target, name, value)
+            mock.start()
+            self.addCleanup(mock.stop)
         self.media = []
         for i in (2, 1):
             jid = self.job('user:alice', f'第一门课 第{i}讲')
@@ -56,6 +61,19 @@ class Goals(unittest.TestCase):
         report = self.get(key)
         self.assertFalse(report['error'])
         return report['result']
+
+    def test_stale_owner_never_reads_or_changes_goals(self):
+        self.add('course')
+        for path in ('/api/goals', '/api/goals/media'):
+            correct = self.alice.get(path, headers={'X-Storage-Owner':'user%3Aalice'})
+            self.assertEqual(correct.json['storage_owner'], 'user:alice')
+            stale = self.alice.get(path, headers={'X-Storage-Owner':'user:bob'})
+            self.assertEqual(stale.status_code, 409)
+            self.assertTrue(stale.json['owner_changed'])
+            self.assertFalse({'goals', 'items', 'storage_owner'} & stale.json.keys())
+        stale = self.alice.post('/api/goals', json={}, headers={'X-Storage-Owner':'user:bob'})
+        self.assertEqual(stale.status_code, 409)
+        self.assertTrue(stale.json['owner_changed'])
 
     def test_schedule_feedback_and_versions(self):
         self.assertEqual(board.pi_worker('goals')[1], ['goal_check'])
@@ -108,6 +126,50 @@ class Goals(unittest.TestCase):
         self.action(key,'feedback',key=row['key'],choice=row['choices'][0])
         self.work(key)
         self.assertFalse(json.loads(core.q('SELECT memory FROM agent_goals',one=True)['memory'])['accepted'])
+
+    def test_signed_subtitles_require_the_owning_browser_and_live_scope(self):
+        password = 'isolated-goal-test'
+        core.q("UPDATE users SET pw=? WHERE name='alice'", (web.generate_password_hash(password),))
+        self.alice = core.app.test_client()
+        logged_in = self.alice.post('/api/login', json={'name': 'alice', 'password': password})
+        self.assertEqual(logged_in.status_code, 200)
+        jid = self.media[0]
+        original = '第2讲的拾光系统有学习功能。'
+        revised = original.replace('拾光', '拾光课堂')
+        text = f'1\n00:00:07,000 --> 00:00:09,000\n{original}\n\n'
+        first = self.path / f'example-{jid}.a.srt'
+        first.write_text(text)
+        (self.path / f'example-{jid}.b.srt').write_text(text)
+        key = self.add('proof', before='拾光', after='拾光课堂')
+        target = self.work(key)['rows'][0]
+        self.assertEqual(self.action(key, 'feedback', key=target['key'], choice='采用').status_code, 200)
+        self.work(key)
+
+        job = self.alice.get('/api/jobs', query_string={'only': 1, 'ids': jid}).json['jobs'][0]
+        signed, second = job['media'][0]['subsrc']
+        self.assertIn('?t=m2.', signed)
+
+        def expect(client, url, content):
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(content, response.get_data(as_text=True))
+
+        expect(self.alice, signed, revised)
+        expect(self.alice, second, original)
+        expect(core.app.test_client(), signed, original)
+        self.assertEqual(self.bob.get(signed).status_code, 404)
+        share = self.alice.post('/api/shares', json={'id': jid}).json['code']
+        shared = self.bob.post('/api/s/' + share).json['media'][0]['subsrc'][0]
+        expect(self.bob, shared, original)
+        web.privacy_set('user:alice', [], [self.media[1]])
+        expect(self.alice, signed, original)
+        web.privacy_set('user:alice', [], [])
+        expect(self.alice, signed, revised)
+        self.assertEqual(self.action(key, 'end').status_code, 200)
+        expect(self.alice, signed, original)
+        self.assertEqual(first.read_text(), text)
+        self.assertEqual(self.alice.post('/api/logout').status_code, 200)
+        self.assertEqual(self.alice.get(signed).status_code, 404)
 
     def test_research_incremental_validates_source_and_usage(self):
         def answer(system, prompt, fields, *args, **kwargs):
@@ -210,6 +272,57 @@ class Goals(unittest.TestCase):
             result = self.work(key)
             self.assertTrue(result['rows'][0]['inspect_parts'])
             self.assertEqual(result['rows'][0]['job'],jid)
+
+    def test_follow_hides_cached_group_when_another_part_turns_private(self):
+        from shiguang import pipeline
+        first, second = self.media
+        for number, jid in enumerate(self.media, 1):
+            core.q('UPDATE jobs SET key=? WHERE id=?', (f'bilibili:BVabcdefgh12:p{number}', jid))
+        key = self.add('follow', ids=[first])
+        pages = [{'page': n, 'cid': n, 'part': f'第{n}段'} for n in range(1, 4)]
+        with patch.object(pipeline, 'bili_view', return_value={'pages': pages}) as provider:
+            self.assertIn('2/3', self.work(key)['summary'])
+            self.assertEqual(self.action(key, 'refresh').status_code, 200)
+            web.privacy_set('user:alice', [], [second])
+            self.assertFalse(self.alice.get('/api/goals').json['goals'])
+            denied = self.alice.post('/api/goals', json=dict(kind='follow', ids=[first], goal='追更'))
+            self.assertEqual(denied.status_code, 403)
+            task = board.claim_task(self.worker, ['goal_check'])
+            board.run_claimed(task, self.worker)
+            self.assertEqual(provider.call_count, 1)
+        web.privacy_set('user:alice', [], [])
+        self.assertFalse(self.get(key)['active'])
+
+    def test_follow_filters_related_uploads_at_creation_and_when_reading_saved_results(self):
+        from shiguang import pipeline
+        first, second = self.media
+        other = self.job('user:bob', '仅 Bob 的本地标题')
+        source, hidden, candidate = 'BVabcdefgh12', 'BVabcdefgh13', 'BVabcdefgh14'
+        for jid, vid in ((first, source), (second, hidden), (other, candidate)):
+            core.q('UPDATE jobs SET key=? WHERE id=?', (f'bilibili:{vid}:p1', jid))
+        web.privacy_set('user:alice', [], [second])
+        web.privacy_set('user:bob', [], [other])
+        episodes = [{'bvid': source}, {'bvid': hidden, 'title': '已隐藏投稿'},
+                    {'bvid': candidate, 'title': '新投稿'}]
+        views = {source: {'ugc_season': {'sections': [{'episodes': episodes}]}}}
+        with patch.object(pipeline, '_views', views), patch.object(
+                pipeline, 'bili_view', return_value={'pages': [{'page': 1, 'part': '正片', 'cid': 1}]}):
+            key = self.add('follow', ids=[first])
+            result = self.work(key)
+        self.assertEqual([r['label'] for r in result['rows']], ['新投稿'])
+        saved = core.q('SELECT result FROM agent_goals WHERE id=?', (key,), one=True)['result']
+        self.assertNotIn(hidden, saved)
+        self.assertNotIn('已隐藏投稿', saved)
+        # A newly owned upload must disappear from the cached report immediately,
+        # even if its local copy is hidden before the next scheduled check.
+        added = self.job('user:alice', '新投稿')
+        core.q('UPDATE jobs SET key=? WHERE id=?', (f'bilibili:{candidate}:p2', added))
+        web.privacy_set('user:alice', [], [second, added])
+        self.assertFalse(self.get(key)['result']['rows'])
+        legacy = json.loads(saved)
+        legacy['rows'][0].pop('related_bvid')
+        core.q('UPDATE agent_goals SET result=? WHERE id=?', (json.dumps(legacy), key))
+        self.assertFalse(self.get(key)['result']['rows'])
 
 
 if __name__ == '__main__':

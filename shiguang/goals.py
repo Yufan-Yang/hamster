@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 import secrets
 import time
+from urllib.parse import unquote
 
 from flask import g, jsonify, request
 
@@ -22,6 +23,15 @@ INTERVAL = {'follow': 21600, 'health': 1800, 'space': 21600, 'compare': 86400,
 MAX_GOALS = 20
 MAX_MEDIA = 80
 _budget = contextvars.ContextVar('goal_budget')
+
+# Preserve history when a source disappears or moves. Paused and private goals
+# still count towards the owner's quota while all their sources remain owned.
+_OWNED_GOALS = """agent_goals.owner=? AND NOT EXISTS (
+    SELECT 1 FROM json_each(agent_goals.ids) i
+    LEFT JOIN jobs j ON j.id=i.value AND j.owner=agent_goals.owner
+    WHERE j.id IS NULL)"""
+_READY_COUNT = """SELECT count(*) n FROM jobs WHERE owner=? AND status='done'
+    AND id IN (SELECT value FROM json_each(?))"""
 
 
 def install(db):
@@ -80,10 +90,20 @@ def _visible(ids, kind):
         g.pop(field, None)
     if not ids:
         return kind in ADMIN
-    if set(ids) & web.privacy_job_ids():
+    hidden = web.privacy_job_ids()
+    if set(ids) & hidden:
         return False
-    return len(ids) == q("SELECT count(*) n FROM jobs WHERE owner=? AND status='done' "
-                         "AND id IN (SELECT value FROM json_each(?))", (g.owner, dump(ids)), one=True)['n']
+    if kind == 'follow' and hidden:
+        # The saved report includes counts and gaps for the whole upload even
+        # though its user-selected scope contains just one part.
+        from . import pipeline, steward
+        row = q("SELECT key FROM jobs WHERE owner=? AND id=? AND status='done'", (g.owner, ids[0]), one=True)
+        if not row or len(ids) != 1:
+            return False
+        match = pipeline.PART_KEY.fullmatch(row['key'] or '')
+        if match:
+            return any(part['id'] == ids[0] for part in steward._part_groups(match[2]).get(match[2], ()))
+    return len(ids) == q(_READY_COUNT, (g.owner, dump(ids)), one=True)['n']
 
 
 def _items(ids, kind):
@@ -206,6 +226,8 @@ def check(task, beat):
 
 
 def reply(status=200, **data):
+    if status < 400:
+        data['storage_owner'] = g.owner
     response = jsonify(data)
     response.headers['Cache-Control'] = 'no-store'
     return response, status
@@ -216,24 +238,31 @@ def public(row):
     if not _visible(ids, row['kind']):
         return None
     config = json.loads(row['config'])
+    result = json.loads(row['result'])
+    if row['kind'] == 'follow':
+        from . import goal_follow
+        result = goal_follow.visible_report(result)
     return dict(id=row['id'], kind=row['kind'], goal=row['goal'], ids=ids, minutes=config.get('minutes'),
                 allow_prepare=config.get('allow_prepare', False), active=bool(row['active']),
                 rev=row['rev'], checked=row['checked'], error=row['error'], calls=row['calls'],
                 pending=bool(row['active'] and row['due'] <= time.time()),
-                result=json.loads(row['result']))
+                result=result)
 
 
 @app.before_request
 def goal_access():
     if request.path.startswith('/api/goals'):
         request.max_content_length = 8192
+        expected = unquote(request.headers.get('X-Storage-Owner', ''))
+        if expected and expected != getattr(g, 'owner', None):
+            return reply(409, owner_changed=True, error='账号已切换，请刷新后重试')
         if not getattr(g, 'owner', None) or web.revealed() or request.headers.get('X-Privacy-Token') and not web.privacy_token():
             return reply(403, error='请回到普通片库后使用长期任务')
 
 
 @app.get('/api/goals')
 def goal_overview():
-    rows = q('SELECT * FROM agent_goals WHERE owner=? ORDER BY checked DESC', (g.owner,))
+    rows = q(f'SELECT * FROM agent_goals WHERE {_OWNED_GOALS} ORDER BY checked DESC', (g.owner,))
     return reply(kinds={k: v for k, v in KINDS.items() if k not in ADMIN or g.admin},
                  intervals={k: INTERVAL.get(k, 900) // 60 for k in KINDS},
                  goals=[data for r in rows if (data := public(r))])
@@ -305,15 +334,15 @@ def goal_create():
         config = settings(body, kind)
     except ValueError as exc:
         return reply(400, error=str(exc))
-    key = secrets.token_hex(16)
+    key, scope = secrets.token_hex(16), dump(ids)
     with board.mutation() as db:
-        db.execute('''DELETE FROM agent_goals WHERE owner=? AND EXISTS(
-                      SELECT 1 FROM json_each(ids) i WHERE NOT EXISTS
-                      (SELECT 1 FROM jobs j WHERE j.id=i.value AND j.owner=agent_goals.owner))''',(g.owner,))
-        if db.execute('SELECT count(*) FROM agent_goals WHERE owner=?', (g.owner,)).fetchone()[0] >= MAX_GOALS:
-            return reply(409, error='已有 20 个目标，请先结束一项')
+        # Recheck ownership in the same write transaction as the insert.
+        if db.execute(_READY_COUNT, (g.owner, scope)).fetchone()['n'] != len(ids):
+            return reply(403, error='没有访问权限或来源已变化')
+        if db.execute(f'SELECT count(*) FROM agent_goals WHERE {_OWNED_GOALS}', (g.owner,)).fetchone()[0] >= MAX_GOALS:
+            return reply(409, error=f'已有 {MAX_GOALS} 个目标，请先结束一项')
         db.execute('INSERT INTO agent_goals(id,owner,kind,goal,ids,config,due) VALUES (?,?,?,?,?,?,0)',
-                   (key, g.owner, kind, goal, dump(ids), dump(config)))
+                   (key, g.owner, kind, goal, scope, dump(config)))
     schedule({'id': key, 'rev': 1})
     return reply(201, id=key)
 

@@ -24,15 +24,28 @@
   const post = body => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   async function api(path = '', options = {}) {
     const generation = epoch, owner = storageOwner, privacy = privateViewEpoch;
-    const response = await fetch('/api/goals' + path, options);
-    const result = await response.json();
-    if (generation !== epoch || owner !== storageOwner || privacy !== privateViewEpoch || sheet.hidden)
+    const headers = {...options.headers, 'X-Storage-Owner':encodeURI(owner)};
+    const response = await fetch('/api/goals' + path, {...options,headers,cache:'no-store'}).catch(() => null);
+    const result = response && await response.json().catch(() => null);
+    if (generation !== epoch || privacy !== privateViewEpoch || sheet.hidden)
       throw new DOMException('closed', 'AbortError');
-    if (!response.ok) throw new Error(result.error || '任务暂时不可用');
+    if (owner !== storageOwner || response?.status === 401 || (response?.status === 409 && result?.owner_changed) ||
+        ((response?.ok || result?.storage_owner !== undefined) && result?.storage_owner !== owner)) {
+      sheet.hidden = true;
+      resetGoals();
+      $('#askText').value = '';
+      $('#askOut').replaceChildren();
+      toast('账号状态已变化，请刷新后重试');
+      throw new DOMException('closed', 'AbortError');
+    }
+    if (!response?.ok || !result) throw new Error(result?.error || '任务暂时不可用，请稍后重试');
     return result;
   }
   function fail(error) {
-    if (error.name !== 'AbortError' && $('#goalError')) $('#goalError').textContent = error.message;
+    const message = $('#goalError');
+    if (error.name === 'AbortError' || !message) return;
+    message.textContent = error.message;
+    message.scrollIntoView({block:'nearest'});
   }
   function resetGoals() {
     epoch++;
@@ -52,12 +65,22 @@
     panel.hidden = false;
     for (const child of panel.parentElement.children) if (child !== panel && !child.contains(entry)) child.hidden = true;
     entry.textContent = '返回提问';
-    panel.innerHTML = '<p id="goalError" role="alert"></p><div id="goalList">正在读取…</div>';
+    panel.innerHTML = '<p id="goalError" role="alert"></p><div id="goalList"></div>';
     load().catch(fail);
   };
   async function load() {
+    if (selection) return;
     const nonce = ++revision;
-    const result = await api();
+    const list = $('#goalList');
+    // A saved form is no longer editable, even if fetching the updated list fails.
+    if (!list.querySelector('article')) list.textContent = '正在读取…';
+    let result;
+    try { result = await api(); }
+    catch (error) {
+      if (nonce !== revision || selection || error.name === 'AbortError') return;
+      if (!list.querySelector('article')) list.innerHTML = button('retry','重新读取');
+      throw error;
+    }
     if (nonce !== revision || selection) return;
     data = result;
     $('#goalError').textContent = '';
@@ -146,10 +169,11 @@
     };
     $('#goalForm').onsubmit = async event => {
       event.preventDefault();
+      $('#goalError').textContent = '';
       const k = kind.value;
       if (!selection.size && !['health','space'].includes(k)) {
         fail(new Error('请先勾选要跟进的内容'));
-        $('#goalSearch').focus();
+        $('#goalSearch').focus({preventScroll:true});
         return;
       }
       const body = {kind:k, goal:$('#goalText').value.trim() || examples[k],
@@ -222,6 +246,7 @@
     if (!btn) return;
     const action = btn.dataset.action;
     $('#goalError').textContent = '';
+    if (action === 'retry') return load().catch(fail);
     if (action === 'new') return createForm();
     if (action === 'cancel') {
       selection = null;
