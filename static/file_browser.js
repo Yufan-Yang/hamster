@@ -11,25 +11,81 @@ async function openFiles(jobId=null,part=0) {
   closeFiles();
   const owner = storageOwner, epoch = privateViewEpoch;
   const dialog = fileDialog = document.createElement('dialog');
-  dialog.className = 'file-browser';
+  dialog.className = 'file-browser file-manager';
   dialog.setAttribute('aria-label','文件');
-  dialog.innerHTML = '<header><strong>文件</strong><button data-layout>网格</button><button data-close>关闭</button></header><p class="hint">上传、预览和整理本账号的个人文件。已有视频不会自动出现在这里；已关联的文件可从播放页「管理原文件」进入。</p><nav></nav><details class="file-tree"><summary>目录树</summary><div></div></details><div class="file-body"><main><div class="file-path"></div><div class="file-items"></div><button data-more hidden>加载更多</button></main><aside hidden></aside></div><p role="status"></p>';
+  dialog.innerHTML = `<header>
+    <strong>个人文件</strong><button data-layout>网格</button><button data-close>关闭</button>
+    </header>
+    <div class="file-locations">
+      <nav aria-label="文件位置"></nav>
+      <details class="file-tree"><summary>目录树</summary><div></div></details>
+    </div>
+    <div class="file-body">
+      <main><div class="file-path"></div><div class="file-items"></div><button data-more hidden>加载更多</button></main>
+      <aside aria-label="文件详情" hidden></aside>
+    </div><p role="status">读取中…</p>`;
   document.body.append(dialog);
   const find = s => dialog.querySelector(s);
   const items=find('.file-items'), side=find('aside'), status=find('[role=status]'), more=find('[data-more]');
   const sameView = () => fileDialog===dialog && owner===storageOwner && epoch===privateViewEpoch;
   const current = () => sameView() && items.isConnected;
   let root, parent, mode, cursor, generation=0, operations=[], moving=null;
-  function button(label, fn) {
+  const tree=find('.file-tree'), nav=find('nav');
+  const dateFormat=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'});
+  function sizeLabel(n) {
+    const units=['B','KB','MB','GB','TB'];
+    let i=0;
+    while(n>=1024 && i<units.length-1) {n/=1024;i++;}
+    return Number(n.toFixed(1))+' '+units[i];
+  }
+  function button(label, fn, cls='') {
     const b=document.createElement('button');
+    if (cls) b.className=cls;
     b.textContent=label;
     b.onclick=fn;
     return b;
   }
-  dialog.oncancel=e=>{e.preventDefault();closeFiles();};
+  function group(cls,...children) {
+    const el=document.createElement('div');
+    el.className=cls;
+    el.append(...children);
+    return el;
+  }
+  function tools(label,actions) {
+    const menu=document.createElement('details');
+    menu.className='file-tools';
+    const toggle=document.createElement('summary');
+    toggle.textContent=label;
+    menu.append(toggle,actions);
+    return menu;
+  }
+  function dismissMenus(except=null) {
+    for (const menu of dialog.querySelectorAll('details[open]')) {
+      if(menu!==except) menu.open=false;
+    }
+  }
+  dialog.addEventListener('click',e=>{
+    const menu=e.target.closest('details');
+    if(menu?.matches('.file-tools') && e.target.closest('button')) menu.open=false;
+    dismissMenus(menu);
+  });
+  dialog.oncancel=e=>{
+    e.preventDefault();
+    const open=find('details[open]');
+    if(open) {dismissMenus();open.querySelector('summary').focus();return;}
+    closeFiles();
+  };
   find('[data-close]').onclick=closeFiles;
-  find('[data-layout]').onclick=e=>{e.target.textContent=items.classList.toggle('tiles')?'列表':'网格';};
+  find('[data-layout]').onclick=e=>{e.currentTarget.textContent=items.classList.toggle('tiles')?'列表':'网格';};
   dialog.showModal();
+  function showPanel(label,...children) {
+    const close=button('收起',()=>{side.hidden=true;side.replaceChildren();});
+    side.replaceChildren(group('file-pane-title',label,close),...children);
+    side.hidden=false;
+    side.scrollTop=0;
+    side.scrollIntoView({block:'nearest'});
+    close.focus({preventScroll:true});
+  }
   async function read(url, options={}) {
     const r=await fetch(url,{cache:'no-store',...options});
     if (!r.ok) throw Error();
@@ -43,16 +99,15 @@ async function openFiles(jobId=null,part=0) {
     const message=document.createElement('p');
     message.setAttribute('role','alert');
     message.textContent='暂时无法读取文件，请确认目录和连接可用后重试。';
-    const retry=button('重新读取',()=>{if(sameView()) openFiles(jobId,part);});
+    const retry=button('重新读取',()=>{if(sameView()) openFiles(jobId,part);},'file-primary');
     find('[data-layout]').hidden=true;
     dialog.replaceChildren(find('header'),message,retry);
     retry.focus();
   }
   function duplicatePanel() {
     const volume=root.id,panel=document.createElement('section'),message=document.createElement('p');
-    side.hidden=false;
     panel.append(message);
-    side.replaceChildren(panel);
+    showPanel('重复文件',panel);
     message.textContent='正在筛选大小相同的文件…';
     async function refresh(method='GET',after='') {
       if(!current() || !panel.isConnected || root.id!==volume) return;
@@ -114,8 +169,7 @@ async function openFiles(jobId=null,part=0) {
   }
   async function recyclePanel(item=null) {
     const panel=document.createElement('section');
-    side.replaceChildren(panel);
-    side.hidden=false;
+    showPanel(item?'移入回收站':'文件回收站',panel);
     panel.textContent='读取中…';
     try {
       const data=await read('/api/files/'+root.id+'/recycle'+(item?'/preview/'+item.id:''));
@@ -222,18 +276,17 @@ async function openFiles(jobId=null,part=0) {
     });
     picker.onchange=()=>{submit.disabled=!picker.files.length;submit.textContent='开始上传';};
     submit.disabled=true;
-    side.replaceChildren(picker,info,meter,submit,pause);
-    side.hidden=false;
+    submit.className='file-primary';
+    showPanel('上传文件',picker,info,meter,submit,pause);
   }
   function historyPanel() {
     const volume=root.id;
-    side.hidden=false;
     const filter=document.createElement('select'), list=document.createElement('div');
     const labels={trash:'移入回收站',restore:'恢复文件',upload:'上传',copy:'复制',transfer:'跨目录移动',cleanup:'待清理原件',done:'已完成',prepared:'待处理',skipped:'已跳过',rename:'重命名',move:'移动',mkdir:'新建文件夹',undo:'撤销'};
     filter.setAttribute('aria-label','操作结果');
     filter.add(new Option('全部结果',''));
     for(const state of ['done','prepared','cleanup','skipped']) filter.add(new Option(labels[state],state));
-    side.replaceChildren(filter,list);
+    showPanel('操作历史',filter,list);
     let seq=0;
     async function page(before='') {
       const ticket=++seq;
@@ -288,7 +341,9 @@ async function openFiles(jobId=null,part=0) {
     const cancel=button('取消',()=>{moving=null;side.replaceChildren();side.hidden=true;load(mode,parent);});
     cancel.type='button';
     form.append(cancel);
-    side.replaceChildren(form);
+    submit.className='file-primary';
+    const heading={mkdir:'新建文件夹',rename:'重命名',copy:'复制文件',move:'移动文件',transfer:'跨目录移动'};
+    side.replaceChildren(group('file-pane-title',heading[kind]),form);
     side.hidden=false;
     input.focus();
     let signature,requestId;
@@ -317,6 +372,8 @@ async function openFiles(jobId=null,part=0) {
     };
   }
   function detail(item,trigger=null) {
+    items.querySelector('.previewing')?.classList.remove('previewing');
+    trigger?.closest('.file-row')?.classList.add('previewing');
     const previousTop=dialog.scrollTop, anchor=trigger?.getBoundingClientRect().top;
     const collapse=button('收起详情',()=>{
       side.hidden=true;
@@ -333,30 +390,37 @@ async function openFiles(jobId=null,part=0) {
     const title=document.createElement('h3');
     title.textContent=item.name;
     const info=document.createElement('p');
-    info.textContent=(item.directory?'文件夹':item.size.toLocaleString()+' 字节')+' · '+new Date(item.modified/1e6).toLocaleString();
+    info.className='file-info';
+    info.textContent=(item.directory?'文件夹':sizeLabel(item.size))+' · '+new Date(item.modified/1e6).toLocaleString('zh-CN')+' 修改';
     const favorite=button(item.favorite?'取消收藏':'收藏', async()=>{
       favorite.disabled=true;
       try {
         const data=await read(base+'/favorite',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:!item.favorite})});
         if (!favorite.isConnected) return;
         item.favorite=data.favorite;
+        trigger?.closest('.file-row')?.classList.toggle('favorite',item.favorite);
         favorite.textContent=data.favorite?'取消收藏':'收藏';
         if (mode==='favorites' && !item.favorite) load(mode);
       } catch {if (favorite.isConnected) failed();}
       finally {favorite.disabled=false;}
     });
-    side.replaceChildren(collapse,title,info,favorite);
+    collapse.className='file-collapse';
+    collapse.setAttribute('aria-label','收起详情');
+    const actions=group('file-detail-actions',favorite);
+    const secondary=group('file-extra');
+    side.replaceChildren(collapse,title,info,actions);
     if (mode==='folder' && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {
-      if (!item.directory && !item.links?.length && operations.includes('trash')) side.append(button('移入回收站',()=>recyclePanel(item)));
-      if (operations.includes('rename')) side.append(button('重命名',()=>edit('rename',item)));
-      if (!item.directory && operations.includes('copy')) side.append(button('复制',()=>{
+      if (operations.includes('rename')) secondary.append(button('重命名',()=>edit('rename',item)));
+      if (!item.directory && operations.includes('copy')) secondary.append(button('复制',()=>{
         moving={item,volume:root.id,copy:true};
         load(mode,parent);
       }));
-      if (operations.includes('move') || (!item.directory && operations.includes('transfer'))) side.append(button('移动',()=>{
+      if (operations.includes('move') || (!item.directory && operations.includes('transfer'))) secondary.append(button('移动',()=>{
         moving={item,volume:root.id};
         load(mode,parent);
       }));
+      if (!item.directory && !item.links?.length && operations.includes('trash'))
+        secondary.append(button('移入回收站',()=>recyclePanel(item),'file-danger'));
     }
     for (const link of item.links || []) {
       side.append(button('返回视频 · 第 '+(link.part+1)+' 部分',()=>{
@@ -367,7 +431,8 @@ async function openFiles(jobId=null,part=0) {
     if (!item.directory) {
       const link=document.createElement('a');
       link.href=base+'/content?download=1';link.download=item.name;link.textContent='下载原文件';
-      side.append(link);
+      link.className='file-primary';
+      actions.prepend(link);
       const ext=item.name.split('.').pop().toLowerCase();
       const type=['png','jpg','jpeg','webp'].includes(ext)?'img':['mp4','webm'].includes(ext)?'video':['mp3','m4a','wav'].includes(ext)?'audio':['txt','srt','md','pdf'].includes(ext)?'iframe':null;
       if (type) {
@@ -378,6 +443,7 @@ async function openFiles(jobId=null,part=0) {
         side.append(preview);
       }
     }
+    if (secondary.childElementCount) actions.append(tools('更多',secondary));
     side.scrollIntoView({block:matchMedia('(max-width:680px)').matches?'start':'nearest'});
     collapse.focus({preventScroll:true});
   }
@@ -458,17 +524,21 @@ async function openFiles(jobId=null,part=0) {
     if (!append) {
       items.replaceChildren();side.hidden=true;side.replaceChildren();
       find('.file-path').replaceChildren();
+      dialog.scrollTop=0;
     }
     status.textContent='读取中…';
     try {
       const args=new URLSearchParams({mode,parent,after:append?cursor:''});
       const data=await read('/api/files/'+root.id+'?'+args);
       if (seq!==generation) return;
-      const path=find('.file-path');
-      path.replaceChildren(button(root.name,()=>load()));
-      for (const part of data.crumbs) path.append(' / ',button(part.name,()=>load('folder',part.id)));
+      for (const b of nav.children) b.setAttribute('aria-pressed',String(b.dataset.location===(mode==='folder'?root.id:mode)));
+      const crumbs=group('file-crumbs',button(root.name,()=>load()));
+      for (const part of data.crumbs) crumbs.append(' / ',button(part.name,()=>load('folder',part.id)));
+      if (mode!=='folder') crumbs.append(mode==='favorites'?' / 收藏':' / 最近修改');
+      const path=group('file-actions'), secondary=group('file-extra');
+      find('.file-path').replaceChildren(crumbs,path);
       if(mode==='folder' && !moving && operations.some(k=>['copy','move','transfer'].includes(k))) {
-        path.append(button(selectingFiles?'取消多选':'多选文件',()=>{
+        (selectingFiles?path:secondary).append(button(selectingFiles?'取消多选':'多选文件',()=>{
           selectingFiles=!selectingFiles;
           load(mode,parent);
         }));
@@ -477,11 +547,14 @@ async function openFiles(jobId=null,part=0) {
           if(operations.includes('move') || operations.includes('transfer')) path.append(button('批量移动',()=>chooseBatch(false)));
         }
       }
-      if (operations.includes('duplicates') && !moving) path.append(button('检查重复文件',duplicatePanel));
-      if (operations.includes('restore') && !moving) path.append(button('文件回收站',()=>recyclePanel()));
-      if (operations.length && !moving) path.append(button('操作历史',historyPanel));
-      if (mode==='folder' && operations.includes('upload') && !moving) path.append(button('上传文件',uploadPanel));
-      if (mode==='folder' && operations.includes('mkdir')) path.append(button('新建文件夹',()=>edit('mkdir')));
+      if (!moving && !selectingFiles) {
+        if (mode==='folder' && operations.includes('upload')) path.append(button('上传文件',uploadPanel,'file-primary'));
+        if (operations.includes('duplicates')) secondary.append(button('检查重复文件',duplicatePanel));
+        if (operations.length) secondary.append(button('操作历史',historyPanel));
+        if (operations.includes('restore')) secondary.append(button('文件回收站',()=>recyclePanel()));
+      }
+      if (mode==='folder' && operations.includes('mkdir') && !selectingFiles) path.append(button('新建文件夹',()=>edit('mkdir')));
+      if (secondary.childElementCount) path.append(tools('整理',secondary));
       if (mode==='folder' && moving) {
         const action=moving.copy?'copy':moving.volume===root.id?'move':'transfer';
         if (operations.includes(action) && !(action==='transfer' && moving.item?.directory)) {
@@ -489,13 +562,37 @@ async function openFiles(jobId=null,part=0) {
         }
         path.append(button(moving.copy?'取消复制':'取消移动',()=>{moving=null;load(mode,parent);}));
       }
-      if (mode!=='folder') path.append(mode==='favorites'?' / 收藏':' / 最近修改');
       for (const item of data.items) {
-        const row=document.createElement('div');
-        const name=button((item.directory?'📁 ':'')+item.name,()=>item.directory?load('folder',item.id):detail(item,name));
-        const extra=button('详情',()=>detail(item,extra));
-        extra.setAttribute('aria-label',item.name+' 详情');
-        row.append(name,extra);
+        const row=group('file-row');
+        row.classList.toggle('folder',!!item.directory);
+        row.classList.toggle('favorite',item.favorite);
+        const name=button('',()=>item.directory?load('folder',item.id):detail(item,name),'file-name');
+        name.setAttribute('aria-label',item.name);
+        name.title=item.name;
+        const label=document.createElement('span'), icon=document.createElement('span'), meta=document.createElement('span');
+        label.className='file-label';
+        label.textContent=item.name;
+        icon.className='file-icon';
+        icon.setAttribute('aria-hidden','true');
+        const ext=item.name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toUpperCase();
+        if (!item.directory) {
+          const badge=document.createElement('span');
+          badge.textContent=ext || '···';
+          if (['MP4','WEBM','MKV','MOV','MP3','WAV','M4A'].includes(ext)) badge.className='file-media';
+          if (['TXT','MD','SRT','DOC','DOCX'].includes(ext)) badge.className='file-text';
+          if (['CSV','XLS','XLSX'].includes(ext)) badge.className='file-sheet';
+          icon.append(badge);
+        }
+        meta.className='file-meta';
+        meta.textContent=(item.directory?'文件夹':sizeLabel(item.size))+' · '+dateFormat.format(new Date(item.modified/1e6));
+        name.append(icon,label,meta);
+        row.append(name);
+        if (item.directory || selectingFiles) {
+          const extra=button('···',()=>detail(item,extra),'file-details');
+          extra.setAttribute('aria-label',item.name+' 详情');
+          extra.title='详情';
+          row.append(extra);
+        }
         if(selectingFiles && !item.directory && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {
           const check=document.createElement('input');
           check.type='checkbox';check.setAttribute('aria-label','选择 '+item.name);
@@ -510,10 +607,9 @@ async function openFiles(jobId=null,part=0) {
       }
       cursor=data.next;
       more.hidden=!cursor;
-      status.textContent=items.childElementCount?'':mode==='folder'?'这里还没有文件。可以上传文件或新建文件夹。':mode==='favorites'?'还没有收藏的文件。':'还没有最近修改的文件。';
+      status.textContent=items.childElementCount?'':mode==='folder'?'这里还没有文件。':mode==='favorites'?'还没有收藏的文件。':'还没有最近修改的文件。';
     } catch {if(seq===generation)failed();}
   }
-  const tree=find('.file-tree');
   async function branches(container,volume,folder='',after='') {
     const params=new URLSearchParams({parent:folder,after,mode:'tree'});
     try {
@@ -560,15 +656,19 @@ async function openFiles(jobId=null,part=0) {
     const data=await read('/api/files');
     operations=data.operations || [];
     setupTree(data.roots);
-    const nav=find('nav');
     for (const r of data.roots) {
-      const b=button(r.name,()=>{root=r;load();});
+      const b=button(data.roots.length===1?'全部文件':r.name,()=>{root=r;load();});
+      b.dataset.location=r.id;
       if (!['ready','scanning'].includes(r.state)) { b.disabled=true;b.textContent+='（暂不可用）'; }
       else if (!root) root=r;
       nav.append(b);
     }
     if (!root) {status.textContent='暂无可用目录。';return;}
-    nav.append(button('最近修改',()=>load('recent')),button('收藏',()=>load('favorites')));
+    for (const [key,label] of [['recent','最近修改'],['favorites','收藏']]) {
+      const b=button(label,()=>load(key));
+      b.dataset.location=key;
+      nav.append(b);
+    }
     if (jobId) {
       for (const candidate of data.roots.filter(r=>r.state==='ready')) {
         const result=await read('/api/files/'+candidate.id+'/job/'+jobId);

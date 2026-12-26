@@ -21,7 +21,8 @@ def check_preview(page, dialog, grid):
     if grid:
         dialog.locator('[data-layout]').click()
     name = '资料-076.txt'
-    trigger = dialog.get_by_role('button', name=name + (' 详情' if grid else ''), exact=True)
+    trigger = dialog.get_by_role('button', name=name, exact=True)
+    assert trigger.locator('.file-icon span').evaluate("n => n.offsetHeight < 20 && n.scrollWidth <= n.clientWidth + 1")
     trigger.evaluate("el => el.scrollIntoView({block:'center'})")
     before = trigger.bounding_box()['y']
     assert dialog.evaluate('d => d.scrollTop > 0')
@@ -36,6 +37,14 @@ def check_preview(page, dialog, grid):
             const r = el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
         }"""), (page.viewport_size, control.bounding_box())
+    menu = dialog.locator('aside .file-tools')
+    toggle = menu.locator('summary')
+    original = toggle.bounding_box()
+    toggle.click()
+    menu.get_by_role('button', name='重命名').wait_for()
+    assert all(abs(toggle.bounding_box()[axis] - original[axis]) < 2 for axis in ('x','y'))
+    page.keyboard.press('Escape')
+    menu.get_by_role('button', name='重命名').wait_for(state='hidden')
     collapse.click()
     assert trigger.evaluate('el => el === document.activeElement')
     assert abs(trigger.bounding_box()['y'] - before) < 2, (page.viewport_size, grid, before, trigger.bounding_box())

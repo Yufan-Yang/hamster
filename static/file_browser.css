@@ -2,34 +2,164 @@ dialog.file-browser{width:min(1100px,96vw);max-width:96vw;height:88dvh;max-heigh
 .file-browser::backdrop{background:#0008}
 .file-browser header,.file-browser nav,.file-browser .file-path{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .file-browser header strong{font-size:22px;margin-right:auto}
-dialog.file-browser:not(.content-search){--file-bar:60px;padding-top:0;scroll-padding-top:var(--file-bar);overscroll-behavior:contain}
-dialog.file-browser:not(.content-search)>header{position:sticky;top:0;z-index:2;margin:0 -16px;padding:8px 16px;background:inherit;box-shadow:0 1px #8884}
 .file-browser button,.file-browser a{min-height:44px;min-width:44px;padding:8px;overflow-wrap:anywhere;white-space:normal}
-.file-browser .file-body{display:flex;gap:12px;align-items:flex-start}
-.file-browser main{min-width:0;flex:1;margin:0;padding:0}
-.file-browser aside{width:36%;min-width:0;overflow-wrap:anywhere;position:sticky;top:var(--file-bar,0)}
-@media(min-width:681px){.file-browser:not(.content-search) aside{max-height:calc(88dvh - var(--file-bar) - 16px);overflow:auto}}
-.file-browser aside :is(iframe,img,audio,video){display:block;width:100%;max-height:48vh;object-fit:contain;margin-top:12px}
-.file-browser iframe{height:48vh;background:white}
-.file-browser .file-items>div{display:flex;align-items:center;border-bottom:1px solid #8883}
-.file-browser .file-items button:first-child{flex:1;text-align:left}
-.file-browser .tiles{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(142px,100%),1fr))}
-.file-browser .tiles>div{border:1px solid #8884;border-radius:12px;padding:6px;flex-direction:column;align-items:stretch}
-@media(max-width:680px){.file-browser .file-body{flex-direction:column}.file-browser main,.file-browser aside{width:100%}.file-browser aside{order:-1;position:static}.file-browser .file-items>div{max-width:100%}}
-
-.file-browser .file-tree summary{cursor:pointer;padding:12px 4px;min-height:44px;box-sizing:border-box}
-.file-browser .file-tree>div{max-height:42vh;overflow:auto}
-.file-browser .file-tree div div{margin-left:12px;padding-left:4px;border-left:1px solid #8885}
-.file-browser .file-tree section{padding:0;margin:0}
-.file-browser .file-tree button{max-width:calc(100% - 44px)}
-
 .file-browser :is(input,select,progress){max-width:100%;box-sizing:border-box}
 .file-browser :is(input,select){min-height:44px;padding:8px}
-.file-browser .file-path{padding-block:8px;border-block:1px solid #8884}
-.file-browser aside:not([hidden]){padding:12px;border:1px solid #8884;border-radius:12px;box-sizing:border-box}
-.file-browser .file-items button{min-width:0;max-width:100%}
 .file-browser [role=status]{overflow-wrap:anywhere}
 .content-search form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .content-search input{flex:1;min-width:160px}
 .content-search section>button{display:flex;flex-direction:column;width:100%;align-items:start;text-align:left;margin-bottom:8px;gap:5px}
 .content-search section>button span{font-weight:400;line-height:1.5}
+
+/* Share the native dialog shell with search, keeping the file controls local. */
+dialog.file-manager {
+  --file-bar: 60px;
+  --file-edge: clamp(12px,2vw,24px);
+  --folder: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M1 1h9v2h3v2h10v14H1z' fill='%23ffec27' stroke='%231d1b26' stroke-width='2'/%3E%3Cpath d='M2 8h20' stroke='%231d1b26' stroke-width='2'/%3E%3C/svg%3E");
+  padding:0 var(--file-edge) 16px;
+  border:2px solid var(--ink); box-shadow:5px 5px var(--ink);
+  overscroll-behavior:contain; scroll-padding-top:var(--file-bar); overflow-anchor:none;
+  font-size:14px; line-height:1.55; color:var(--ink);
+}
+.file-manager::backdrop { background:var(--overlay) }
+.file-manager > header {
+  position:sticky; top:0; z-index:4; padding:8px var(--file-edge);
+  margin-inline:calc(0px - var(--file-edge));
+  background:var(--panel); box-shadow:0 2px var(--ink);
+}
+.file-manager header strong { display:flex; align-items:center; gap:10px; font:20px/1.2 Pixel,sans-serif }
+.file-manager header strong::before, .file-manager .folder .file-icon {
+  content:""; width:28px; height:24px; background:var(--folder) center/contain no-repeat; border:none;
+}
+.file-manager :is(button,a,summary) {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-height:44px; min-width:44px; max-width:100%; padding:6px 10px;
+  font:inherit; color:inherit; background:transparent; border:none; cursor:pointer;
+  overflow-wrap:anywhere; text-align:left;
+}
+.file-manager :is(button,a,summary):focus-visible { outline:2px solid var(--blue); outline-offset:-2px }
+.file-manager :is(button,a,summary):hover { background:var(--soft) }
+.file-manager :disabled { color:var(--muted); opacity:.7; cursor:default }
+.file-manager :is(.file-primary,.file-primary:hover) { padding-inline:14px; color:var(--panel); background:var(--ink) }
+.file-manager .file-primary:hover:not(:disabled) { box-shadow:inset 0 -4px var(--accent) }
+.file-manager [data-layout] { color:var(--muted) }
+.file-manager [data-close] { font-weight:600 }
+.file-manager summary::-webkit-details-marker { display:none }
+.file-manager summary { gap:7px; list-style:none }
+.file-manager summary::after { content:""; border:4px solid transparent; border-top-color:currentColor; margin-top:5px }
+.file-manager details[open] > summary { background:var(--soft) }
+.file-manager details[open] > summary::after { transform:rotate(180deg); margin-top:-3px }
+.file-locations,.file-path,.file-actions,.file-crumbs,.file-detail-actions,.file-pane-title {
+  display:flex; align-items:center; flex-wrap:wrap; min-width:0;
+}
+.file-locations { position:relative; justify-content:space-between; margin-top:6px; border-bottom:1px solid var(--soft) }
+.file-manager nav button { color:var(--muted); padding:8px }
+.file-manager nav button[aria-pressed=true] { color:var(--ink); font-weight:600; box-shadow:inset 0 -3px var(--accent) }
+.file-tree > div,.file-extra {
+  position:absolute; right:0; top:100%; z-index:3; width:min(320px,100%); max-height:42dvh; overflow:auto;
+  padding:6px; border:2px solid var(--ink); background:var(--panel); box-shadow:3px 3px var(--ink);
+}
+.file-tree div div { margin-left:10px; padding-left:5px; border-left:1px solid var(--soft) }
+.file-tree button { max-width:calc(100% - 44px); justify-content:start }
+.file-tree section { padding:0; margin:0 }
+.file-path { justify-content:space-between; padding-block:10px; gap:6px 12px }
+.file-actions { gap:4px; margin-left:auto }
+.file-tools { position:relative }
+.file-extra { width:160px; max-height:min(240px,44dvh) }
+.file-extra button { width:100%; justify-content:start }
+.file-extra .file-danger { color:#b90a39; border-top:1px solid var(--soft) }
+.file-crumbs { gap:4px; color:var(--muted); overflow-wrap:anywhere }
+.file-crumbs button { min-width:0; padding-inline:4px }
+.file-crumbs button:last-of-type { font-weight:600; font-size:16px; color:var(--ink) }
+
+.file-manager .file-body { display:flex; gap:18px; align-items:flex-start }
+.file-manager main { min-width:0; flex:1; margin:0; padding:0 }
+.file-items:not(.tiles) { border-top:1px solid var(--ink) }
+.file-row { position:relative; display:flex; align-items:center; gap:4px; border-bottom:1px solid var(--soft) }
+.file-row:has(:checked), .file-row:hover { background:var(--panel) }
+.file-row input[type=checkbox] { flex:none; width:20px; accent-color:var(--ink) }
+.file-manager .file-name {
+  flex:1; min-width:0; display:grid; grid-template-columns:32px minmax(0,1fr) auto;
+  align-items:center; gap:4px 12px; padding:12px 8px; text-align:left;
+}
+.file-icon {
+  position:relative; display:grid; place-items:end center; width:26px; height:32px;
+  background:var(--panel); border:2px solid var(--ink);
+}
+.file-row:not(.folder) .file-icon::before {
+  position:absolute; content:""; top:-2px; right:-2px; width:9px; height:9px;
+  background:linear-gradient(45deg,var(--ink) 60%,var(--bg) 61%);
+}
+.file-icon span {
+  position:absolute; bottom:2px; padding:2px 3px; white-space:nowrap;
+  background:var(--muted); color:var(--panel); font:600 10px/1 monospace;
+}
+.file-icon .file-media { background:#965220 }
+.file-icon .file-text { background:#255bac }
+.file-icon .file-sheet { background:#246b4b }
+.file-label {
+  display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow-wrap:anywhere; line-height:1.45; font-weight:500; font-size:15px;
+}
+.favorite .file-label::before { content:"★ "; color:var(--accent) }
+.file-meta { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.file-body:has(.file-collapse) .file-row.previewing { background:var(--panel); box-shadow:inset 3px 0 var(--accent) }
+.file-manager .file-details { font-size:18px; font-weight:600 }
+.file-items.tiles { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(min(164px,100%),1fr)) }
+.tiles .file-row { flex-direction:column; align-items:stretch; background:var(--panel) }
+.tiles .file-name { display:flex; flex-direction:column; align-items:start; justify-content:start; gap:8px; padding:12px }
+.tiles .file-icon { margin-bottom:8px }
+.tiles .file-details { position:absolute; right:0; top:0 }
+
+.file-manager aside {
+  width:36%; min-width:0; position:sticky; top:calc(var(--file-bar) + 8px); padding:14px;
+  max-height:calc(88dvh - var(--file-bar) - 24px); overflow:auto; overflow-wrap:anywhere;
+  background:var(--panel); border-top:3px solid var(--ink);
+}
+.file-manager aside :is(iframe,img,audio,video) { display:block; width:100%; max-height:46dvh; object-fit:contain; margin-top:14px; border:none }
+.file-manager iframe { height:46dvh; background:white }
+.file-manager aside h3 { margin:4px 0; font-size:18px; line-height:1.45 }
+.file-manager .file-info { margin:4px 0 12px; color:var(--muted); font-size:13px }
+.file-manager .file-collapse,.file-pane-title button { padding-inline:0; font-size:14px; font-weight:400; color:var(--blue) }
+.file-manager .file-collapse::before { content:"‹"; margin-right:6px }
+.file-pane-title { justify-content:space-between; font-weight:600; font-size:16px; margin-bottom:10px }
+.file-detail-actions { gap:2px }
+.file-detail-actions .file-tools { display:contents }
+.file-detail-actions summary { margin-left:auto }
+.file-detail-actions .file-tools::details-content { width:100% }
+.file-detail-actions .file-extra {
+  position:static; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:0;
+  box-shadow:none; border:none; border-block:1px solid var(--soft); width:100%;
+}
+.file-detail-actions .file-danger { border:none }
+.file-manager aside :is(input,select) { margin-bottom:8px; background:var(--bg); font-size:16px; color:inherit; border:1px solid var(--ink) }
+.file-manager aside form label { display:block; margin-bottom:8px }
+.file-manager aside form :is(input,select) { width:100%; display:block }
+.file-manager > [role=status]:not(:empty) {
+  position:sticky; bottom:0; margin:12px 0 0; padding:10px;
+  text-align:center; background:var(--panel); color:var(--muted);
+}
+.file-manager > [role=alert] { margin-top:28px }
+@media(min-width:901px) {
+  .file-items:not(.tiles) .file-name:only-child { padding-right:56px }
+}
+@media(max-width:900px) {
+  .file-manager .file-name { grid-template-columns:32px minmax(0,1fr); gap:2px 10px }
+  .file-icon { grid-row:span 2 }
+  .file-manager aside { width:41% }
+}
+@media(max-width:680px) {
+  dialog.file-manager { width:100vw; max-width:100vw; height:94dvh; box-shadow:none; margin:auto 0 0; border-width:2px 0 0; padding-bottom:max(16px,env(safe-area-inset-bottom)) }
+  .file-manager header strong { font-size:18px; gap:8px }
+  .file-manager .file-body { flex-direction:column; gap:6px }
+  .file-manager main,.file-manager aside { width:100% }
+  .file-manager aside { order:-1; position:static; max-height:none; overflow:visible; padding:12px }
+  .file-path { gap:0; padding-block:4px 10px }
+  .file-actions:not(:empty) { width:100%; gap:4px }
+  .file-actions .file-tools { margin-left:auto }
+  .file-items.tiles { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .file-manager nav { gap:0 }
+  .file-manager nav button,.file-manager summary { padding-inline:6px; font-size:13px }
+  .file-manager .file-name { padding-inline:4px }
+  .tiles .file-name { padding:10px }
+}
