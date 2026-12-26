@@ -18,7 +18,7 @@ RATE = 16000
 FRAME = 0.08
 # Version the model inputs separately from the derived word timing rules.
 INFERENCE_CACHE = 'speech-pcm-v1'
-PIPELINE = 'speech-v2-3'
+PIPELINE = 'speech-v2-4'
 MAX_TOKEN_GAP = .481
 MAX_TOKEN_SPAN = .321
 
@@ -198,7 +198,13 @@ def restore_aligned_text(text, items, offset, ownership=None, spans=()):
     return out
 
 
-def cue_rows(words, max_chars=42):
+def cue_rows(words, max_chars=42, spans=()):
+    """Never preview the next utterance while a confirmed pause is still ahead."""
+    # VAD already includes 120 ms padding on both sides. Leave the remaining
+    # quarter-second or longer gap blank if word centers straddle it.
+    gaps = iter((b, c) for (_, b), (c, _) in zip(spans, spans[1:]) if c - b >= .25)
+    gap = next(gaps, None)
+    previous_center = None
     rows = []
     for word in words:
         a, b, text, speaker = word['start'], word['end'], word['text'], word.get('speaker', 'Unknown')
@@ -206,7 +212,17 @@ def cue_rows(words, max_chars=42):
             raise ValueError('empty or untimed caption')
         if rows and a < rows[-1]['end'] - .16:
             raise ValueError('non-monotonic speech alignment')
-        split = not rows or speaker != rows[-1]['speaker'] or a - rows[-1]['end'] > .65 \
+        center = (a + b) / 2
+        paused = False
+        while gap and gap[1] <= center:
+            if previous_center is not None and previous_center <= gap[0]:
+                rows[-1]['end'] = min(rows[-1]['end'], gap[0])
+                a = max(a, gap[1])
+                paused = True
+            gap = next(gaps, None)
+        previous_center = center
+        split = not rows or paused or speaker != rows[-1]['speaker'] or a - rows[-1]['end'] > .65 \
+            or b - rows[-1]['start'] > 5 \
             or len(rows[-1]['text']) + len(text) > max_chars or bool(re.search(r'[。！？!?]\s*$', rows[-1]['text']))
         if split:
             if rows and rows[-1]['end'] > a:
@@ -258,6 +274,23 @@ def inference_key(samples, settings, metadata, limit):
                                      sort_keys=True).encode()).hexdigest()
 
 
+def decode_command(request, output):
+    # The task MKA has already been normalized against the original video's
+    # start. Rebasing to the first audio packet would remove leading silence.
+    command = [request['settings'].get('ffmpeg', 'ffmpeg'), '-v', 'error']
+    if request.get('task_clock'):
+        command.append('-copyts')
+    command += ['-i', str(request['audio']), '-map', '0:a:0', '-vn',
+                '-af', 'aresample=16000:async=1:first_pts=0', '-ac', '1', '-ar', str(RATE)]
+    limit = request.get('limit_seconds')
+    if not limit and request.get('task_clock') and request.get('duration'):
+        # Bound silence inserted for broken PTS without padding a truncated file.
+        limit = float(request['duration']) + 1
+    if limit:
+        command += ['-t', str(float(limit))]
+    return command + ['-f', 'f32le', str(output)]
+
+
 def run(request):
     import mlx.core as mx
     import numpy as np
@@ -275,10 +308,7 @@ def run(request):
             digest.update(chunk)
     with tempfile.TemporaryDirectory(prefix='speech-audio-') as directory:
         raw_path = Path(directory) / 'audio.f32'
-        command = [settings.get('ffmpeg', 'ffmpeg'), '-v', 'error', '-i', str(audio), '-vn', '-ac', '1', '-ar', str(RATE)]
-        if request.get('limit_seconds'):
-            command += ['-t', str(float(request['limit_seconds']))]
-        subprocess.run(command + ['-f', 'f32le', str(raw_path)], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(decode_command(request, raw_path), check=True, stdout=subprocess.DEVNULL)
         samples = np.memmap(raw_path, dtype=np.float32, mode='r')
         duration = len(samples) / RATE
         if not duration:
@@ -426,7 +456,7 @@ def run(request):
         del aligner
         gc.collect()
         mx.clear_cache()
-        cues = cue_rows(bridge_low_activity(words))
+        cues = cue_rows(bridge_low_activity(words), spans=spans)
         unknown_seconds = sum(c['end'] - c['start'] for c in cues if c['speaker'] == 'Unknown')
         result = {'schema': 2, 'pipeline': PIPELINE, 'language': 'zh', 'audio_seconds': round(duration, 3),
                   'seconds': round(time.monotonic() - started, 2),

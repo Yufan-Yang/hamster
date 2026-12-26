@@ -17,6 +17,23 @@ spec.loader.exec_module(engine)
 
 
 class SpeechTiming(unittest.TestCase):
+    def test_short_vad_pause_keeps_later_words_out_of_the_first_cue(self):
+        words = [dict(text='上句', start=15.08, end=16.04), dict(text='下句', start=16.68, end=17)]
+        self.assertEqual(len(engine.cue_rows(words)), 1)
+        rows = engine.cue_rows(words, spans=[(15, 16.248), (16.616, 17.1)])
+        self.assertEqual([(r['start'],r['end'],r['text']) for r in rows],
+                         [(15.08, 16.04, '上句'), (16.68, 17, '下句')])
+        # The aligner's word edge can hang into the silence by a few frames.
+        rows = engine.cue_rows([dict(words[0], end=16.32), dict(words[1], start=16.52)],
+                               spans=[(15, 16.248), (16.616, 17.1)])
+        self.assertEqual((rows[0]['end'], rows[1]['start']), (16.248, 16.616))
+
+    def test_continuous_speech_has_bounded_lookahead_and_exact_text(self):
+        words = [dict(text=str(i), start=i, end=i+1) for i in range(10)]
+        rows = engine.cue_rows(words, spans=[(0, 10)])
+        self.assertEqual([(r['start'], r['end'], r['text']) for r in rows],
+                         [(0, 5, '01234'), (5, 10, '56789')])
+
     def test_music_is_not_removed_from_original_clock(self):
         windows = engine.speech_windows([[1, 5], [25, 30]], 40)
         self.assertEqual([(w['start'], w['end']) for w in windows], [(1, 5), (25, 30)])
