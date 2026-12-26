@@ -15,6 +15,7 @@ function harness() {
     return elements.get(selector);
   };
   const context = vm.createContext({$, AbortController, DOMException, bytes: n => n + ' B',
+    revealLayer(el) { el.hidden = false; },
     storageOwner: 'user:one', toast: text => messages.push(text), hide: el => { el.hidden = true; },
     esc: text => String(text ?? '').replace(/[&<>"']/g, x => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[x])),
     fetch: (url, options) => { const call = {...deferred(), url, options}; calls.push(call); return call.promise; },

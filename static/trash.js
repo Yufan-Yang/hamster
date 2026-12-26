@@ -40,7 +40,7 @@ function suspendTrash() {
 function resetTrash() { suspendTrash(); trashView = newTrashView(); $('#trashSheet').hidden = true; renderTrash(); }
 async function openTrash() {
   hide($('#accountSheet')); suspendTrash(); trashView = newTrashView();
-  $('#trashSheet').hidden = false; await loadTrash();
+  revealLayer($('#trashSheet')); await loadTrash();
 }
 async function loadTrash() {
   if (trashView.busy) return;

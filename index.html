@@ -84,9 +84,7 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 28px 20px; }
   .card { cursor: pointer; min-width: 0; position: relative; }
   .cover { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: var(--soft);
-           border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); transition: transform .08s, box-shadow .08s; }
-  .card:hover .cover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
-  .card:active .cover { transform: translate(4px, 4px); box-shadow: none; }
+           border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
   .series { min-width: 0; border: 2px solid var(--ink); background: var(--panel); box-shadow: 4px 4px 0 var(--ink); }
   .series[open] { grid-column: 1 / -1; }
   .series > summary { cursor: pointer; padding: 12px; overflow-wrap: anywhere; }
@@ -103,7 +101,7 @@
   .badge.bad { background: var(--accent); color: var(--on-accent); }
   .badge.retry { max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
   .prog { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 12px; border: 2px solid #fff; background: rgba(0,0,0,.5); }
-  .prog > div { height: 100%; transition: width .6s;
+  .prog > div { height: 100%;
                 background: repeating-linear-gradient(90deg, var(--yellow) 0 6px, transparent 6px 8px); }
   .state { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(29,27,38,.6); color: #fff;
            text-align: center; padding: 8px 8px 24px; }
@@ -171,8 +169,7 @@
 
   #dropAll { position: fixed; inset: 12px; z-index: 30; background: rgba(255,236,39,.18); border: 4px dashed var(--ink);
              display: grid; place-items: center; font-size: 24px; color: var(--ink); pointer-events: none; }
-  #dropAll:not([hidden]) { animation: fadeIn .15s steps(3); }
-  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); pointer-events: none; background: var(--ink); color: var(--bg);
            border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--accent); padding: 8px 16px; z-index: 40; max-width: calc(100% - 32px); }
 
   /* watch page */
@@ -225,11 +222,12 @@
   .card .cover-open:focus-visible { outline:3px solid var(--blue); outline-offset:-3px; }
   .watch-toolbar { display:flex; align-items:flex-start; flex-wrap:wrap; gap:10px; margin:16px 0; }
   .watch-toolbar > .btn,.watch-tools > summary { min-height:44px; box-sizing:border-box; }
-  .watch-tools { max-width:100%; }
+  /* The controls stay in the first row. Only the opened panel takes a new row. */
+  .watch-tools { display: contents; }
+  .watch-tools::details-content { display: contents; }
   .watch-tools > summary { cursor:pointer; padding:10px 12px; color:var(--blue); }
-  .watch-tools[open] { flex:1 1 100%; order:2; }
-  .watch-tools[open] > summary { border-bottom:1px solid var(--soft); }
-  .watch-menu-body { padding:12px 0; }
+  .watch-tools:not([open]) > .watch-menu-body { display:none; }
+  .watch-menu-body { flex:1 1 100%; min-width:0; order:2; padding:12px 0; }
   .watch-menu-body section { margin:0 0 16px; }
   .watch-menu-body h3 { margin:0 0 8px; font-size:14px; color:var(--muted); font-weight:normal; }
   .watch-menu-body button,.watch-menu-body .btn { min-height:44px; padding:8px 12px; margin:0 8px 8px 0; }
@@ -302,7 +300,7 @@
   .crow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .crow .grow { flex: 1; color: var(--muted); min-width: 0; }
   .crow .btn { height: 34px; padding: 0 10px; }
-  .btn.rec { background: var(--accent); color: var(--on-accent); animation: blink 1s steps(2) infinite; }
+  .btn.rec { background: var(--accent); color: var(--on-accent); }
   .att { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .att:empty { display: none; }
   .att .it { position: relative; width: 72px; height: 72px; border: 2px solid var(--ink); background: var(--soft); display: grid;
@@ -342,7 +340,7 @@
   .cover .paper { position: absolute; inset: 0; background: var(--panel); padding: 28px 10px 8px; overflow: hidden; white-space: pre-wrap;
                   overflow-wrap: anywhere; color: var(--ink); background-image: repeating-linear-gradient(transparent 0 20px, var(--soft) 20px 21px); }
   .badge.note-badge { background: var(--yellow); color: #1d1b26; }
-  .note.flash { animation: blink .4s steps(2) 3; box-shadow: 4px 4px 0 var(--accent); }
+  .note.flash { box-shadow: 4px 4px 0 var(--accent); }
   .hit .at, .hits .at { font-weight: normal; background: var(--ink); color: var(--bg); padding: 0 4px; margin-right: 4px;
                         font-variant-numeric: tabular-nums; }
   .hits { border: 2px solid var(--ink); background: var(--panel); box-shadow: 4px 4px 0 var(--ink); padding: 10px 14px; margin-top: 20px;
@@ -443,7 +441,6 @@
   #lbCount { position: absolute; z-index: 1; left: 12px; top: max(12px, env(safe-area-inset-top)); background: var(--ink);
              color: var(--bg); padding: 0 8px; }
   @media (hover: none) { #lbPrev, #lbNext { display: none; } }
-  #lightbox:not([hidden]) { animation: fadeIn .15s steps(3); }
 
   /* 书架: e-books */
   .shelf { max-width: 1200px; }
@@ -457,9 +454,7 @@
   .bkgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 26px 18px; }
   .book { cursor: pointer; position: relative; min-width: 0; }
   .bcover { position: relative; aspect-ratio: 3 / 4; border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--ink);
-            background: var(--soft); overflow: hidden; transition: transform .08s, box-shadow .08s; }
-  .book:hover .bcover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
-  .book:active .bcover { transform: translate(4px, 4px); box-shadow: none; }
+            background: var(--soft); overflow: hidden; }
   .bcover img { width: 100%; height: 100%; object-fit: cover; display: block; }
   /* a book without a cover gets a printed one: its title on a coloured board */
   .bgen { position: absolute; inset: 0; padding: 12px 10px 10px; display: flex; flex-direction: column; gap: 6px; color: #1d1b26;
@@ -498,8 +493,6 @@
   #reader.night { --rd-bg: #1d1b26; --rd-ink: #cfc8b4; --rd-muted: #6f6b7c; }
   #reader.f-sans { --rd-font: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif; }
   #reader.f-pixel { --rd-font: "Pixel", "PingFang SC", monospace; }
-  #reader:not([hidden]) { animation: slideIn .26s steps(6); }
-  #reader.closing { animation: slideOut .17s steps(4) forwards; }
   /* text no wider than ~38 Chinese characters a line on big screens (the side margins grow instead) */
   #reader { --rd-side: max(var(--rd-mx), calc((100vw - 780px) / 2)); }
   .rd-view { position: absolute; inset: 0; padding: calc(env(safe-area-inset-top) + 34px) var(--rd-side) calc(env(safe-area-inset-bottom) + 30px); }
@@ -509,7 +502,6 @@
              text-align: justify; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow-wrap: break-word;
              will-change: transform; color: var(--rd-ink); }
   #reader.scroll .rd-flow { height: auto; columns: auto !important; transform: none !important; padding-bottom: 40px; }
-  .rd-flow.anim { transition: transform .16s steps(4); }
   /* books in Latin script: a Latin face first, so quotes and apostrophes aren't full-width CJK ones */
   .rd-flow:not(:lang(zh)) { font-family: "Iowan Old Style", Charter, Georgia, "Noto Serif", "DejaVu Serif", serif; }
   #reader.f-sans .rd-flow:not(:lang(zh)) { font-family: -apple-system, "Helvetica Neue", "Noto Sans", Arial, sans-serif; }
@@ -543,7 +535,7 @@
   .rd-load { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--rd-muted); padding: 20px; }
   /* controls: shown by tapping the middle of the page */
   .rd-top, .rd-bot { position: absolute; left: 0; right: 0; z-index: 3; background: var(--panel); color: var(--ink); display: none; }
-  #reader.ui .rd-top, #reader.ui .rd-bot { display: block; animation: fadeIn .12s steps(2); }
+  #reader.ui .rd-top, #reader.ui .rd-bot { display: block; }
   .rd-top { top: 0; border-bottom: 2px solid var(--ink); padding: max(8px, env(safe-area-inset-top)) 12px 8px; }
   .rd-bot { bottom: 0; border-top: 2px solid var(--ink); padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
   .rd-row { display: flex; align-items: center; gap: 8px; }
@@ -559,7 +551,6 @@
   .rd-panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(400px, 88vw); z-index: 5; background: var(--panel); color: var(--ink);
               border-right: 2px solid var(--ink); box-shadow: 6px 0 0 var(--ink); display: flex; flex-direction: column;
               padding-top: env(safe-area-inset-top); }
-  .rd-panel:not([hidden]) { animation: fadeIn .15s steps(3); }
   .rd-tabs { display: flex; border-bottom: 2px solid var(--ink); }
   .rd-tabs button { flex: 1; height: 40px; border: 0; border-right: 2px solid var(--ink); background: var(--panel); }
   .rd-tabs button:last-child { border-right: 0; }
@@ -578,7 +569,6 @@
   /* settings */
   .rd-set { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--panel); color: var(--ink); border-top: 2px solid var(--ink);
             padding: 14px 16px max(16px, env(safe-area-inset-bottom)); }
-  .rd-set:not([hidden]) { animation: popIn .2s steps(5); }
   .rd-set .rd-row > span:first-child { width: 4.5em; color: var(--muted); flex: none; }
   .rd-set .seg button { height: 34px; }
   /* a footnote opened in place */
@@ -637,35 +627,6 @@
     .selbar { padding: 10px 12px max(10px, env(safe-area-inset-bottom)); flex-wrap: wrap; gap: 8px; }
     .selbar .btn { padding: 0 10px; }
   }
-  /* motion: stepped (pixel-like) entrances and exits, quick but visible */
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
-  @keyframes popIn { from { opacity: 0; transform: translate(0, 18px); } to { opacity: 1; transform: none; } }
-  @keyframes popOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(0, 18px); } }
-  @keyframes slideIn { from { opacity: 0; transform: translate(48px, 0); } to { opacity: 1; transform: none; } }
-  @keyframes slideOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(48px, 0); } }
-  @keyframes march { to { background-position: 16px 0; } }
-  @keyframes blink { 50% { opacity: .35; } }
-  .sheet-bg:not([hidden]) { animation: fadeIn .18s steps(4); }
-  .sheet-bg:not([hidden]) .sheet { animation: popIn .24s steps(6); }
-  .sheet-bg.closing { animation: fadeOut .17s steps(4) forwards; }
-  .sheet-bg.closing .sheet { animation: popOut .17s steps(4) forwards; }
-  #watch:not([hidden]) { animation: slideIn .26s steps(6); }
-  #watch.closing { animation: slideOut .17s steps(4) forwards; }
-  .card.enter { animation: popIn .28s steps(6) both; animation-delay: calc(var(--i) * 35ms); }
-  .chip { transition: background .12s steps(2), color .12s steps(2); }
-  .prog > div { background-size: 16px 100%; animation: march .5s steps(2) infinite; }
-  .state { animation: fadeIn .2s steps(3); }
-  #toast:not([hidden]) { animation: popIn .22s steps(5); }
-  .desc.open .more { animation: fadeIn .2s steps(4); }
-  .stage .msg { animation: blink 1.2s steps(2) infinite; }
-  @media (max-width: 640px) {
-    @keyframes sheetUp { from { transform: translate(0, 100%); } to { transform: none; } }
-    @keyframes sheetDown { from { transform: none; } to { transform: translate(0, 100%); } }
-    .sheet-bg:not([hidden]) .sheet { animation: sheetUp .26s steps(7); }
-    .sheet-bg.closing .sheet { animation: sheetDown .17s steps(4) forwards; }
-  }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 button.link, a.link, .chip, .btn, .seg button, #bookTabs .t {min-height: 40px; min-width: 40px;}
 button.link, a.link {padding: 8px 6px;}
 a.link {display: inline-block; max-width: 100%;}
@@ -770,8 +731,6 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .parts button { min-height:44px; white-space: nowrap; flex:none; max-width: 85%; overflow:hidden; text-overflow:ellipsis; }
   #watchBody .watch-tools > summary::-webkit-details-marker { display:none; }
   #watchBody .watch-tools > summary { list-style:none; }
-  #watchBody .watch-tools > summary::after { content: " ▾"; }
-  #watchBody .watch-tools[open] > summary::after { content: " ▴"; }
   #watchBody .watch-toolbar { border-block: 1px solid var(--soft); padding:6px 0; }
   #watchBody .watch-toolbar > .btn, #watchBody .watch-tools > summary { box-shadow:none; border:0; background:transparent; color:var(--ink); font: 15px/1.5 system-ui,sans-serif; }
   #watchBody .watch-tools[open] > summary, #watchBody .watch-toolbar > .btn:hover, #watchBody .watch-tools > summary:hover { background:var(--soft); }
@@ -802,7 +761,7 @@ a.link {display: inline-block; max-width: 100%;}
   /* Keep primary destinations distinct from the current library's filters. */
   .workspace-nav .chip { border: 0; background: transparent; color: var(--muted); font-size: 15px; }
   .workspace-nav .chip.on { color: var(--ink); background: var(--yellow); box-shadow: inset 0 -3px var(--ink); }
-  .workspace-nav .chip:not(.on):hover, .toolbar-actions .link:hover { background: var(--soft); color: var(--ink); }
+
   .workspace-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 0 10px; }
   .workspace-controls .workspace-heading { flex: 1; align-items: center; padding: 0; min-width: 0; }
   .workspace-heading h1 { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
@@ -845,7 +804,6 @@ a.link {display: inline-block; max-width: 100%;}
   .watch-tools > summary { list-style: none; }
   .watch-tools > summary::-webkit-details-marker { display: none; }
   .watch-tools > summary::after { content: ' ▾'; }
-  .watch-tools[open] > summary::after { content: ' ▴'; }
   main .card .title { font: 500 15px/1.48 system-ui,sans-serif; }
   main .card .meta { font: 13px/1.6 system-ui,sans-serif; }
   @media (min-width: 1024px) {
@@ -1006,6 +964,7 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .watch-main > .watch-toolbar { border:0; justify-content:flex-start; gap:4px 10px; padding:4px 0; }
   #watchBody .watch-toolbar > .btn, #watchBody .watch-tools > summary { min-height:44px; padding:0 12px; background:var(--soft); }
   #watchBody .watch-tools > summary { display:flex; align-items:center; justify-content:center; }
+  #watchBody .watch-toolbar .watch-tools[open] > summary { background:var(--ink); color:var(--panel); }
   #watchBody .watch-menu-body { margin-top:6px; }
   @media (max-width:1023px) {
     .topbar .workspace-nav {
@@ -1016,7 +975,7 @@ a.link {display: inline-block; max-width: 100%;}
     .workspace-nav #libraryTools { min-width:0; }
     .topbar .workspace-nav #workspaceNav .chip { flex:1 1 0; min-width:0; font:14px system-ui,sans-serif; padding:0; }
     #workspaceNav .chip, .workspace-nav #libraryTools { flex:1; min-height:52px; padding:0; text-align:center; }
-    .workspace-nav #workspaceNav .chip.on { background:transparent; box-shadow:inset 0 3px var(--accent); font-weight:650; }
+    .workspace-nav #workspaceNav .chip.on { background:transparent; box-shadow:none; font-weight:650; }
     .workspace-nav #libraryTools summary { padding:0; min-height:52px; justify-content:center; }
     #libraryTools .tool-menu { top:auto; bottom:100%; max-height:calc(100dvh - 140px); }
     body { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
@@ -1086,6 +1045,7 @@ a.link {display: inline-block; max-width: 100%;}
     #watch.listening-dock { bottom:calc(60px + env(safe-area-inset-bottom)); }
   }
 </style>
+<link rel="stylesheet" href="/static/motion.css?v=1">
 </head>
 <body>
 <div class="topbar">
@@ -1498,6 +1458,7 @@ const $ = s => document.querySelector(s);
 let privacyToken = null, privacyTimer = null, hiddenSince = 0;
 const _fetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => {
+  if (new URL(url instanceof Request ? url.url : url, location.href).origin !== location.origin) return _fetch(url, opts);
   if (privacyToken) opts = {...opts, headers: {...(opts.headers || {}), "X-Privacy-Token": privacyToken}};
   const owner = storageOwner;
   if (opts.method && !['GET','HEAD'].includes(opts.method.toUpperCase()) && !/\/api\/(?:login|register|logout)(?:$|\?)/.test(String(url)) && owner !== 'unidentified' && !owner.startsWith('signed-out-'))
@@ -1514,7 +1475,7 @@ function privateImageAttributes(url,poster=false){
 function thumbnailAttributes(id,poster=false){return privateImageAttributes(publicThumbnailURL(id),poster);}
 const FOLDERS = {"Music Videos": "音乐MV", "Tutorials": "教程", "Talks": "演讲", "News": "新闻", "Gaming": "游戏",
                  "Sports": "体育", "Documentaries": "纪录片", "Vlogs": "Vlog", "Comedy": "搞笑", "Clips": "片段", "Other": "其他"};
-const LIBS = {"Movies": "电影", "TV": "剧集", "Music": "音乐", "Downloads": "文件"};
+const LIBS = {"Movies": "电影", "TV": "剧集", "Music": "音乐", "Downloads": "下载文件"};
 const STAGES = {"starting": "准备中", "downloading video": "下载中", "downloading torrent": "下载种子", "downloading file": "下载中",
                 "looking for the video on the page": "在页面上找视频",
                 "merging video and audio": "合并音视频", "fixing up the file": "整理文件", "inspecting": "检查文件", "making it Plex-friendly": "转换格式",
@@ -1534,7 +1495,18 @@ function setStorageOwner(owner) {
   if (typeof closeFiles==='function') closeFiles();
   if (typeof closeContentSearch==='function') closeContentSearch();
   if (typeof resetPrivateAssets==='function') resetPrivateAssets();
-  clearPrivateWatch();
+  // Tear down the old media session before changing the owner. Do not save
+  // progress here — another tab may have already replaced our session cookie.
+  if (watching) stopMedia({save:false});
+  for (const id of ['watch', 'toast', 'reader']) {
+    const layer = $('#' + id);
+    layer.closeEpoch = (layer.closeEpoch || 0) + 1;
+    layer.classList.remove('closing');
+    layer.hidden = true;
+  }
+  clearTimeout(toast.t);
+  $('#toast').textContent = '';
+  if (navigator.mediaSession) navigator.mediaSession.metadata = null;
   if (typeof resetLearningMap === 'function') resetLearningMap();
   resetSubscriptionPauses();
   lsSet(privateKey('noteDraft'), $('#noteText').value);
@@ -1557,16 +1529,16 @@ function setStorageOwner(owner) {
   if (typeof resetAIActivity === 'function') resetAIActivity();
   if (typeof resetSteward === 'function') resetSteward();
   ++removeEpoch; $('#removeGo').disabled = false;
-  window.resetGoals?.();
   cancelPrivacySelection(); ++privacyMenuEpoch; ++privateViewEpoch;
   ++notesEpoch; ++booksEpoch; ++watchOpenEpoch;
   ++readerOpenEpoch; readerReturnContext = null;
   if (rd.id) rdClose(true, true);
+  $('#rdFlow').replaceChildren(); $('#rdPdf').replaceChildren();
   watchReturnContext = null; watchParentUrl = null;
   $('#watchOrigin').textContent = '';
   watching = null; casting = null; clearTimeout(castTimer);
-  $('#watchBody').querySelectorAll('video,audio').forEach(el => {el.pause();el.removeAttribute('src');});
-  $('#watch').hidden = true;
+  $('#watchBody').replaceChildren();
+  document.body.style.overflow = '';
   if (recorder) recorder.stop();
   noteFiles.forEach(a => URL.revokeObjectURL(a.url)); noteFiles = []; editingNote = null; renderAtt();
   $('#noteText').value = lsGet(privateKey('noteDraft'), '');
@@ -1586,9 +1558,14 @@ function setStorageOwner(owner) {
   saving = false; $('#noteGo').disabled = false; $('#upState').textContent = '';
   privacyToken = null; selected.clear(); selecting = false; lastBody = ''; cardHtml = [];
   updatePrivacySelectionVisibility();
-  state = {jobs: [], user: null, admin: false}; $('#grid').innerHTML = ''; $('#grid').dataset.ids = '';
+  state = {jobs: [], user: null, admin: false}; shown = [];
+  for (const id of ['grid','controw','controwRead','chips','understood']) {
+    const el = $('#' + id);
+    el.replaceChildren(); delete el.dataset.ids; delete el.dataset.html;
+  }
+  for (const id of ['continue','contRead','gridHeading','understood','noteHits','selbar']) $('#' + id).hidden = true;
   workspaceLoaded = false; workspaceError = "";
-  for (const el of document.querySelectorAll('.sheet-bg:not([hidden])')) hide(el);
+  for (const el of document.querySelectorAll('.sheet-bg:not([hidden])')) hide(el, null, true);
 }
 window.addEventListener('storage', e => {
   if (e.key === 'shiguangOwner' && e.newValue && e.newValue !== storageOwner) {
@@ -1597,11 +1574,18 @@ window.addEventListener('storage', e => {
 });
 const openSeries = new Set();
 
-// Close a sheet / the watch page with a short exit animation instead of vanishing
-function hide(el, after) {
+const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+function revealLayer(el) {
+  // An interrupted exit must never clear the new player or restore stale focus.
+  el.closeEpoch = (el.closeEpoch || 0) + 1;
+  el.classList.remove("closing");
+  el.hidden = false;
+}
+function hide(el, after, instant = false) {
   if (el?.id === "transferSheet" && typeof closeTransfers === "function") {closeTransfers();return;}
   if (el?.id === "learningMapSheet" && typeof resetLearningMap === 'function') { resetLearningMap(); return; }
   if (el?.id === "learningSheet") cancelLearningPlan();
+  if (el?.id === "biliLoginSheet") stopBiliLogin();
   if (el?.id === "crawlSheet" && typeof suspendCrawl === 'function') suspendCrawl();
   if (el?.id === "trashSheet" && typeof suspendTrash === 'function') suspendTrash();
   if (el?.id === "personalCollectionsSheet" && typeof closePersonalCollections === 'function') closePersonalCollections();
@@ -1610,12 +1594,29 @@ function hide(el, after) {
   if (el?.id === "aiActivitySheet" && typeof resetAIActivity === 'function') resetAIActivity();
   if (el?.id === "stewardSheet" && typeof resetSteward === 'function') resetSteward();
   if (el?.id === "privacySheet") { cancelPrivacySelection(); ++privacyMenuEpoch; }
-  if (!el || el.hidden || el.classList.contains("closing")) return;
+  if (!el || el.hidden || (!instant && el.classList.contains("closing"))) return;
   const closeEpoch = el.closeEpoch = (el.closeEpoch || 0) + 1;
+  const finish = () => {
+    if (el.closeEpoch !== closeEpoch) return;
+    el.hidden = true;
+    el.classList.remove("closing");
+    after?.();
+    if (el.id === 'crawlSheet') schedule();
+  };
+  if (instant || motionPreference.matches || document.hidden) return finish();
   el.classList.add("closing");
-  setTimeout(() => { if (el.closeEpoch !== closeEpoch) return; el.hidden = true; el.classList.remove("closing"); after && after(); if (el.id === 'crawlSheet') schedule(); }, 170);
+  // Wait only for this layer. No timer or invisible overlay when motion is off.
+  const fade = el.getAnimations?.().find(a => a.transitionProperty === "opacity");
+  if (fade) fade.finished.then(finish, finish);
+  else finish();
 }
-function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 3000); }
+function toast(t) {
+  const el = $("#toast");
+  el.textContent = t;
+  revealLayer(el);
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => hide(el), 3000);
+}
 // Escape, then highlight the search term
 function hl(s, marks) {
   const e = esc(s);
@@ -1784,7 +1785,16 @@ function renderChips() {
   const primary = [["all", "片库"], ["live", state.features?.live_archive_only ? "直播记录" : "直播切片"], ["notes", "随记"], ["books", "书架"]];
   const workspace = primary.find(([key]) => key === chip)?.[0] || 'all';
   const navHtml = primary.map(([key, label]) => `<button class="chip${workspace === key ? " on" : ""}" aria-pressed="${workspace === key}" onclick="setChip('${key}')">${label}</button>`).join("");
-  if ($("#workspaceNav").innerHTML !== navHtml) $("#workspaceNav").innerHTML = navHtml;
+  const nav = $("#workspaceNav");
+  if (nav.children?.length !== primary.length) nav.innerHTML = navHtml;
+  else primary.forEach(([key, label], i) => {
+    const button = nav.children[i], selected = workspace === key;
+    if (button.textContent !== label) button.textContent = label;
+    button.classList.toggle("on", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+  nav.style?.setProperty("--section", primary.findIndex(([key]) => key === workspace));
+  nav.style?.setProperty("--sections", primary.length);
   $("#browseFiles").hidden = !state.features?.files;
   $("#crossSearch").hidden = !state.features?.content_search;
   const following = chip === "subs" || chip.startsWith("sub:");
@@ -2003,10 +2013,17 @@ function render() {
   const items = candidates.filter(x => !x.j || !resumedIds.has(x.j.id));
   $("#gridHeading").hidden = !resume.length || !items.length;
   const grid = $("#grid"), htmls = items.map(x => x.group ? seriesCard(x.group) : x.j ? card(x.j) : x.b ? bookGridCard(x.b) : noteGridCard(x.n)),
-        ids = JSON.stringify(items.map(x => x.group ? "s:" + x.group.key : x.j ? x.j.id : x.b ? "b" + x.b.id : "n" + x.n.id));
+        keys = items.map(x => x.group ? "s:" + x.group.key : x.j ? x.j.id : x.b ? "b" + x.b.id : "n" + x.n.id),
+        ids = JSON.stringify(keys);
   if (grid.dataset.ids !== ids) {
     grid.innerHTML = htmls.join("");
-    [...grid.children].forEach((el, i) => { el.classList.add("enter"); el.style.setProperty("--i", Math.min(i, 12)); });
+    // Polling, pagination and reordering should leave familiar cards still.
+    if (!motionPreference.matches && !document.hidden && window.scrollY < innerHeight) {
+      const previous = new Set(JSON.parse(grid.dataset.ids || "[]"));
+      keys.slice(0, 8).forEach((key, i) => {
+        if (!previous.has(key)) grid.children[i].classList.add("enter");
+      });
+    }
     grid.dataset.ids = ids;
   } else {
     htmls.forEach((h, i) => { if (cardHtml[i] !== h) grid.children[i].outerHTML = h; });
@@ -2017,10 +2034,12 @@ function render() {
   $("#empty").hidden = items.length > 0 || resume.length > 0 || list || !workspaceLoaded;
   const emptyTitle = query ? "没有找到匹配的内容" : chip === "active" ? "目前没有下载任务" : chip === "failed" ? "没有需要处理的内容" : chip !== "all" ? "这里还没有内容" : "从第一条收藏开始";
   const emptyDescription = query ? "试试更短的关键词，或清空搜索继续浏览。"
+    : chip === "Downloads" && state.features?.files ? "这里显示下载任务保存的文件。浏览个人目录和上传的文件，请打开文件管理。"
     : chip.startsWith("sub:") ? "这个 UP 主的内容会在列表获取后自动开始下载。"
     : chip === "all" ? "粘贴视频、音频或网页链接，拾光会帮你下载留存。也可以直接把链接拖到页面上。"
     : "可以先浏览片库中的其他内容，或添加新的链接。";
   const emptyAction = query ? '<button class="btn plain" onclick="searchFor(\'\')">清空搜索</button>'
+    : chip === "Downloads" && state.features?.files ? '<button class="btn plain" onclick="openFiles()">打开文件管理</button>'
     : chip === "all" ? '<button class="btn" onclick="openAdd()">＋ 添加内容</button>'
     : '<button class="btn plain" onclick="setChip(\'all\')">浏览全部内容</button>';
   const emptyHtml = `<strong>${emptyTitle}</strong><p>${emptyDescription}</p>${emptyAction}`;
@@ -2541,39 +2560,78 @@ async function subAct(id, action) {
   if (action === "delete" && chip === "sub:" + id) chip = "subs";
   lastBody = ""; refresh();
 }
-let biliLoginTimer = null;
-function closeBiliLogin() { clearTimeout(biliLoginTimer); biliLoginTimer = null; hide($("#biliLoginSheet")); }
+let biliLoginTimer = null, biliLoginController = null;
+function stopBiliLogin() {
+  clearTimeout(biliLoginTimer); biliLoginTimer = null;
+  biliLoginController?.abort(); biliLoginController = null;
+  $("#biliLoginBody").replaceChildren();
+}
+function closeBiliLogin() { hide($("#biliLoginSheet")); }
+function beginBiliLogin() {
+  stopBiliLogin();
+  const sheet = $("#biliLoginSheet"), owner = storageOwner;
+  const controller = biliLoginController = new AbortController();
+  revealLayer(sheet);
+  // A response may have already arrived when its request is aborted.
+  const current = () => controller === biliLoginController && owner === storageOwner
+    && !sheet.hidden && !sheet.classList.contains("closing");
+  async function request(url, options = {}) {
+    if (!current()) return;
+    const response = await fetch(url, {...options, signal:controller.signal}).catch(() => null);
+    if (!current()) return;
+    const data = await response?.json().catch(() => null);
+    if (!current()) return;
+    if (!response?.ok || !data) return {error:data?.error || "无法获取登录状态，请重试"};
+    return data;
+  }
+  return {current, request};
+}
+function biliLoginMessage(text, retry = false) {
+  $("#biliLoginBody").innerHTML = `<h2>B站登录</h2><p class="hint" role="status">${esc(text)}</p>
+    ${retry ? '<button class="link" onclick="openBiliLogin()">重新获取二维码</button> <button class="link" onclick="chooseBiliCookies()">导入 cookies.txt</button>' : ''}
+    <button class="btn plain wide" onclick="closeBiliLogin()">关闭</button>`;
+}
 async function openBiliLogin() {
-  $("#biliLoginSheet").hidden = false;
-  $("#biliLoginBody").innerHTML = "<h2>B站登录</h2><p class='hint'>正在生成二维码…</p>";
-  const r = await fetch("/api/bilibili/login/qr", {method: "POST"});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { $("#biliLoginBody").innerHTML = `<h2>B站登录</h2><p class="err">${esc(j.error || "二维码生成失败")}</p><button class="btn plain wide" onclick="closeBiliLogin()">关闭</button>`; return; }
+  const {current, request} = beginBiliLogin();
+  biliLoginMessage("正在生成二维码…");
+  const j = await request("/api/bilibili/login/qr", {method: "POST"});
+  if (!current()) return;
+  if (!j.login || !j.qr) return biliLoginMessage(j.error || "二维码生成失败", true);
   $("#biliLoginBody").innerHTML = `<h2>B站登录</h2><p class="hint">请用已登录 B站账号的 App 扫码并确认。二维码三分钟后失效。</p>
-    <img src="${j.qr}" alt="B站登录二维码" style="display:block;width:min(280px,80vw);margin:14px auto;image-rendering:auto">
+    <img src="${esc(j.qr)}" alt="B站登录二维码" style="display:block;width:min(280px,80vw);margin:14px auto;image-rendering:auto">
     <p class="sub" id="biliLoginState">等待扫码…</p>
     <button class="link" onclick="chooseBiliCookies()">改为导入 cookies.txt</button>
     <button class="btn plain wide" style="margin-top:12px" onclick="closeBiliLogin()">取消</button>`;
   const poll = async () => {
-    const p = await fetch(`/api/bilibili/login/qr/${j.login}`).then(x => x.json()).catch(() => ({error: "连不上 Pi"}));
+    const p = await request(`/api/bilibili/login/qr/${encodeURIComponent(j.login)}`);
+    if (!current()) return;
+    if (p.status === "done") {
+      biliLoginMessage("登录成功，正在重新获取追更列表");
+      $("#subs").dataset.html = ""; refresh();
+      biliLoginTimer = setTimeout(() => { if (current()) closeBiliLogin(); }, 1200);
+      return;
+    }
+    if (p.status === "expired") return biliLoginMessage("二维码已失效", true);
+    if (!["waiting", "scanned"].includes(p.status)) return biliLoginMessage(p.error || "登录状态异常", true);
     const el = $("#biliLoginState"); if (!el) return;
-    if (p.status === "done") { el.textContent = "登录成功，正在重新获取追更列表"; $("#subs").dataset.html = ""; refresh(); biliLoginTimer = setTimeout(closeBiliLogin, 1200); return; }
-    if (p.status === "expired") { el.textContent = "二维码已失效，请关闭后重新打开"; return; }
-    if (p.error) { el.textContent = p.error; return; }
     el.textContent = p.status === "scanned" ? "已扫码，请在 B站 App 确认登录…" : "等待扫码…";
     biliLoginTimer = setTimeout(poll, 2000);
   };
   poll();
 }
-async function chooseBiliCookies() {
+function chooseBiliCookies() {
+  const {current, request} = beginBiliLogin();
+  biliLoginMessage("请选择导出的 cookies.txt 文件", true);
   const input = document.createElement("input");
   input.type = "file"; input.accept = ".txt,text/plain";
   input.onchange = async () => {
-    if (!input.files[0]) return;
+    if (!current() || !input.files[0]) return;
     const form = new FormData(); form.append("cookies", input.files[0]);
-    const r = await fetch("/api/bilibili/cookies", {method: "POST", body: form});
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(j.error || "登录状态没有更新"); return; }
+    biliLoginMessage("正在导入登录状态…");
+    const j = await request("/api/bilibili/cookies", {method: "POST", body: form});
+    if (!current()) return;
+    if (!j.ok) return biliLoginMessage(j.error || "登录状态没有更新", true);
+    closeBiliLogin();
     toast("B站登录状态已更新，正在重新获取追更列表");
     $("#subs").dataset.html = ""; refresh();
   };
@@ -3325,7 +3383,7 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
     ${hitList(j)}
     ${desc}</div><aside id="playerSeries" class="player-series" aria-label="合集视频" hidden></aside></div>`;
   if (typeof enterWatchLayer === 'function') enterWatchLayer(j);
-  $("#watch").hidden = false;
+  revealLayer($("#watch"));
   document.body.style.overflow = "hidden";
   updateWatchStatus();
   loadSimilar(id);
@@ -3560,12 +3618,12 @@ function seekTo(id, part, t) {
   if (Number.isFinite(v.duration) && v.duration>0 && t>=v.duration) {toast('这个时间超出视频范围');return;}
   if (casting) { castSeek(casting.device, t); return; }
   v.currentTime = t; v.play().catch(() => {});
-  $("#watch").scrollTo({top: 0, behavior: "smooth"});
+  $("#watch").scrollTo({top: 0, behavior: motionPreference.matches ? "auto" : "smooth"});
 }
 
 /* ---------- player ----------
    Only one media element ever exists; re-rendering or closing stops it first, so two sounds can't play at once. */
-function stopMedia() {
+function stopMedia({save = true} = {}) {
   watching?.stopListen?.();
   watching?.stopSystem?.();
   $('#watch')?.classList.remove('listening-dock');
@@ -3576,7 +3634,7 @@ function stopMedia() {
   watching?.stopHealth?.();
   if (typeof stopRecap === 'function') stopRecap();
   if (typeof stopIntro === 'function') stopIntro();
-  saveWatch();
+  if (save) saveWatch();
   document.querySelectorAll("#watchBody video, #watchBody audio").forEach(el => { el.pause(); el.removeAttribute("src"); el.load(); });
 }
 function setupMediaSession(j) {
@@ -3850,7 +3908,9 @@ function closeWatch() {
   }
   ++watchOpenEpoch;
   if (typeof stopPlayerSeries === 'function') stopPlayerSeries();
-  if ($('#watch').classList.contains('listening-dock')) watchReturnContext = null;
+  const compact = $('#watch').classList.contains('listening-dock');
+  const instant = compact || !!watching?.private_view;
+  if (compact) watchReturnContext = null;
   stopMedia();
   watching = null; document.body.style.overflow = "";
   const back = watchReturnContext; watchReturnContext = null;
@@ -3861,7 +3921,7 @@ function closeWatch() {
       const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-job="'+back.id+'"] .cover-open');
       focus?.focus({preventScroll:true}); window.scrollTo(0,back.y);
     }
-  });
+  }, instant);
 }
 async function act(id, action, close) {
   const owner = storageOwner;
@@ -3877,6 +3937,9 @@ function restoreSheetFocus(el) {
   const previous = modalFocus.get(el);
   modalFocus.delete(el);
   if (!previous?.isConnected) return;
+  const top = visibleModals().at(-1);
+  if (top && !top.contains(previous)) return;
+  if (!top && watching && !$("#watch").contains(previous) && !$("#watch").classList.contains("listening-dock")) return;
   const parent = previous.closest('details:not([open])');
   (parent?.querySelector('summary') || previous).focus({preventScroll:true});
 }
@@ -4068,7 +4131,7 @@ async function openPrivacy() {
         <div class="form-err" id="unlockErr" hidden></div>
         <button class="btn wide" type="submit">验证并继续</button>
       </form><button type="button" class="link" onclick="hide($('#privacySheet'))">取消</button>`;
-    $("#privacySheet").hidden = false;
+    revealLayer($("#privacySheet"));
     setTimeout(() => { if (owner === storageOwner && epoch === privacyMenuEpoch && !$('#privacySheet').hidden) $('#unlockPw')?.focus(); }, 50);
     $("#unlockForm").onsubmit = async e => {
       e.preventDefault();
@@ -4120,7 +4183,7 @@ async function openPrivacy() {
       <button class="btn" style="flex:none">添加</button>
     </form>
     <div class="row"><button class="btn plain" onclick="lockPrivacy()">锁上</button><button class="btn" onclick="hide($('#privacySheet'))">完成</button></div>`;
-  $("#privacySheet").hidden = false;
+  revealLayer($("#privacySheet"));
   $("#revealBox").onchange = async e => { if (await privacyApi({reveal: e.target.checked})) refresh(); };
   $("#ptagForm").onsubmit = e => {
     e.preventDefault();
@@ -4167,7 +4230,7 @@ function askRemove(ids) {
     + (busy ? `其中 ${busy} 个还在下载，会先停止。` : "");
   $("#removeGo").textContent = "移入回收站";
   $("#removeGo").onclick = () => doRemove(ids);
-  $("#removeSheet").hidden = false;
+  revealLayer($("#removeSheet"));
 }
 async function doRemove(ids) {
   const btn = $("#removeGo"); if (btn.disabled) return;
@@ -4214,7 +4277,7 @@ async function openAndroid() {
     </ol>
     <p class="hint">点带框的文字可以复制。账号页里「换一个」密钥之后，外网版要把 key 改成新的。</p>
     <div class="row"><button class="btn plain" onclick="hide($('#androidSheet'))">知道了</button></div>`;
-  $("#androidSheet").hidden = false;
+  revealLayer($("#androidSheet"));
 }
 async function installRemoteShortcut(btn) {
   const label = btn.textContent;
@@ -4250,7 +4313,7 @@ function shareTips() {
 
 function openAdd() {
   $("#addTips").innerHTML = shareTips();
-  $("#addSheet").hidden = false; setTimeout(() => $("#addText").focus(), 50);
+  revealLayer($("#addSheet")); setTimeout(() => $("#addText").focus(), 50);
 }
 async function send(body) {
   try {
@@ -4487,7 +4550,7 @@ async function openBookInfo(id) {
     </div>
     <p class="hint">「换成新文件」：比如追的网文 TXT 更新了，传新版进来，读到哪里不变。</p>
     <div class="row"><button class="btn plain" onclick="hide($('#bookSheet'))">关闭</button>${b.status === "ready" ? `<button class="btn" onclick="hide($('#bookSheet')); openReader(${id})">${r.pct ? "接着读" : "开始读"}</button>` : ""}</div>`;
-  $("#bookSheet").hidden = false;
+  revealLayer($("#bookSheet"));
 }
 async function bookApi(id, path, body) {
   try {
@@ -4664,7 +4727,7 @@ async function openCacheSheet() {
       ${booksState.offline ? "" : `<button class="btn plain" onclick="cacheAll()">缓存全部书</button>`}
       <button class="btn" onclick="hide($('#bookSheet'))">好</button>
     </div>`;
-  $("#bookSheet").hidden = false;
+  revealLayer($("#bookSheet"));
 }
 async function cacheAll() {
   hide($("#bookSheet"));
@@ -4702,7 +4765,6 @@ window.addEventListener("online", flushPendingProgress);
 let rd = {id: null}, readerReturnContext = null, readerOpenEpoch = 0;
 const RD_DEFAULT = {size: innerWidth < 640 ? 18 : 20, lh: 1.8, font: "serif", mode: "paged", theme: "paper"};
 let rdPrefs = (() => { try { return {...RD_DEFAULT, ...JSON.parse(localStorage.getItem("readerPrefs") || "{}")}; } catch (e) { return {...RD_DEFAULT}; } })();
-const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function rdApplyPrefs() {
   const r = $("#reader");
   r.classList.toggle("night", rdPrefs.theme === "night");
@@ -4734,8 +4796,6 @@ async function openReader(id, at = null) {
   rd = {id, b, secs: 0, lastAct: Date.now(), urls: [], marks: [], page: 0, ch: 0, zoom: 1, zoomKey: 1};
   hide($("#bookSheet")); hide($("#askSheet"));
   const el = $("#reader");
-  el.closeEpoch = (el.closeEpoch || 0) + 1;
-  el.classList.remove('closing');
   el.classList.remove("ui");
   rdApplyPrefs();
   $("#rdTitle").textContent = b.title;
@@ -4743,7 +4803,7 @@ async function openReader(id, at = null) {
   $("#rdHead").textContent = $("#rdHeadR").textContent = $("#rdFoot").textContent = $("#rdFootR").textContent = "";
   rdClosePanels();
   $("#rdLoad").hidden = false; $("#rdLoad").textContent = `正在打开《${b.title}》…`;
-  el.hidden = false;
+  revealLayer(el);
   document.body.style.overflow = "hidden";
   if (!(history.state && history.state.reader)) history.pushState({...history.state, reader: id}, "", "#book=" + id);
   else history.replaceState({...history.state, reader: id}, "", "#book=" + id);
@@ -4935,27 +4995,27 @@ function rdRelayout() {
 function rdGo(n, anim = true) {
   rd.page = Math.max(0, Math.min(rd.pages - 1, n));
   const flow = $("#rdFlow");
-  flow.classList.toggle("anim", anim && !reduced);
+  flow.classList.toggle("anim", anim && !motionPreference.matches);
   flow.style.transform = `translateX(${-rd.page * rd.pageW}px)`;
   rdUpdate();
   rdTouched();
 }
 function rdNext() {
   if (!rd.pack || rd.busy) return;
-  if (rd.pack.view === "pdf") { const b = $("#rdPdf"); b.scrollBy({top: b.clientHeight * 0.9, behavior: reduced ? "auto" : "smooth"}); return; }
+  if (rd.pack.view === "pdf") { const b = $("#rdPdf"); b.scrollBy({top: b.clientHeight * 0.9, behavior: motionPreference.matches ? "auto" : "smooth"}); return; }
   if (rdPrefs.mode === "scroll") {
     const p = $("#rdPage");
-    if (p.scrollTop + p.clientHeight < p.scrollHeight - 4) { p.scrollBy({top: p.clientHeight - 40, behavior: reduced ? "auto" : "smooth"}); return; }
+    if (p.scrollTop + p.clientHeight < p.scrollHeight - 4) { p.scrollBy({top: p.clientHeight - 40, behavior: motionPreference.matches ? "auto" : "smooth"}); return; }
   } else if (rd.page < rd.pages - 1) { rdGo(rd.page + 1); return; }
   if (rd.ch < rd.pack.chapters.length - 1) rdRender(rd.ch + 1);
   else { rdTouched(); toast("已经是最后一页了"); }
 }
 function rdPrev() {
   if (!rd.pack || rd.busy) return;
-  if (rd.pack.view === "pdf") { const b = $("#rdPdf"); b.scrollBy({top: -b.clientHeight * 0.9, behavior: reduced ? "auto" : "smooth"}); return; }
+  if (rd.pack.view === "pdf") { const b = $("#rdPdf"); b.scrollBy({top: -b.clientHeight * 0.9, behavior: motionPreference.matches ? "auto" : "smooth"}); return; }
   if (rdPrefs.mode === "scroll") {
     const p = $("#rdPage");
-    if (p.scrollTop > 4) { p.scrollBy({top: -(p.clientHeight - 40), behavior: reduced ? "auto" : "smooth"}); return; }
+    if (p.scrollTop > 4) { p.scrollBy({top: -(p.clientHeight - 40), behavior: motionPreference.matches ? "auto" : "smooth"}); return; }
   } else if (rd.page > 0) { rdGo(rd.page - 1); return; }
   if (rd.ch > 0) rdRender(rd.ch - 1, {last: true});
   else toast("已经是开头了");
@@ -5386,7 +5446,7 @@ function rdZoom(d) {
 let weeklyData = null, weeklyPick = 0;
 async function openWeekly() {
   const owner = storageOwner, epoch = privateViewEpoch;
-  $("#weeklySheet").hidden = false;
+  revealLayer($("#weeklySheet"));
   if (!weeklyData) $("#weeklyBody").innerHTML = "<h2>每周总结</h2><p class='hint'>正在统计…</p>";
   try {
     const data = await (await fetch("/api/weekly")).json();
@@ -5440,7 +5500,7 @@ function renderWeekly() {
 }
 
 /* ---------- 问拾光 ---------- */
-function openAsk() { window.resetGoals?.(); $("#askSheet").hidden = false; setTimeout(() => $("#askText").focus(), 50); }
+function openAsk() { window.resetGoals?.(); revealLayer($("#askSheet")); setTimeout(() => $("#askText").focus(), 50); }
 async function ask(e) {
   e.preventDefault();
   const owner = storageOwner, epoch = privateViewEpoch;
@@ -5465,7 +5525,7 @@ function askOpenNote(id) { hide($("#askSheet")); focusNote = id; setChip("notes"
 /* ---------- 智能学习清单 ---------- */
 let learningEpoch = 0, learningRequest = null;
 function openLearningPlan() {
-  $("#learningSheet").hidden = false;
+  revealLayer($("#learningSheet"));
   setTimeout(() => { if (!$("#learningSheet").hidden) $("#learningGoal").focus(); }, 50);
 }
 function learningExample(goal) {
@@ -5570,7 +5630,7 @@ const SPACE_NAMES = {Videos: "视频", Movies: "电影", TV: "剧集", Music: "�
 async function openUsage(days) {
   const owner = storageOwner, epoch = privateViewEpoch;
   if (days) usageDays = days;
-  $("#usageSheet").hidden = false;
+  revealLayer($("#usageSheet"));
   if (!$("#usageBody").innerHTML) $("#usageBody").innerHTML = "<h2>资源使用</h2><p class='hint'>正在统计…</p>";
   let u;
   try { u = await (await fetch(`/api/usage?days=${usageDays}`)).json(); } catch (e) { if (owner === storageOwner && epoch === privateViewEpoch) toast("连不上 Pi"); return; }
@@ -5672,7 +5732,7 @@ async function openUsage(days) {
 
 /* ---------- account ---------- */
 async function openAccount() {
-  if (!state.user) { renderAuth("login"); $("#accountSheet").hidden = false; return; }
+  if (!state.user) { renderAuth("login"); revealLayer($("#accountSheet")); return; }
   let acc = {devices: [], counts: {}};
   try { acc = await (await fetch("/api/account")).json(); } catch { /* still show the logout button */ }
   const rows = acc.devices.map(d => {
@@ -5704,7 +5764,7 @@ async function openAccount() {
     <code class="copy block" id="shortcutKey" onclick="copyText(this)">${esc(acc.shortcut_key)}</code>
     <button class="btn plain" style="margin-top:8px" onclick="newShortcutKey()">换一个</button>` : ""}
     ${shareTips()}`;
-  $("#accountSheet").hidden = false;
+  revealLayer($("#accountSheet"));
 }
 function openPwForm() {
   const f = $("#pwForm"), err = t => { $("#pwErr").textContent = t || ""; $("#pwErr").hidden = !t; };
@@ -6107,7 +6167,7 @@ refreshCacheIndex();
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 <script defer src="/static/live.js?v=20261226-archive"></script>
-<script defer src="/static/trash.js?v=20261118-v1"></script>
+<script defer src="/static/trash.js?v=20261226-motion"></script>
 <script defer src="/static/transfers.js?v=20261212-v1"></script>
 <script defer src="/static/job_progress.js?v=20261212-v1"></script>
 <script defer src="/static/main_search.js?v=20261226-options"></script>
@@ -6121,13 +6181,13 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/background_audio.js?v=20261226-a1"></script>
 <script defer src="/static/playback_health.js?v=20261213-clean"></script>
 <script defer src="/static/playback_assist.js?v=20261115-v1"></script>
-<script defer src="/static/goals.js?v=1"></script>
+<script defer src="/static/goals.js?v=2"></script>
 <script defer src="/static/steward.js?v=20261226-parts"></script>
 <script defer src="/static/intro.js?v=20261024-v2"></script>
 <script defer src="/static/player_series.js?v=20261226-parts"></script>
 <script defer src="/static/learning_map.js?v=4"></script>
-<link rel="stylesheet" href="/static/file_browser.css?v=1">
-<script defer src="/static/file_browser.js?v=20261213-classic"></script>
+<link rel="stylesheet" href="/static/file_browser.css?v=20261226-motion">
+<script defer src="/static/file_browser.js?v=20261226-motion"></script>
 <script defer src="/static/content_search.js?v=1"></script>
 <script defer src="/static/library_views.js?v=20261213-clean"></script>
 <script defer src="/static/private_assets.js?v=20261213-v1"></script>

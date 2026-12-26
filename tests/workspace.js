@@ -12,7 +12,8 @@ function element() {
 }
 function pageContext(extra = {}) {
   const nodes = new Map();
-  return vm.createContext({libraryPages:{pending:false},workspaceSlow:false,
+  return vm.createContext({
+    revealLayer(el) { el.hidden = false; },libraryPages:{pending:false},workspaceSlow:false,
     $: key => { if (!nodes.has(key)) nodes.set(key, element()); return nodes.get(key); },
     URLSearchParams, clearTimeout() {}, setTimeout, ...extra,
   });

@@ -23,7 +23,7 @@ def run(output):
   base=f'http://127.0.0.1:{server.server_port}';errors=[];report={'widths':[]}
   try:
    with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium') or '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',args=['--no-sandbox','--autoplay-policy=no-user-gesture-required'])
+    browser=pw.webkit.launch(executable_path=os.environ['WEBKIT']) if os.environ.get('WEBKIT') else pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium') or '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',args=['--no-sandbox','--autoplay-policy=no-user-gesture-required'])
     context=browser.new_context(service_workers='block');page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
     assert context.request.post(base+'/api/login',data={'name':'performance-qa','password':'disposable-qa-password'}).ok
     for width in (1440,390):
@@ -46,11 +46,16 @@ def run(output):
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
      page.evaluate("async()=>{await Promise.all(document.querySelector('#watch').getAnimations().map(a=>a.finished.catch(()=>{})))}")
      page.screenshot(path=str(output/f'player-{width}.png'))
-     page.locator('#playbackSettings > summary').click()
+     settings = page.locator('#playbackSettings > summary')
+     before = settings.bounding_box()
+     settings.click()
+     after = settings.bounding_box()
+     assert abs(before['x']-after['x']) < 1 and abs(before['y']-after['y']) < 1, (before, after)
      assert page.get_by_role('button',name='画面预览',exact=True).is_visible()
      assert page.locator('#playbackVersions button[data-height="720"]').is_visible()
      assert not page.locator('#playbackDiagnostics details').get_attribute('open')
-     page.locator('#playbackSettings > summary').click()
+     page.mouse.click(before['x'] + before['width']/2, before['y'] + before['height']/2)
+     assert not toolbar.locator('.watch-tools[open]').count()
      page.locator('#watchMore > summary').click()
      assert page.get_by_role('button',name='学习导图',exact=True).is_visible()
      assert page.get_by_role('button',name='投屏到电视',exact=True).is_visible()

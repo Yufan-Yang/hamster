@@ -17,7 +17,8 @@ async function openFiles(jobId=null,part=0) {
   document.body.append(dialog);
   const find = s => dialog.querySelector(s);
   const items=find('.file-items'), side=find('aside'), status=find('[role=status]'), more=find('[data-more]');
-  const current = () => fileDialog===dialog && owner===storageOwner && epoch===privateViewEpoch;
+  const sameView = () => fileDialog===dialog && owner===storageOwner && epoch===privateViewEpoch;
+  const current = () => sameView() && items.isConnected;
   let root, parent, mode, cursor, generation=0, operations=[], moving=null;
   function button(label, fn) {
     const b=document.createElement('button');
@@ -38,10 +39,14 @@ async function openFiles(jobId=null,part=0) {
   }
   function failed() {
     if (!current()) return;
-    find(".file-tree div").replaceChildren();
-    items.replaceChildren(); side.replaceChildren(); side.hidden=true; more.hidden=true;
-    find('.file-path').replaceChildren();
-    status.textContent='暂时无法读取，请确认目录可用并重新打开。';
+    // Reopen the read-only entry point, never repeat a write whose outcome is unknown.
+    const message=document.createElement('p');
+    message.setAttribute('role','alert');
+    message.textContent='暂时无法读取文件，请确认目录和连接可用后重试。';
+    const retry=button('重新读取',()=>{if(sameView()) openFiles(jobId,part);});
+    find('[data-layout]').hidden=true;
+    dialog.replaceChildren(find('header'),message,retry);
+    retry.focus();
   }
   function duplicatePanel() {
     const volume=root.id,panel=document.createElement('section'),message=document.createElement('p');
@@ -311,8 +316,19 @@ async function openFiles(jobId=null,part=0) {
       finally {submit.disabled=false;}
     };
   }
-  function detail(item) {
+  function detail(item,trigger=null) {
+    const previousTop=dialog.scrollTop, anchor=trigger?.getBoundingClientRect().top;
+    const collapse=button('收起详情',()=>{
+      side.hidden=true;
+      side.replaceChildren();
+      if (trigger?.isConnected) {
+        // Removing the preview changes the row's position on phones and in grid view.
+        dialog.scrollTop+=trigger.getBoundingClientRect().top-anchor;
+        trigger.focus({preventScroll:true});
+      } else dialog.scrollTop=previousTop;
+    });
     side.hidden=false;
+    side.scrollTop=0;
     const base='/api/files/'+root.id+'/'+item.id;
     const title=document.createElement('h3');
     title.textContent=item.name;
@@ -326,10 +342,10 @@ async function openFiles(jobId=null,part=0) {
         item.favorite=data.favorite;
         favorite.textContent=data.favorite?'取消收藏':'收藏';
         if (mode==='favorites' && !item.favorite) load(mode);
-      } catch {failed();}
+      } catch {if (favorite.isConnected) failed();}
       finally {favorite.disabled=false;}
     });
-    side.replaceChildren(button('收起详情',()=>{side.hidden=true;side.replaceChildren();}),title,info,favorite);
+    side.replaceChildren(collapse,title,info,favorite);
     if (mode==='folder' && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {
       if (!item.directory && !item.links?.length && operations.includes('trash')) side.append(button('移入回收站',()=>recyclePanel(item)));
       if (operations.includes('rename')) side.append(button('重命名',()=>edit('rename',item)));
@@ -348,20 +364,22 @@ async function openFiles(jobId=null,part=0) {
         if (watching?.id!==link.job || watching.part!==link.part) openWatch(link.job,link.part);
       }));
     }
-    if (item.directory) return;
-    const link=document.createElement('a');
-    link.href=base+'/content?download=1';link.download=item.name;link.textContent='下载原文件';
-    side.append(link);
-    const ext=item.name.split('.').pop().toLowerCase();
-    const type=['png','jpg','jpeg','webp'].includes(ext)?'img':['mp4','webm'].includes(ext)?'video':['mp3','m4a','wav'].includes(ext)?'audio':['txt','srt','md','pdf'].includes(ext)?'iframe':null;
-    if (type) {
-      const preview=document.createElement(type);
-      preview.title=item.name;
-      preview.controls=true;
-      preview.src=base+'/content';
-      side.append(preview);
+    if (!item.directory) {
+      const link=document.createElement('a');
+      link.href=base+'/content?download=1';link.download=item.name;link.textContent='下载原文件';
+      side.append(link);
+      const ext=item.name.split('.').pop().toLowerCase();
+      const type=['png','jpg','jpeg','webp'].includes(ext)?'img':['mp4','webm'].includes(ext)?'video':['mp3','m4a','wav'].includes(ext)?'audio':['txt','srt','md','pdf'].includes(ext)?'iframe':null;
+      if (type) {
+        const preview=document.createElement(type);
+        preview.title=item.name;
+        preview.controls=true;
+        preview.src=base+'/content';
+        side.append(preview);
+      }
     }
-    side.scrollIntoView({block:'nearest'});
+    side.scrollIntoView({block:matchMedia('(max-width:680px)').matches?'start':'nearest'});
+    collapse.focus({preventScroll:true});
   }
   const chosen=new Map();
   let selectingFiles=false;
@@ -474,8 +492,8 @@ async function openFiles(jobId=null,part=0) {
       if (mode!=='folder') path.append(mode==='favorites'?' / 收藏':' / 最近修改');
       for (const item of data.items) {
         const row=document.createElement('div');
-        const name=button((item.directory?'📁 ':'')+item.name,()=>item.directory?load('folder',item.id):detail(item));
-        const extra=button('详情',()=>detail(item));
+        const name=button((item.directory?'📁 ':'')+item.name,()=>item.directory?load('folder',item.id):detail(item,name));
+        const extra=button('详情',()=>detail(item,extra));
         extra.setAttribute('aria-label',item.name+' 详情');
         row.append(name,extra);
         if(selectingFiles && !item.directory && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {

@@ -17,6 +17,7 @@ function harness() {
   };
   $('#mainSearchMode').value='exact';
   const context = vm.createContext({
+    revealLayer(el) { el.hidden = false; },
     readerOpenEpoch:0, rd:{}, clearPrivateWatch(){}, resetLibraryMetadata(){}, resetLibraryPages(){},
     libraryTiming:()=>({id:"", mark(){}, finish(){}}), useLibraryCursor:()=>false, applyLibraryPage:next=>next,
 $, URL, URLSearchParams, AbortController, Map, Set,

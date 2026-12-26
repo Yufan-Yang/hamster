@@ -126,7 +126,12 @@ def run():
                     page.locator('#listenToggle').click()
                     page.wait_for_function("document.querySelector('#watch audio')?.currentTime>29")
                     assert audio.evaluate('el=>!el.paused && !el.muted && el.playbackRate===1.5')
-                    page.evaluate('closeWatch()')
+                    page.locator('#listenMinimize').click()
+                    assert page.evaluate('''() => {
+                        document.querySelector('#listenStop').click();
+                        const watch = document.querySelector('#watch');
+                        return watch.hidden || watch.classList.contains('listening-dock');
+                    }'''), 'Closing the compact player expanded the full title and controls'
                     page.wait_for_function("document.querySelector('#watch').hidden")
                     assert page.evaluate("!navigator.mediaSession?.metadata && !window.qaControls.play && !document.querySelector('#watch audio')")
                     print('PASS',width,'seek, speed, pause, Range, dock, tab switch, return to video, cleanup',

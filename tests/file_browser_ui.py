@@ -48,11 +48,15 @@ with tempfile.TemporaryDirectory() as folder:
             page.set_default_timeout(8000)
             page.on('pageerror',lambda e:errors.append(str(e)))
             page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(base+'/') else r.abort())
-            page.goto(base+'/?ui=next&space=library',wait_until='domcontentloaded')
+            page.goto(base+'/',wait_until='domcontentloaded')
             page.wait_for_function('workspaceLoaded && !workspaceLoading',timeout=30000)
+            def open_files():
+                if not page.locator('#libraryTools').evaluate('el=>el.open'):
+                    page.locator('#libraryTools > summary').click()
+                page.locator('#browseFiles').click()
             for width in [360,390,768,1440]:
                 page.set_viewport_size(dict(width=width,height=850))
-                page.locator('.shell-nav-button:visible').filter(has_text='文件').first.click()
+                open_files()
                 dialog=page.locator('dialog.file-browser')
                 assert dialog.locator('.file-body').evaluate("e=>getComputedStyle(e).display")== 'flex'
                 assert dialog.locator('.file-body').evaluate("e=>getComputedStyle(e).flexDirection")==('column' if width<=680 else 'row')
@@ -74,7 +78,7 @@ with tempfile.TemporaryDirectory() as folder:
                 page.keyboard.press('Escape')
                 dialog.wait_for(state='detached')
                 widths.append(width)
-            page.locator('.shell-nav-button:visible').filter(has_text='文件').first.click()
+            open_files()
             dialog.get_by_text('上传文件',exact=True).click()
             content=b'abcde'*1000000+b'end'
             payload=Path(folder)/'续传.bin'
@@ -95,7 +99,7 @@ with tempfile.TemporaryDirectory() as folder:
             page.keyboard.press('Escape')
             page.reload(wait_until='domcontentloaded')
             page.wait_for_function('workspaceLoaded && !workspaceLoading',timeout=30000)
-            page.locator('.shell-nav-button:visible').filter(has_text='文件').first.click()
+            open_files()
             dialog.get_by_text('上传文件',exact=True).click()
             dialog.get_by_label('选择上传文件').set_input_files(payload)
             dialog.get_by_text('开始上传',exact=True).click()
@@ -201,7 +205,7 @@ with tempfile.TemporaryDirectory() as folder:
             dialog.wait_for(state='detached')
             page.wait_for_function('document.querySelector("#watchBody video")?.readyState>=2')
             page.evaluate('closeWatch()')
-            page.locator('.shell-nav-button:visible').filter(has_text='文件').first.click()
+            open_files()
             dialog.get_by_text('📁 文档',exact=True).click()
             dialog.get_by_text('关联.mp4',exact=True).click()
             dialog.locator('aside').get_by_text('返回视频',exact=False).click()

@@ -5,7 +5,8 @@ function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return{p
 function harness(){
   const nodes=new Map(),calls=[],notices=[];let stopped=0;
   const $=key=>{if(key.includes('video, '))return null;if(!nodes.has(key))nodes.set(key,{innerHTML:'',hidden:true,scrollTo(){}});return nodes.get(key);};
-  const context=vm.createContext({$,chip:'all',privacyToken:'',videoSort:'new',window:{scrollY:0},state:{jobs:[]},query:'学习*原文',storageOwner:'user:one',watchOpenEpoch:0,privateViewEpoch:0,mainSearchEpoch:0,watching:null,casting:null,
+  const context=vm.createContext({
+    revealLayer(el) { el.hidden = false; },$,chip:'all',privacyToken:'',videoSort:'new',window:{scrollY:0},state:{jobs:[]},query:'学习*原文',storageOwner:'user:one',watchOpenEpoch:0,privateViewEpoch:0,mainSearchEpoch:0,watching:null,casting:null,
     ACTIVE:['queued','downloading','processing'],mainSearchMode:()=> 'wildcard',document:{body:{style:{}}},navigator:{userAgent:''},
     esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
     fetch:url=>{const call={url,...deferred()};calls.push(call);return call.promise;},stopMedia:()=>++stopped,toast:v=>notices.push(v),

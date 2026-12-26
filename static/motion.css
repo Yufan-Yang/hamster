@@ -1,0 +1,131 @@
+/* Keep the paper edges crisp. Move the surface by a few pixels, never the text scale. */
+:root {
+  --settle: cubic-bezier(.2,.75,.22,1);
+  --leave: cubic-bezier(.4,0,.8,.6);
+  --tap: 110ms;
+  --reveal: 180ms;
+  --dismiss: 130ms;
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 6px)); }
+}
+@keyframes appear { from { opacity: 0; } }
+@keyframes recording { 50% { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--accent); } }
+@keyframes found { from { background-color: var(--yellow); } }
+
+/* The same transition reverses in place if Escape interrupts an entrance. */
+.sheet-bg, #watch, #reader, #toast {
+  transition: opacity var(--reveal) var(--settle), translate var(--reveal) var(--settle);
+}
+.sheet-bg > .sheet {
+  --sheet-offset: 12px;
+  transition: translate var(--reveal) var(--settle);
+}
+#watch, #reader { --offset: 10px 0; }
+#watch.listening-dock, #toast { --offset: 0 8px; }
+@media (max-width:640px) {
+  .sheet-bg > .sheet { --sheet-offset: 24px; }
+}
+@starting-style {
+  .sheet-bg, #watch, #reader, #toast { opacity: 0; translate: var(--offset, none); }
+  .sheet-bg > .sheet { translate: 0 var(--sheet-offset); }
+}
+.sheet-bg.closing, #watch.closing, #reader.closing, #toast.closing {
+  opacity: 0;
+  translate: var(--offset, none);
+  pointer-events: none;
+}
+.sheet-bg.closing > .sheet { translate: 0 var(--sheet-offset); }
+.sheet-bg.closing, .sheet-bg.closing > .sheet, #watch.closing, #reader.closing, #toast.closing {
+  transition-duration: var(--dismiss);
+  transition-timing-function: var(--leave);
+}
+
+/* Keep the selected tab connected across navigation, including rapid taps. */
+#workspaceNav { position: relative; }
+@media (max-width:1023px) {
+  #workspaceNav::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: calc(100% / var(--sections, 4));
+    height: 3px;
+    background: var(--accent);
+    transform: translateX(calc(var(--section, 0) * 100%));
+    transition: transform 210ms var(--settle);
+    pointer-events: none;
+  }
+  #toast { bottom: calc(68px + env(safe-area-inset-bottom)); }
+  #libraryTools .tool-menu { --from-y: 8px; }
+}
+:is(.btn,.avatar,.rd-btn,.cover,.bcover,.chip), .search input, .sheet input,
+:is(.tool-menu, .watch-toolbar, .watch-transport, #libraryPages, .parts, .file-browser, .rd-tabs) button,
+:is(.tool-menu .link, .player-series-item, #expandCategories, .goal-head, summary) {
+  transition: background-color var(--tap), color var(--tap), border-color var(--tap),
+              box-shadow var(--tap) var(--settle), transform var(--tap) var(--settle);
+}
+@media (hover:hover) and (pointer:fine) {
+  .workspace-nav .chip:not(.on):hover, .toolbar-actions .link:hover,
+  #chips .chip:not(.on):hover, .goal-head:hover, .player-series-item:not(.active):hover,
+  .file-browser button:not(:disabled):hover { background-color: var(--soft); color: var(--ink); }
+  .card:not(.picked):hover .cover, .book:hover .bcover {
+    transform: translate(-1px,-2px);
+    box-shadow: 5px 6px 0 var(--ink);
+  }
+}
+.card:not(.picked):active .cover, .book:active .bcover {
+  transition-duration: 60ms;
+  transform: translate(2px,2px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+:is(.btn,.avatar,.rd-btn):active:not(:disabled) { transition-duration: 55ms; }
+:is(#watch,.tool-menu,#mobileActions) .btn:active:not(:disabled),
+:is(.chip,summary,.goal-head):active, #libraryPages button:active {
+  transform: translateY(1px);
+  transition-duration: 55ms;
+}
+
+/* Controls point toward their content. Only animate actual reveals, never polling text. */
+:where(#organize,#searchExtras,.watch-tools) > summary::after, #expandCategories::after {
+  display: inline-block;
+  transition: transform var(--reveal) var(--settle);
+}
+:is(#organize,.watch-tools)[open] > summary::after, #expandCategories[aria-expanded=true]::after {
+  transform: rotate(180deg);
+}
+@media (min-width:701px) {
+  #searchExtras[open] > summary::after { transform: rotate(180deg); }
+}
+.tool-menu, .watch-menu-body { --from-y: -5px; }
+details[open] > :is(.tool-menu,.watch-menu-body,.series-grid),
+#chips.expanded, #goalPanel:not([hidden]), .file-browser aside:not([hidden]),
+#selbar:not([hidden]), .rd-set:not([hidden]), .rd-panel:not([hidden]),
+dialog[open].file-browser, #watch.listening-dock:not([hidden]) {
+  animation: arrive var(--reveal) var(--settle);
+}
+#watch.listening-dock { --from-y: 10px; }
+.rd-panel { --from-x: -12px; --from-y: 0; }
+.rd-flow.anim { transition: transform var(--reveal) var(--settle); }
+:is(#notes,#books,#liveWorkspace,#subs,#continue,#contRead,#lightbox,#dropAll):not([hidden]),
+#reader.ui :is(.rd-top,.rd-bot), dialog[open].file-browser::backdrop, .desc.open .more {
+  animation: appear var(--reveal) var(--settle);
+}
+#grid > .enter { animation: arrive var(--reveal) var(--settle) backwards; }
+#grid > .enter:nth-child(n+3) { animation-delay: 20ms; }
+#grid > .enter:nth-child(n+5) { animation-delay: 40ms; }
+#grid > .enter:nth-child(n+7) { animation-delay: 60ms; }
+.btn.rec { animation: recording 1.8s ease-in-out infinite; }
+.note.flash { animation: found 850ms ease-out; }
+.prog > div, .watched > div { transition: width 240ms var(--settle); }
+
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .card:not(.picked):hover .cover, .book:hover .bcover, .btn:active:not(:disabled),
+  .avatar:active, .rd-btn:active, .chip:active, summary:active, .goal-head:active,
+  #libraryPages button:active { transform: none !important; }
+}

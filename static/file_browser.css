@@ -2,10 +2,13 @@ dialog.file-browser{width:min(1100px,96vw);max-width:96vw;height:88dvh;max-heigh
 .file-browser::backdrop{background:#0008}
 .file-browser header,.file-browser nav,.file-browser .file-path{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .file-browser header strong{font-size:22px;margin-right:auto}
+dialog.file-browser:not(.content-search){--file-bar:60px;padding-top:0;scroll-padding-top:var(--file-bar);overscroll-behavior:contain}
+dialog.file-browser:not(.content-search)>header{position:sticky;top:0;z-index:2;margin:0 -16px;padding:8px 16px;background:inherit;box-shadow:0 1px #8884}
 .file-browser button,.file-browser a{min-height:44px;min-width:44px;padding:8px;overflow-wrap:anywhere;white-space:normal}
 .file-browser .file-body{display:flex;gap:12px;align-items:flex-start}
 .file-browser main{min-width:0;flex:1;margin:0;padding:0}
-.file-browser aside{width:36%;min-width:0;overflow-wrap:anywhere;position:sticky;top:0}
+.file-browser aside{width:36%;min-width:0;overflow-wrap:anywhere;position:sticky;top:var(--file-bar,0)}
+@media(min-width:681px){.file-browser:not(.content-search) aside{max-height:calc(88dvh - var(--file-bar) - 16px);overflow:auto}}
 .file-browser aside :is(iframe,img,audio,video){display:block;width:100%;max-height:48vh;object-fit:contain;margin-top:12px}
 .file-browser iframe{height:48vh;background:white}
 .file-browser .file-items>div{display:flex;align-items:center;border-bottom:1px solid #8883}

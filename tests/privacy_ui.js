@@ -19,6 +19,7 @@ function harness() {
     return elements.get(selector);
   };
   const context = vm.createContext({
+    revealLayer(el) { el.hidden = false; }, window: {},
     readerOpenEpoch:0, rd:{}, clearPrivateWatch(){}, resetLibraryMetadata(){}, resetLibraryPages(){},
 $, storageOwner: 'user:one', privacyToken: 'token', privacyTimer: null,
     state: {user: 'one', privacy: {revealed: false}, jobs: [{id: 1, privacy_editable: true}]},
