@@ -18,7 +18,7 @@ RATE = 16000
 FRAME = 0.08
 # Version the model inputs separately from the derived word timing rules.
 INFERENCE_CACHE = 'speech-pcm-v1'
-PIPELINE = 'speech-v2-2'
+PIPELINE = 'speech-v2-3'
 MAX_TOKEN_GAP = .481
 MAX_TOKEN_SPAN = .321
 
@@ -103,14 +103,26 @@ def _attach_untimed(pending, out, right, ownership, spans):
         raise ValueError('non-monotonic speech alignment')
     left = out[-1] if out else None
     start, end = pending[0]['start'], pending[-1]['end']
+    # Negative gaps cannot be used to bypass the distance check. Use the
+    # same overlap tolerance as cue_rows and never cross a whole neighbor.
+    if ((left and (start < left['start'] - .001 or start < left['end'] - .16))
+            or (right and (end > right['end'] + .001 or end > right['start'] + .16))):
+        raise ValueError('non-monotonic speech alignment')
     # A short, independently detected utterance can consist entirely of tokens
     # without duration. Use its real VAD interval once, never invent word times.
-    if (ownership and end - start <= MAX_TOKEN_SPAN
-            and (not left or start - left['end'] > MAX_TOKEN_GAP)
-            and (not right or right['start'] - end > MAX_TOKEN_GAP)):
+    if ownership and end - start <= MAX_TOKEN_SPAN:
         for a, b in spans:
-            if (ownership[0] <= a <= start <= end < b <= ownership[1] and .001 <= b - a <= 1
+            if not (ownership[0] <= a <= start <= end < b <= ownership[1]
                     and (not left or a >= left['end']) and (not right or b <= right['start'])):
+                continue
+            # A leading token can be stamped at the very end of the first
+            # utterance. Only use the remaining voiced tail, never stretch it
+            # to the next utterance or backwards across the rest of this one.
+            if (not left and right and a == ownership[0] and 1 < b - a <= 2
+                    and .001 <= b - start <= MAX_TOKEN_GAP and right['start'] - end > MAX_TOKEN_GAP
+                    and any(b < c <= right['start'] < d for c, d in spans)):
+                a = start
+            if .001 <= b - a <= 1:
                 out.append(dict(start=a, end=b, text=''.join(t['text'] for t in pending), timing='vad'))
                 return
 
@@ -125,8 +137,8 @@ def _attach_untimed(pending, out, right, ownership, spans):
     before, after = pending[:split], pending[split:]
     if ((before and before[-1]['end'] - left['end'] > MAX_TOKEN_GAP)
             or (after and (not right or right['start'] - after[0]['start'] > MAX_TOKEN_GAP))
-            or (right and any(group and group[-1]['end'] - group[0]['start'] > MAX_TOKEN_SPAN
-                              for group in (before, after)))):
+            or any(group and group[-1]['end'] - group[0]['start'] > MAX_TOKEN_SPAN
+                   for group in (before, after))):
         raise ValueError('unplaceable zero-duration words' if right else 'unplaceable final words')
     if before:
         left['text'] += ''.join(w['text'] for w in before)
@@ -167,10 +179,14 @@ def restore_aligned_text(text, items, offset, ownership=None, spans=()):
     # Validate the entire transcript first. Assign ownership before any merge:
     # context words cannot pull a neighboring token across the window boundary.
     out, pending = [], []
+    if ownership:
+        first, limit = (round(t * RATE) for t in ownership)
     for word in words:
         untimed = word['end'] - word['start'] < .001
         anchor = word['start'] if untimed else (word['start'] + word['end']) / 2
-        if ownership and not ownership[0] <= anchor < ownership[1]:
+        # Different context offsets can represent the same boundary sample
+        # with different floats. Assign it exactly once on the source clock.
+        if ownership and not first <= round(anchor * RATE) < limit:
             continue
         if untimed:
             pending.append(word)
@@ -369,7 +385,7 @@ def run(request):
         for i, (window, text) in enumerate(zip(windows, texts)):
             if not text:
                 continue
-            path = cache / f'words-v3-{i:05}.json'
+            path = cache / f'words-v4-{i:05}.json'
             if path.exists():
                 aligned = json.loads(path.read_text())
             else:
@@ -386,9 +402,8 @@ def run(request):
                                                (window['start'], window['end']), spans)
                 atomic_json(path, aligned)
             for w in aligned:
-                center = (w['start'] + w['end']) / 2
-                if not window['start'] <= center < window['end']:
-                    continue
+                # Membership was decided before joining tokens. Do not reassign
+                # them based on the midpoint of the combined phrase.
                 if w['start'] < 0 or w['end'] > duration + .08 or w['end'] - w['start'] > 2:
                     raise ValueError('alignment outside original audio bounds')
                 w = {**w, '_window': i, '_raw_start': w['start'], '_raw_end': w['end']}

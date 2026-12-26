@@ -104,6 +104,22 @@ class SpeechTiming(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.restore_aligned_text('甲乙', [items[0], dict(text='乙', start=.80, end=.80)], 0)
 
+    def test_same_boundary_sample_in_two_different_offsets_has_one_owner(self):
+        left, right = engine.speech_windows([[.16, 48]], 50)
+        rows = []
+        for window, a, b in ((left, 23.92, 24.4), (right, .4, .88)):
+            words = engine.restore_aligned_text('甲', [dict(text='甲', start=a, end=b)],
+                window['left'], (window['start'],window['end']))
+            rows.append([word['text'] for word in words])
+        self.assertEqual(rows, [[], ['甲']])
+
+    def test_negative_gap_cannot_absorb_a_reversed_token(self):
+        for times in (((4,4.3),(.3,.3),(5,5.5)), ((.3,.7),(6.1,6.1),(1,1.4)),
+                      ((6,6),(2,3)), ((1,1.5),(0,0))):
+            with self.subTest(times=times), self.assertRaisesRegex(ValueError, 'non-monotonic'):
+                engine.restore_aligned_text('字'*len(times),
+                    [dict(text='字', start=a, end=b) for a,b in times], 0)
+
     def test_isolated_short_utterance_uses_only_a_real_vad_span(self):
         items = [dict(text='甲', start=0, end=.8), dict(text='乙', start=.8, end=.8),
                  dict(text='丙', start=.88, end=.88)]
@@ -114,7 +130,23 @@ class SpeechTiming(unittest.TestCase):
             with self.subTest(spans=spans), self.assertRaises(ValueError):
                 engine.restore_aligned_text('甲乙丙。', items, 10, bounds, spans)
 
+    def test_leading_tail_has_an_anchor_and_two_distinct_utterances(self):
+        items = [dict(text='甲', start=1.12, end=1.12), dict(text='乙', start=1.76, end=2)]
+        out = engine.restore_aligned_text('甲。乙', items, 0, (0, 3), [(0, 1.488), (1.664, 3)])
+        self.assertEqual(out, [dict(start=1.12, end=1.488, text='甲。', timing='vad'), items[1]])
+        for spans in ([(0, 1.488)], [(0, 1.64), (1.7, 3)], [(0, 1.85)], [(.1, 1.48), (1.7, 3)]):
+            with self.subTest(spans=spans), self.assertRaises(ValueError):
+                engine.restore_aligned_text('甲。乙', items, 0, (0, 3), spans)
+
     def test_no_vad_fallback_across_existing_words_or_over_a_pause(self):
+        items = [dict(text='甲', start=.08, end=.24), dict(text='乙', start=.24, end=.24),
+                 dict(text='丙', start=.64, end=.64)]
+        with self.assertRaises(ValueError):
+            engine.restore_aligned_text('甲乙丙', items, 0, (0, .8))
+        words = engine.restore_aligned_text('甲丙', [items[0], items[2]], 0, (0, .8),
+                                             [(.08, .28), (.56, .76)])
+        self.assertEqual(words[0]['end'], .24)
+        self.assertEqual(words[1], dict(text='丙', start=.56, end=.76, timing='vad'))
         with self.assertRaises(ValueError):
             engine.restore_aligned_text('甲乙丙', [dict(text='甲', start=0, end=.3),
                 dict(text='乙', start=.9, end=.9), dict(text='丙', start=1.5, end=2)],
