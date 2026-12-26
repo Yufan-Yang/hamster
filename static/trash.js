@@ -2,6 +2,17 @@ function newTrashView() {
   return {items: [], total: 0, hasMore: false, canScan: false, loading: false, busy: false, error: '',
     selected: new Set(), confirm: [], preview: '', receipt: '', progress: ''};
 }
+function dismissTrashStep() {
+  if (trashView.busy || trashView.loading) return false;
+  if (trashView.confirm.length) { cancelDeleteTrash(); return true; }
+  if (!trashView.selected.size) return false;
+  const first = $('#trashList').querySelector?.('[data-select]:checked');
+  trashView.selected.clear();
+  for (const input of $('#trashList').querySelectorAll?.('[data-select]') || []) input.checked = false;
+  updateTrashSelection();
+  first?.focus({preventScroll:true});
+  return true;
+}
 let trashView = newTrashView(), trashEpoch = 0, trashLoadEpoch = 0;
 const trashRequests = new Set();
 function trashToken() { return {epoch: trashEpoch, owner: storageOwner}; }
@@ -40,7 +51,10 @@ function suspendTrash() {
 function resetTrash() { suspendTrash(); trashView = newTrashView(); $('#trashSheet').hidden = true; renderTrash(); }
 async function openTrash() {
   hide($('#accountSheet')); suspendTrash(); trashView = newTrashView();
-  revealLayer($('#trashSheet')); await loadTrash();
+  revealLayer($('#trashSheet'));
+  const panel = $('#trashSheet').querySelector?.('.trash-sheet');
+  if (panel) panel.scrollTop = 0;
+  await loadTrash();
 }
 async function loadTrash() {
   if (trashView.busy) return;
@@ -93,12 +107,23 @@ function askDeleteTrash(id) {
   const items = trashView.items.filter(item => id === 'all' ||
     (id === 'selected' ? trashView.selected.has(item.id) : String(item.id) === String(id)));
   if (!items.length) return;
+  trashView.returnTo = id;
+  trashView.returnTop = $('#trashSheet').querySelector?.('.trash-sheet')?.scrollTop || 0;
   trashView.confirm = items.map(item => item.id);
   const pending = previewTrash(trashView.confirm);
   $('#trashConfirm').scrollIntoView({block: 'nearest'}); $('#trashCancel').focus();
   return pending;
 }
-function cancelDeleteTrash() { if (!trashView.busy) { trashView.confirm = []; renderTrash(); } }
+function cancelDeleteTrash() {
+  if (trashView.busy) return;
+  const id = trashView.returnTo;
+  trashView.confirm = []; trashView.preview = ''; renderTrash();
+  const panel = $('#trashSheet').querySelector?.('.trash-sheet');
+  if (panel) panel.scrollTop = trashView.returnTop || 0;
+  const target = id === 'selected' ? $('#trashSelected') : id === 'all' ? $('#trashEmpty')
+    : $('#trashList').querySelector?.('[data-delete="'+ Number(id) +'"]');
+  target?.focus({preventScroll:true});
+}
 async function restoreTrash(id) {
   if (trashView.busy || trashView.loading) return;
   const token = trashToken(); trashView.busy = true; trashView.error = ''; renderTrash();
@@ -155,6 +180,17 @@ function updateTrashSelection() {
   button.hidden = !trashView.selected.size;
   button.disabled = trashView.busy || trashView.loading;
   button.textContent = `预览所选（${trashView.selected.size}）`;
+  if (typeof document !== 'undefined') {
+    let cancel = $('#trashClearSelection');
+    if (!cancel) {
+      cancel = document.createElement('button');
+      cancel.id = 'trashClearSelection'; cancel.type = 'button'; cancel.className = 'link';
+      cancel.textContent = '取消选择'; cancel.onclick = dismissTrashStep;
+      button.after(cancel);
+    }
+    cancel.hidden = button.hidden || !!trashView.confirm.length;
+    cancel.disabled = button.disabled;
+  }
 }
 function renderTrash() {
   const v = trashView, busy = v.busy || v.loading;

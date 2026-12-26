@@ -271,7 +271,19 @@
                   display: grid; place-items: center; font-size: 24px; color: var(--faint); }
   .subrow .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .subrow .body { flex: 1; min-width: 0; }
-  .subrow .name { font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; cursor: pointer; }
+  .subrow .name { font: inherit; font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; cursor: pointer; text-align: left; padding: 0; border: 0; background: transparent; color: inherit; }
+  .subrow .name:hover { text-decoration: underline; }
+  .subs .subadd { align-items:center; }
+  .subs .subadd input, .subs .subadd .btn { min-height:44px; }
+  .subs .sub-tools { display:flex; flex-wrap:wrap; gap:0 14px; align-items:center; }
+  .sub-tools .link { min-height:44px; }
+  .sub-tools #sourceInbox { margin-left:auto; }
+  .sub-tools .sub { flex-basis:100%; }
+  .sheet-title { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .sheet-title h2 { margin:0; flex:1; }
+  .sheet-title button { min-height:44px; }
+  body:has(.sheet-bg:not([hidden])) { overflow:hidden; }
+  .sheet { overscroll-behavior:contain; }
   .subrow .plat { font-size: 12px; border: 2px solid var(--ink); padding: 0 4px; margin-left: 8px; vertical-align: middle; }
   .subrow .plat.bilibili { background: #fb7299; color: #fff; border-color: var(--ink); }
   .subrow .plat.youtube { background: var(--accent); color: #fff; }
@@ -702,7 +714,7 @@ a.link {display: inline-block; max-width: 100%;}
   }
 </style>
 <!-- Older offline workers kept the individual sheets under unversioned URLs. -->
-<link rel="stylesheet" href="/static/sections.css?v=20261226-2"
+<link rel="stylesheet" href="/static/sections.css?v=20261226-nav1"
   data-fallback="live crawl trash saved_search sources ai_activity player_series library_views transfers personal_collections library_updates goals steward playback_assist learning_map"
   onerror="this.onerror = null;
     for (const name of this.dataset.fallback.split(' ')) {
@@ -939,6 +951,12 @@ a.link {display: inline-block; max-width: 100%;}
   #mobileActions #headerActions button { background:transparent; border:0; box-shadow:none; color:var(--ink); flex:1; }
   #libraryTools .care-status { padding:0 10px; font:13px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
   #libraryTools .care-status .link { font-size:13px; padding:0; }
+  #libraryTools .care-status .link { line-height:1.5; text-wrap:balance; }
+  @media(max-width:1023px) {
+    .workspace-controls:has(#librarySubs[aria-pressed=true]):has(#organize[hidden]) .workspace-heading {
+      position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+    }
+  }
   #libraryTools section:has(.care-status:not([hidden])) > .steward-link { display:none; }
   #continue .contitle { margin:6px 0 10px; font:650 18px/1.5 system-ui,sans-serif; }
   #controw .info { padding-bottom:0; }
@@ -1270,7 +1288,7 @@ a.link {display: inline-block; max-width: 100%;}
 <!-- add -->
 <div class="sheet-bg" id="addSheet" hidden onclick="if (event.target === this) hide(this)">
   <div class="sheet">
-    <h2>添加下载</h2>
+    <div class="sheet-title"><h2>添加下载</h2><button class="link" type="button" onclick="hide($('#addSheet'))">关闭</button></div>
     <div class="drop">把链接、网页、磁力或 .torrent 拖到页面任意位置<br>或粘贴到下面（可以一次多个）<br>B站 UP 主空间、YouTube 频道链接会自动「追更」</div>
     <form id="addForm">
       <input type="text" id="addText" placeholder="https://… 或 magnet:?…" autocomplete="off">
@@ -1298,9 +1316,10 @@ a.link {display: inline-block; max-width: 100%;}
 <!-- account -->
 <div class="sheet-bg" id="askSheet" hidden onclick="if (event.target === this) hide(this)">
   <div class="sheet wide-sheet">
-    <div class="row" style="justify-content:space-between;margin-bottom:12px">
-      <h2 style="margin:0">问拾光</h2>
+    <div class="sheet-title">
+      <h2>问拾光</h2>
       <button class="link" id="goalEntry" type="button">交给拾光 →</button>
+      <button class="link" type="button" onclick="hide($('#askSheet'))">关闭</button>
     </div>
     <form class="row" onsubmit="ask(event)" style="margin-bottom:10px">
       <input type="text" id="askText" placeholder="比如：小王怎么看霍尔木兹海峡？" autocomplete="off" style="margin:0;flex:3">
@@ -1480,6 +1499,8 @@ const ACTIVE = ["queued", "downloading", "processing"];
 let state = {jobs: [], user: null, admin: false}, query = "", chip = "all", watching = null, deviceFilter = null, castTimer = null, casting = null, castVolumeTimer = null;
 let castQueue = Promise.resolve();
 let watchReturnContext = null, watchParentUrl = null;
+const relatedTrail = [];
+let subFilter = '';
 let selecting = false, selected = new Set(), shown = [], cardHtml = [], lastBody = "";
 let workspaceLoaded = false, workspaceLoading = false, workspaceSlow = false, workspaceError = "";
 let videoSort = lsGet("videoSort", "added");
@@ -1530,6 +1551,8 @@ function setStorageOwner(owner) {
   if (rd.id) rdClose(true, true);
   $('#rdFlow').replaceChildren(); $('#rdPdf').replaceChildren();
   watchReturnContext = null; watchParentUrl = null;
+  relatedTrail.length = 0;
+  subFilter = '';
   $('#watchOrigin').textContent = '';
   watching = null; casting = null; clearTimeout(castTimer);
   $('#watchBody').replaceChildren();
@@ -1550,7 +1573,7 @@ function setStorageOwner(owner) {
   cancelLearningPlan(); $('#learningGoal').value = ''; $('#learningError').hidden = true;
   $('#askText').value = ''; $('#noteWhen').value = ''; whenChanged(); $('#bookUp').innerHTML = ''; pickFor = replacing = null;
   $('#lightbox').hidden = true; lb.list = []; $('#lightbox').querySelectorAll('img,video').forEach(el => el.removeAttribute('src'));
-  saving = false; $('#noteGo').disabled = false; $('#upState').textContent = '';
+  saving = false; noteAttempt = null; $('#noteGo').disabled = false; $('#upState').textContent = '';
   privacyToken = null; selected.clear(); selecting = false; lastBody = ''; cardHtml = [];
   updatePrivacySelectionVisibility();
   state = {jobs: [], user: null, admin: false}; shown = [];
@@ -1579,6 +1602,7 @@ function revealLayer(el) {
 function hide(el, after, instant = false) {
   if (el?.id === "transferSheet" && typeof closeTransfers === "function") {closeTransfers();return;}
   if (el?.id === "learningMapSheet" && typeof resetLearningMap === 'function') { resetLearningMap(); return; }
+  if (el?.report) el.report.abort();
   if (el?.id === "learningSheet") cancelLearningPlan();
   if (el?.id === "biliLoginSheet") stopBiliLogin();
   if (el?.id === "crawlSheet" && typeof suspendCrawl === 'function') suspendCrawl();
@@ -1842,7 +1866,8 @@ function syncSearchControl() {
   search.disabled = live;
   if (live) search.value = ""; else if (wasDisabled) search.value = query;
   search.placeholder = live ? (state.features?.live_archive_only ? "查看历史录播" : "直播切片请使用下方的主播、状态筛选") : chip === "notes" ? "搜索随记（文字和语音里说的话）…" : chip === "books" ? "搜索书名、作者、书里的文字…" : "搜索标题、简介、标签、字幕…";
-  search.setAttribute("aria-label", live ? (state.features?.live_archive_only ? "查看历史录播" : "直播切片使用工作台内筛选") : chip === "notes" ? "搜索随记" : chip === "books" ? "搜索书架" : "搜索片库");
+  if (chip === 'subs') search.placeholder = '搜创作者、平台';
+  search.setAttribute("aria-label", live ? (state.features?.live_archive_only ? "查看历史录播" : "直播切片使用工作台内筛选") : chip === "subs" ? "筛选追更" : chip === "notes" ? "搜索随记" : chip === "books" ? "搜索书架" : "搜索片库");
   if (typeof syncMainSearchControls === 'function') syncMainSearchControls();
 }
 function renderWorkspaceStatus() {
@@ -1864,6 +1889,17 @@ function setChip(k) {
   if (k.startsWith("sub:") && chip === k) k = "subs";  // click the uploader chip again: back to the list
   const isCat = x => !!(FOLDERS[x] || LIBS[x]);
   const refetch = k.startsWith("sub:") || chip.startsWith("sub:") || k === "notes" || k === "books" || chip === "books" || k === "live" || chip === "live" || isCat(k) || isCat(chip) || !!query;
+  if (chip === 'subs' || k === 'subs') {
+    query = ''; subFilter = '';
+    if (typeof invalidateMainSearch === 'function') invalidateMainSearch();
+  }
+  if (chip !== k) {
+    if (typeof watchOpenEpoch !== 'undefined') ++watchOpenEpoch;
+    if (typeof readerOpenEpoch !== 'undefined' && !rd.id) ++readerOpenEpoch;
+    if (typeof selecting !== 'undefined' && selecting) {
+      selecting = false; selected.clear(); $('#manageBtn').textContent = '批量管理';
+    }
+  }
   clearTimeout(searchTimer); $("#search").value = query;
   chip = k; pageLimit = 30; saveNavigation(true); render();
   updateSearchOptions();
@@ -2271,7 +2307,7 @@ async function refreshNow(options = {}) {
     if (!state.jobs.length && chip !== "books" && !wentOffline) {
       wentOffline = true;
       await refreshCacheIndex();
-      if (cacheIndex.size) { setChip("books"); toast("连不上 Pi：显示这台设备上缓存的书"); schedule(); return; }
+      if (cacheIndex.size) { setChip("books"); toast("连接不上拾光服务：显示这台设备上缓存的书"); schedule(); return; }
     }
     render();
   } finally {
@@ -2461,7 +2497,7 @@ function subRow(s) {
   return `<div class="px subrow" data-source-sub="${s.id}" style="padding:12px 14px">
     <div class="face">${s.avatar ? `<img src="/subavatar/${s.id}" alt="" loading="lazy">` : "▶"}</div>
     <div class="body">
-      <div class="name" onclick="setChip('sub:${s.id}')">${esc(s.name)}<span class="plat ${esc(s.platform)}">${PLAT[s.platform] || esc(s.platform)}</span></div>
+      <button class="name" type="button" onclick="setChip('sub:${s.id}')">${esc(s.name)}<span class="plat ${esc(s.platform)}">${PLAT[s.platform] || esc(s.platform)}</span></button>
       <div class="sub">${esc(counts)}${s.owner_label ? " · @" + esc(s.owner_label) : ""}</div>
       <div data-sub-schedule="${s.id}">${subSchedule(s)}</div>
       ${s.filter ? `<div class="sub flt"><b>筛选</b> 只缓存${esc(fltText(s.filter))}的视频</div>` : ""}
@@ -2506,6 +2542,21 @@ async function openJob(id, part, t) {
   hide($("#askSheet"));
   return openWatch(id, part, t || 0.01);
 }
+function filterSubscriptions() {
+  const term = subFilter = $('#search').value.trim().toLowerCase();
+  const hits = new Set((state.subs || []).filter(s => !term ||
+    [s.name, s.platform, PLAT[s.platform], s.owner_label].some(value => String(value || '').toLowerCase().includes(term)))
+    .map(s => String(s.id)));
+  for (const row of document.querySelectorAll('#subs [data-source-sub]')) {
+    row.hidden = !hits.has(row.dataset.sourceSub) && !row.contains($('#fed'));
+  }
+  const message = $('#subMatches');
+  if (!message) return;
+  message.hidden = !term;
+  message.textContent = hits.size ? `找到 ${hits.size} 位创作者` : '没有匹配的创作者，试试其他名称或平台。';
+  const digest = $('#subs .digest');
+  if (digest) digest.hidden = !!term;
+}
 function renderSubs(force) {
   if (fltOpen !== null && fltOpen !== "new" && !(state.subs || []).some(x => x.id === fltOpen)) fltOpen = fltDraft = null;
   // an open filter editor holds what's being typed: the list waits until it's closed
@@ -2521,19 +2572,27 @@ function renderSubs(force) {
   }
   const list = state.subs || [];
   const html = `<form class="subadd" onsubmit="addSub(event)">
-      <input type="text" id="subUrl" placeholder="B站 UP 主空间 / YouTube 频道链接" autocomplete="off">
-      <button class="btn">追更</button>
+      <input type="text" id="subUrl" aria-label="B站空间或 YouTube 频道链接" placeholder="B站空间或 YouTube 频道链接" autocomplete="off" required>
+      <button class="btn">添加追更</button>
     </form>
     ${fltOpen === "new" ? fedBox() : ""}
-    <div class="sub">追更中的来源${every(state.sub_interval || 604800)}检查一次新视频，有新的就自动下载。取消追更不会删除已经下载的视频。${fltOpen === "new" ? "" :
-      ` <button class="link" type="button" onclick="openFilter('new')">追更时加筛选条件</button>`}</div>
+    <div class="sub-tools">
+      <span class="sub">${every(state.sub_interval || 604800)}检查更新，自动下载符合条件的视频。</span>
+      ${fltOpen === 'new' ? '' : `<button class="link" type="button" onclick="openFilter('new')">设置下载条件</button>`}
+      <button type="button" class="link" id="sourceInbox" onclick="openSources()">来源与新内容</button>
+      <span class="sub" id="subMatches" role="status" hidden></span>
+    </div>
     ${list.length ? digestCard() : ""}
     ${list.map(subRow).join("") || '<div class="empty" style="padding:40px 0">还没有追更的 UP 主</div>'}`;
   const el = $("#subs");
-  if (el.dataset.html === html) return;
+  if (el.dataset.html === html) {
+    if (typeof subFilter !== 'undefined' && el.id === 'subs') filterSubscriptions();
+    return;
+  }
   const typed = $("#subUrl") ? $("#subUrl").value : "", focused = document.activeElement && document.activeElement.id === "subUrl";
   el.innerHTML = html; el.dataset.html = html;
   $("#subUrl").value = typed; if (focused) $("#subUrl").focus();
+  if (typeof subFilter !== 'undefined' && subFilter) filterSubscriptions();
 }
 async function addSub(e) {
   e.preventDefault();
@@ -2717,31 +2776,32 @@ function noteSourceLabel(source) {
   return source.page != null ? `第 ${source.page + 1} 页` : `第 ${source.chapter + 1} 章`;
 }
 async function openNoteSource(id) {
-  const owner = storageOwner;
+  const owner = storageOwner, privacy = privateViewEpoch, epoch = notesEpoch, origin = chip, text = query;
+  const current = () => owner === storageOwner && privacy === privateViewEpoch && epoch === notesEpoch && origin === chip && text === query;
   try {
     const response = await fetch(`/api/notes/${id}/source`, {cache: "no-store"});
     if (!response.ok) throw Error();
     const {source} = await response.json();
-    if (owner !== storageOwner || !source) return;
+    if (!current() || !source) return;
     if (source.kind === "film") return openWatch(source.id, source.part, source.seconds);
     if (source.kind === "book") {
       const place = source.page != null ? {page: source.page} : {ch: source.chapter};
       return openReader(source.id, {pos: {...place, f: source.fraction}, sourceVersion: source.version});
     }
   } catch {
-    if (owner === storageOwner) toast("这个出处已不可用");
+    if (current()) toast("这个出处已不可用");
   }
 }
-function noteCard(n) {
+function noteCard(n, anniversary = false) {
   const editing = editingNote === n.id;
   const text = editing ? `<input type="datetime-local" class="when" id="when${n.id}" value="${localInput(n.created)}"><textarea id="edit${n.id}">${esc(n.text)}</textarea>`
     : n.text ? `<div class="ntext">${noteHtml(n.text, n.marks)}</div>` : "";
   const acts = editing
     ? `<button class="link" onclick="saveEdit(${n.id})">保存</button><button class="link" onclick="editNote(null)">取消</button>
        <button class="link" onclick="pickNoteFiles('image/*,video/*,audio/*', ${n.id})">＋ 加照片/视频/语音</button>`
-    : `<button class="link" onclick="editNote(${n.id})">编辑</button>
+    : `<button class="link" onclick="editNote(${n.id}, this)">编辑</button>
        <button class="link" style="color:var(--accent)" onclick="deleteNote(${n.id})">删除</button>`;
-  return `<div class="px note" id="note${n.id}">
+  return `<div class="px note" id="${anniversary ? 'anniversary' : 'note'}${n.id}">
     <div class="ntime"><span>${hhmm(n.created)}${n.place ? " · " + esc(n.place) : ""}${n.device ? " · " + esc(n.device.replace(/^📱\s*/, "")) : ""}</span></div>
     ${text}${n.source && !editing ? `<div class="nacts"><button class="link" onclick="openNoteSource(${n.id})">回到出处 · ${esc(n.source.title)} · ${esc(noteSourceLabel(n.source))}</button></div>` : ""}
     ${n.match ? `<div class="nsay">${noteWhere(n)}</div>` : ""}${noteMedia(n)}
@@ -2778,7 +2838,7 @@ function renderNotes() {
         <button class="link" onclick="recapNow()">重新回顾最近 7 天</button></div>`
       : notesState.notes.length >= 3 ? `<p class="hint"><button class="link" onclick="recapNow()">让 AI 回顾一下最近 7 天</button></p>` : "";
     const top = recap + (otd.length ? `<div class="px otd"><div class="otdh">那年今天</div>${otd.map(n =>
-        `<div class="nday"><b>${new Date(n.created * 1000).getFullYear()} 年 · ${new Date().getFullYear() - new Date(n.created * 1000).getFullYear()} 年前</b></div>${noteCard(n)}`).join("")}</div>` : "")
+        `<div class="nday"><b>${new Date(n.created * 1000).getFullYear()} 年 · ${new Date().getFullYear() - new Date(n.created * 1000).getFullYear()} 年前</b></div>${noteCard(n, true)}`).join("")}</div>` : "")
       + (places.length ? `<div class="places"><span class="sub">地点</span>${places.map(([p, c]) =>
         `<button class="chip" onclick="searchNotes(${esc(JSON.stringify(p))})">${esc(p)} ${c}</button>`).join("")}</div>` : "");
     html = top + html;
@@ -2966,30 +3026,52 @@ async function shrink(file) {
     return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", {type: "image/jpeg"}) : file;
   } catch (e) { return file; }
 }
-let saving = false;
+let saving = false, noteAttempt = null;
+function noteSubmissionKey() {
+  // The LAN HTTP origin has getRandomValues but may not expose randomUUID.
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (b, i) => ([4,6,8,10].includes(i) ? '-' : '') + b.toString(16).padStart(2,'0')).join('');
+}
 async function saveNote() {
   const owner = storageOwner;
   if (saving) return;
   if (recorder) { toast("先停止录音"); return; }
   const text = $("#noteText").value.trim();
   if (!text && !noteFiles.length) { $("#noteText").focus(); return; }
+  // A lost reply is safe to retry with the same key. New text, time, files
+  // or account always start a separate submission.
+  const created = $("#noteWhen").value, attachments = [...noteFiles];
+  if (!noteAttempt || noteAttempt.owner !== owner || noteAttempt.text !== text ||
+      noteAttempt.created !== created || noteAttempt.attachments.length !== attachments.length ||
+      attachments.some((a,i) => a !== noteAttempt.attachments[i])) {
+    noteAttempt = {owner,text,created,attachments,key:state.features?.note_idempotency ? noteSubmissionKey() : null};
+  }
+  const attempt = noteAttempt;
   saving = true; $("#noteGo").disabled = true;
   const f = new FormData(); f.append("text", text);
-  if ($("#noteWhen").value) f.append("created", new Date($("#noteWhen").value).getTime() / 1000);
-  for (const a of noteFiles) f.append("media", a.kind === "image" ? await shrink(a.file) : a.file, a.file.name);
+  if (created) f.append("created", new Date(created).getTime() / 1000);
+  for (const a of attachments) f.append("media", a.kind === "image" ? await shrink(a.file) : a.file, a.file.name);
   const xhr = new XMLHttpRequest();
-  if (owner !== storageOwner) return;
-  xhr.open("POST", "/api/notes");
+  if (owner !== storageOwner || attempt !== noteAttempt) return;
+  xhr.open("POST", attempt.key ? "/api/notes/submit" : "/api/notes");
+  if (attempt.key) xhr.setRequestHeader('Idempotency-Key',attempt.key);
   xhr.setRequestHeader("X-Storage-Owner", encodeURI(owner));
   if (privacyToken) xhr.setRequestHeader("X-Privacy-Token", privacyToken);
-  xhr.upload.onprogress = e => { if (e.lengthComputable && noteFiles.length) $("#upState").textContent = `上传中 ${Math.floor(e.loaded / e.total * 100)}%`; };
-  xhr.onload = xhr.onerror = () => {
-    if (owner !== storageOwner) return;
+  xhr.upload.onprogress = e => { if (attempt === noteAttempt && e.lengthComputable && attachments.length) $("#upState").textContent = `上传中 ${Math.floor(e.loaded / e.total * 100)}%`; };
+  xhr.onload = xhr.onerror = xhr.onabort = () => {
+    if (owner !== storageOwner || attempt !== noteAttempt) return;
     saving = false; $("#noteGo").disabled = false; $("#upState").textContent = "";
-    if (xhr.status !== 200) { toast(xhr.status === 413 ? "文件太大了" : "没记上，再试一次"); return; }
-    $("#noteText").value = ""; try { localStorage.removeItem(privateKey("noteDraft")); } catch (e) {}
-    $("#noteWhen").value = ""; whenChanged();
-    noteFiles.forEach(a => URL.revokeObjectURL(a.url)); noteFiles = []; renderAtt();
+    if (xhr.status !== 200) { toast(xhr.status === 413 ? "文件太大了" : "没收到保存确认，草稿已保留"); return; }
+    noteAttempt = null;
+    if ($("#noteText").value.trim() === text) {
+      $("#noteText").value = ""; try { localStorage.removeItem(privateKey("noteDraft")); } catch (e) {}
+    }
+    if ($("#noteWhen").value === created) { $("#noteWhen").value = ""; whenChanged(); }
+    for (const a of attachments) URL.revokeObjectURL(a.url);
+    noteFiles = noteFiles.filter(a => !attachments.includes(a)); renderAtt();
     toast("记下了"); notesBody = ""; lastBody = ""; refresh();
   };
   xhr.send(f);
@@ -3025,13 +3107,15 @@ async function toggleRec() {
 }
 
 // editing / deleting
-function editNote(id) {
+function editNote(id, trigger) {
+  const anniversary = !!trigger?.closest('.otd');
   editingNote = null; $("#noteList").dataset.html = ""; renderNotes();
   if (id) {
+    const n = (anniversary ? notesState.onthisday || [] : notesState.notes).find(x => x.id === id);
+    const el = document.getElementById((anniversary ? 'anniversary' : 'note') + id);
+    if (!el || !n) { toast('随记已更新，请重新选择'); return; }
     editingNote = id;
-    const n = notesState.notes.find(x => x.id === id);
-    const el = [...$("#noteList").querySelectorAll(".note")][notesState.notes.indexOf(n)];
-    el.outerHTML = noteCard(n);
+    el.outerHTML = noteCard(n, anniversary);
     const ta = $("#edit" + id); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
   }
 }
@@ -3289,10 +3373,10 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
       if (!item) {toast('这个视频不见了');return;}
       if (searchContext) item = {...item, hits: searchContext.hits, match: searchContext.match, match_where: searchContext.match_where};
       const index = state.jobs.findIndex(j => j.id === id);
-      if (state.pagination_mode === 'cursor' && useLibraryCursor()) {
-        const previous = index < 0 ? null : state.jobs[index];
-        item = {...item,page_item:!!previous?.page_item,resume_only:previous ? previous.resume_only : true,
-                ...(previous?.series_summary ? {series_summary:previous.series_summary} : {})};
+      const previous = state.jobs[index];
+      if (!previous) item = {...item, page_item:false, resume_only:true};
+      else for (const key of ['page_item','resume_only','series_summary','hits','match','match_where']) {
+        if (Object.hasOwn(previous, key)) item[key] = previous[key];
       }
       if (index < 0) state.jobs.push(item); else state.jobs[index] = item;
     } catch(e) {if (stillCurrent()) toast('视频详情加载失败，请重试');return;}
@@ -3562,7 +3646,30 @@ async function loadSimilar(id) {
     return `转写文本重合 · 本片 ${e.count}/${e.current}（${pct(x.mine)}），对方 ${e.count}/${e.other}（${pct(x.theirs)}）<br>忽略标点和空格，每连续 6 个字符算一组，去重后比较。重合比例不代表视频时长。<br>相同文本示例 · ${e.examples.map(esc).join("、")}`;
   };
   box.innerHTML = `<div class="similar"><div class="psec">相似线索</div>${r.similar.filter(x => x.evidence).map(x =>
-    `<div><a href="#" onclick="openJob(${x.job}); return false">${esc(x.title)}</a><br><span class="sub">${how(x)}</span></div>`).join("")}</div>`;
+    `<div><a href="#" onclick="openRelated(${x.job}); return false">${esc(x.title)}</a><br><span class="sub">${how(x)}</span></div>`).join("")}</div>`;
+}
+// Only intentional detours get a return point. Changing parts or autoplay stays in place.
+async function openRelated(id) {
+  if (!watching || id === watching.id) return;
+  const media = $('#stage video, #stage audio');
+  const source = {id:watching.id, part:watching.part, time:media?.currentTime || 0,
+    paused:media?.paused, top:$('#watch').scrollTop, owner:storageOwner, privacy:privateViewEpoch};
+  const opening = openJob(id), epoch = watchOpenEpoch;
+  await opening;
+  if (epoch !== watchOpenEpoch || watching?.id !== id || storageOwner !== source.owner || privateViewEpoch !== source.privacy) return;
+  relatedTrail.push(source);
+  $('#watchOrigin').textContent = '上一条视频';
+}
+async function returnToRelated(source) {
+  const from = watching;
+  const opening = openWatch(source.id, source.part, source.time), epoch = watchOpenEpoch;
+  await opening;
+  if (epoch !== watchOpenEpoch || !watching || source.owner !== storageOwner || source.privacy !== privateViewEpoch) return;
+  if (watching === from) { closeWatch(); return; }
+  if (watching.id !== source.id || watching.part !== source.part) return;
+  const media = $('#stage video, #stage audio');
+  if (source.paused) media?.pause();
+  $('#watch').scrollTop = source.top;
 }
 // where playback is, for 继续观看 on every device (also sent when the page is left)
 function saveWatch(ended) {
@@ -3733,7 +3840,7 @@ async function findCast(id, part) {
     box.innerHTML = r.devices && r.devices.length
       ? `<div class="answer"><b>选择电视</b><div class="actions">${r.devices.map(d =>
           `<button onclick="startCast(${id},${part},${esc(JSON.stringify(d.id))})">${esc(d.name)}</button>`).join("")}</div></div>`
-      : `<p class="hint">没找到 DLNA 电视。确认电视和树莓派在同一局域网，并在电视设置中打开投屏。<a href="/devices">查看设备状态与恢复投屏</a></p>`;
+      : `<p class="hint">没找到 DLNA 电视。确认电视和拾光主机在同一局域网，并在电视设置中打开投屏。<a href="/devices">查看设备状态与恢复投屏</a></p>`;
   } catch (e) { box.innerHTML = `<p class="err">寻找电视失败</p>`; }
 }
 // Serialize transport commands: a slow start must finish before a chapter seek or the next video.
@@ -3916,6 +4023,7 @@ function clearPrivateWatch(){
   $('#watchBody').replaceChildren();document.body.style.overflow='';if(navigator.mediaSession)navigator.mediaSession.metadata=null;
 }
 function closeWatch() {
+  if (typeof relatedTrail !== 'undefined') relatedTrail.length = 0;
   if (typeof watchParentUrl !== 'undefined') {
     if (watchParentUrl && history.state?.watchLayer) {
       const {watchLayer, ...rest} = history.state;
@@ -3938,6 +4046,7 @@ function closeWatch() {
       const focus = back.focus?.isConnected && back.focus.getClientRects().length ? back.focus : document.querySelector('[data-job="'+back.id+'"] .cover-open');
       focus?.focus({preventScroll:true}); window.scrollTo(0,back.y);
     }
+    if (typeof restorePersonalPlayback === 'function') restorePersonalPlayback();
   }, instant);
 }
 async function act(id, action, close) {
@@ -3949,10 +4058,80 @@ async function act(id, action, close) {
   await refresh();
   if (watching) openWatch(watching.id, watching.part);
 }
-const modalFocus = new WeakMap();
+// A single transient history entry covers the current dialog stack. Never put
+// file names, account information or media IDs in its state. Back dismisses
+// the innermost step, then re-arms the entry if the parent is still visible.
+let overlayUrl = null, undoingOverlay = false, pendingContentLayer = null;
+function topOverlay() {
+  return $('dialog.file-browser[open]') || visibleModals().at(-1) ||
+    $('#lightbox:not([hidden]):not(.closing)') ||
+    (rd.id && $('#rdShade:not([hidden]),#rdPop:not([hidden])'));
+}
+function dismissOverlay(el) {
+  if (el.matches('dialog.file-manager')) {
+    if (!dismissFileStep()) closeFiles();
+  } else if (el.matches('dialog.content-search')) closeContentSearch();
+  else if (el.id === 'lightbox') closeViewer();
+  else if (el.id === 'rdShade') rdClosePanels();
+  else if (el.id === 'rdPop') el.hidden = true;
+  else if (el.id === 'liveModal') lvClose();
+  else if (el.id === 'askSheet' && !$('#goalPanel').hidden) $('#goalEntry').click();
+  else if (el.id === 'accountSheet' && $('#password2')) renderAuth('login', authValues());
+  else if (el.id === 'savedSearchSheet' && savedSearchView.pendingDelete) cancelDeleteSavedSearch();
+  else if (el.id === 'savedSearchSheet' && savedSearchView.form) cancelSavedSearchForm();
+  else if (el.id === 'trashSheet' && window.dismissTrashStep?.()) return;
+  else if (el.id === 'personalCollectionsSheet' && window.dismissPersonalStep?.()) return;
+  else hide(el);
+}
+function syncOverlayHistory() {
+  if (undoingOverlay) return;
+  const top = topOverlay();
+  if (top) {
+    overlayUrl = location.href;
+    if (!history.state?.overlay) history.pushState({...history.state, overlay:true}, '', location.href);
+  } else if (!top && overlayUrl === location.href && history.state?.overlay) {
+    undoingOverlay = true;
+    history.back();
+  }
+}
+// Entering a player or reader directly from a dialog replaces that dialog.
+// A detail request may finish before a pending history.back has fired.
+function writeContentLayer(fields, url, replace = false) {
+  if (undoingOverlay) { pendingContentLayer = {fields,url}; return; }
+  const {overlay, ...state} = history.state || {};
+  overlayUrl = null;
+  history[overlay || replace ? 'replaceState' : 'pushState']({...state, ...fields}, '', url);
+}
+function handleOverlayBack(event) {
+  if (!overlayUrl || history.state?.overlay) return false;
+  const samePage = overlayUrl === location.href;
+  const closing = undoingOverlay, pending = pendingContentLayer;
+  overlayUrl = pendingContentLayer = null;
+  undoingOverlay = false;
+  if (!samePage) return false;
+  event.stopImmediatePropagation();
+  const top = topOverlay();
+  if (!closing && top) dismissOverlay(top);
+  if (pending && (pending.fields.reader ? rd.id === pending.fields.reader : watching)) {
+    writeContentLayer(pending.fields, pending.url);
+  }
+  syncOverlayHistory();
+  return true;
+}
+// A sheet opened from another sheet may precede it in the document (e.g. AI activity).
+const modalFocus = new Map();
+// A tap in WebKit need not focus a button. Remember the actual trigger for
+// dialogs opened in this click, including actions tucked into the mobile menu.
+let openingControl = null;
+document.addEventListener('click', event => {
+  const trigger = event.target.closest('button,a[href],summary');
+  openingControl = trigger;
+  if (trigger) setTimeout(() => { if (openingControl === trigger) openingControl = null; }, 0);
+}, true);
 function restoreSheetFocus(el) {
   const previous = modalFocus.get(el);
   modalFocus.delete(el);
+  el.style.removeProperty('z-index');
   if (!previous?.isConnected) return;
   const top = visibleModals().at(-1);
   if (top && !top.contains(previous)) return;
@@ -3960,17 +4139,23 @@ function restoreSheetFocus(el) {
   const parent = previous.closest('details:not([open])');
   (parent?.querySelector('summary') || previous).focus({preventScroll:true});
 }
-const visibleModals = () => [...document.querySelectorAll('.sheet-bg:not([hidden])')].filter(el => !el.classList.contains('closing'));
+const visibleModals = () => [...modalFocus.keys()].filter(el => el.isConnected && !el.hidden && !el.classList.contains('closing'));
 new MutationObserver(records => {
   for (const change of records) {
     const candidates = change.type === 'childList' ? [...change.addedNodes].filter(n => n.nodeType === 1 && n.matches('.sheet-bg')) : [change.target];
     for (const el of candidates) {
       if (!el.matches('.sheet-bg')) continue;
       if (!el.hidden && !modalFocus.has(el)) {
-        modalFocus.set(el, document.activeElement);
+        const parent = visibleModals().at(-1);
+        if (parent) el.style.zIndex = Math.max(Number(getComputedStyle(el).zIndex), Number(getComputedStyle(parent).zIndex) + 1);
+        modalFocus.set(el, openingControl || document.activeElement);
         const panel = el.querySelector('.sheet') || el; panel.setAttribute('role','dialog'); panel.setAttribute('aria-modal','true');
         const h = panel.querySelector('h2'); if (h) {h.id ||= el.id + 'Title';panel.setAttribute('aria-labelledby',h.id);}
-        queueMicrotask(() => { if (!el.hidden && !el.contains(document.activeElement)) (el.querySelector('[autofocus],input:not([type=hidden]),textarea,button,a[href],select') || panel).focus(); });
+        queueMicrotask(() => {
+          if (visibleModals().at(-1) !== el || el.contains(document.activeElement)) return;
+          panel.tabIndex = -1;
+          (el.querySelector('[autofocus]') || [...el.querySelectorAll('input,textarea,button,a[href],select')].find(node => !node.disabled && node.getClientRects().length) || panel).focus({preventScroll:true});
+        });
       } else if (el.hidden && modalFocus.has(el)) {
         restoreSheetFocus(el);
       }
@@ -3980,8 +4165,24 @@ new MutationObserver(records => {
     }
   }
 }).observe(document.body, {attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
+const overlayTargets = '.sheet-bg,dialog.file-browser,#lightbox,#rdShade,#rdPop';
+new MutationObserver(records => {
+  if (records.some(r => r.type === 'attributes' ? r.target.matches(overlayTargets)
+      : [...r.addedNodes,...r.removedNodes].some(n => n.matches?.(overlayTargets)))) syncOverlayHistory();
+}).observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','open','class']});
+
 document.addEventListener('keydown', e => {
   const modal = visibleModals().at(-1);
+  if (e.isComposing || e.defaultPrevented || document.fullscreenElement) return;
+  if (typeof topOverlay === 'function') {
+    const top = topOverlay();
+    if (top && e.key === 'Escape') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.repeat) dismissOverlay(top);
+      return;
+    }
+    if (top?.matches('dialog')) return;
+  }
   if (modal && e.key === 'Tab') {
     const items = [...modal.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex="0"]')].filter(el => el.getClientRects().length);
     if (!items.length) {e.preventDefault(); return;}
@@ -3990,7 +4191,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key !== 'Escape') return;
   if (modal) {e.preventDefault();e.stopImmediatePropagation();modal.id === 'liveModal' ? lvClose() : hide(modal);}
-  else if (watching && !rd.id && !closeWatchTools()) leaveWatch();
+  else if (watching && !rd.id && !$('#watch').classList.contains('listening-dock') && !closeWatchTools()) leaveWatch();
   else if (selecting && !rd.id) toggleSelect();
 }, true);
 
@@ -4006,6 +4207,7 @@ function updatePrivacySelectionVisibility() {
 }
 function resetPrivateViews() {
   watchReturnContext = null;
+  if (typeof relatedTrail !== 'undefined') relatedTrail.length = 0;
   if (typeof resetPrivateAssets==='function') resetPrivateAssets();
   clearPrivateWatch();
   if (typeof resetLibraryQuery === 'function') resetLibraryQuery();
@@ -4264,7 +4466,7 @@ async function doRemove(ids) {
     if (watching && ids.includes(watching.id)) closeWatch();
     if (selecting) toggleSelect();
     refresh();
-  } catch (e) { if (owner === storageOwner && epoch === removeEpoch) toast(e.message || "移入回收站失败，连不上 Pi"); }
+  } catch (e) { if (owner === storageOwner && epoch === removeEpoch) toast(e.message || "移入回收站失败，连接不上拾光服务"); }
   finally { if (epoch === removeEpoch) btn.disabled = false; }
 }
 
@@ -4460,7 +4662,7 @@ function renderBooks() {
   const grid = $("#bookGrid");
   if (grid.dataset.html !== html) { grid.innerHTML = html; grid.dataset.html = html; }
   $("#bookEmpty").hidden = list.length > 0;
-  $("#bookEmpty").innerHTML = booksState.offline ? "连不上 Pi，这台设备上也没有缓存的书"
+  $("#bookEmpty").innerHTML = booksState.offline ? "连接不上拾光服务，这台设备上也没有缓存的书"
     : query ? "书架上没有找到匹配的书" : !booksState.loaded ? "正在加载…"
     : "书架是空的。点「＋ 导入电子书」，或者把 EPUB、PDF、TXT、MOBI、AZW3 文件拖进来";
   $("#scope").textContent = booksState.offline ? "离线：这台设备上缓存的书（进度联网后同步）"
@@ -4522,7 +4724,7 @@ function uploadBooks(files) {
                               (j.bad || []).length ? `${j.bad.length} 个不是电子书` : ""].filter(Boolean).join("，") : (j.error || "上传失败"));
     booksBody = ""; loadBooks();
   };
-  x.onerror = () => { if(owner !== storageOwner)return; box.innerHTML = ""; toast("上传失败：连不上 Pi"); };
+  x.onerror = () => { if(owner !== storageOwner)return; box.innerHTML = ""; toast("上传失败：连接不上拾光服务"); };
   x.send(fd);
 }
 $("#bookFile").onchange = () => { uploadBooks($("#bookFile").files); $("#bookFile").value = ""; };
@@ -4531,7 +4733,7 @@ async function addBookLink(e) {
   const url = $("#bookUrl").value.trim(); if (!url) return;
   let r, j = {};
   try { r = await fetch("/api/books", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url})}); j = await r.json(); }
-  catch (err) { toast("连不上 Pi"); return; }
+  catch (err) { toast("连接不上拾光服务"); return; }
   toast(r.ok ? (j.ids.length ? "开始下载，好了就在书架上" : "这个链接已经在书架上了") : (j.error || "没成功"));
   if (r.ok) { $("#bookUrl").value = ""; booksBody = ""; loadBooks(); }
 }
@@ -4575,7 +4777,7 @@ async function bookApi(id, path, body) {
     const j = await r.json();
     if (!r.ok) { toast(j.error || "没成功"); return null; }
     return j;
-  } catch (e) { toast("连不上 Pi"); return null; }
+  } catch (e) { toast("连接不上拾光服务"); return null; }
 }
 async function bookSet(id, body) { if (await bookApi(id, "", body)) { booksBody = ""; await loadBooks(); openBookInfo(id); } }
 async function bookSave(id) { await bookSet(id, {title: $("#bkTitle").value, author: $("#bkAuthor").value}); toast("保存了"); }
@@ -4595,14 +4797,14 @@ $("#bookReplace").onchange = async () => {
   try {
     const r = await fetch(`/api/books/${replacing}/replace`, {method: "POST", body: fd}), j = await r.json();
     toast(r.ok ? "换好了，正在重新导入（进度保留）" : j.error || "没成功");
-  } catch (e) { toast("连不上 Pi"); }
+  } catch (e) { toast("连接不上拾光服务"); }
   hide($("#bookSheet")); booksBody = ""; loadBooks();
 };
 async function pinBook(id) {
   const b = booksState.books.find(x => x.id === id); if (!b) return;
   hide($("#bookSheet")); toast(`正在缓存《${b.title}》…`);
   try { const m = await cacheBook(b, {pinned: true}); toast(`缓存好了（${bytes(m.size)}），离线也能读`); }
-  catch (e) { toast("缓存失败：" + (e.message || "连不上 Pi")); }
+  catch (e) { toast("缓存失败：" + (e.message || "连接不上拾光服务")); }
   renderBooks();
 }
 async function uncacheBook(id) { await cacheDrop(id).catch(() => {}); hide($("#bookSheet")); toast("删掉了这台设备上的缓存"); renderBooks(); }
@@ -4822,11 +5024,10 @@ async function openReader(id, at = null) {
   $("#rdLoad").hidden = false; $("#rdLoad").textContent = `正在打开《${b.title}》…`;
   revealLayer(el);
   document.body.style.overflow = "hidden";
-  if (!(history.state && history.state.reader)) history.pushState({...history.state, reader: id}, "", "#book=" + id);
-  else history.replaceState({...history.state, reader: id}, "", "#book=" + id);
+  writeContentLayer({reader:id}, '#book=' + id, !!history.state?.reader);
   let data;
   try { data = await bookData(b); }
-  catch (e) { if (rd.id === id && stillCurrent()) $("#rdLoad").textContent = "打不开：连不上 Pi，这本书也没有缓存在这台设备上。"; return; }
+  catch (e) { if (rd.id === id && stillCurrent()) $("#rdLoad").textContent = "打不开：连接不上拾光服务，这本书也没有缓存在这台设备上。"; return; }
   if (rd.id !== id || !stillCurrent()) return;
   if (at?.sourceVersion != null) {
     const pdf = data.pack.view === "pdf", index = pdf ? at.pos.page : at.pos.ch;
@@ -4899,11 +5100,11 @@ function rdClose(instant, discard = false, returnToSource = true) {
       window.scrollTo(0,back.y);
     }
   };
-  if (instant) { $("#reader").hidden = true; done(); } else hide($("#reader"), done);
   booksBody = ""; lastBody = "";
   // rdSave already updates the in-memory book. Keep the loaded library and its
   // cursor pages; a normal background refresh can reconcile server metadata.
   if (!discard && returnToSource) { if (chip === "books") renderBooks(); else render(); }
+  if (instant) { $("#reader").hidden = true; done(); } else hide($("#reader"), done);
 }
 function rdRevoke() { (rd.urls || []).forEach(u => URL.revokeObjectURL(u)); if (rd.urls) rd.urls = []; }
 
@@ -5148,7 +5349,7 @@ function rdSave() {
   slider.addEventListener("input", () => { $("#rdWhere").textContent = pctStr(slider.value / 1000); });
   slider.addEventListener("change", () => rdSeekPct(slider.value / 1000));
   window.addEventListener("keydown", e => {
-    if (!rd.id || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (!rd.id || topOverlay() || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     const k = e.key;
     if (k === "Escape") {
       if (!$("#rdPanel").hidden || !$("#rdSet").hidden) rdClosePanels();
@@ -5462,15 +5663,42 @@ function rdZoom(d) {
 /* ---------- 每周总结 ---------- */
 let weeklyData = null, weeklyPick = 0;
 async function openWeekly() {
-  const owner = storageOwner, epoch = privateViewEpoch;
-  revealLayer($("#weeklySheet"));
-  if (!weeklyData) $("#weeklyBody").innerHTML = "<h2>每周总结</h2><p class='hint'>正在统计…</p>";
-  try {
-    const data = await (await fetch("/api/weekly")).json();
-    if (owner !== storageOwner || epoch !== privateViewEpoch) return;
+  await loadReport('weekly', '/api/weekly', data => {
+    if (!data.current?.start || !Array.isArray(data.past)) throw Error();
     weeklyData = data;
-  } catch (e) { if (owner === storageOwner && epoch === privateViewEpoch) toast("连不上 Pi"); return; }
-  renderWeekly();
+    renderWeekly();
+  });
+}
+function reportTitle(kind) {
+  const name = kind === 'weekly' ? '每周总结' : '资源使用';
+  return `<div class="sheet-title"><h2 id="${kind}SheetTitle">${name}</h2><button type="button" class="link" onclick="hide($('#${kind}Sheet'))">关闭</button></div>`;
+}
+async function loadReport(kind, url, renderReport) {
+  const owner = storageOwner, privacy = privateViewEpoch;
+  const sheet = $('#' + kind + 'Sheet'), panel = $('#' + kind + 'Body');
+  const current = () => sheet.report === request && owner === storageOwner && privacy === privateViewEpoch &&
+    !sheet.hidden && !sheet.classList?.contains('closing');
+  sheet.report?.abort();
+  const request = sheet.report = new AbortController();
+  const show = content => { panel.innerHTML = reportTitle(kind) + content; };
+  if (sheet.hidden || sheet.classList?.contains('closing')) {
+    revealLayer(sheet);
+    show('<p role="status" class="hint">正在统计…</p>');
+  }
+  panel.setAttribute('aria-busy','true');
+  try {
+    const res = await fetch(url, {signal:request.signal, cache:'no-store'});
+    if (!res.ok) throw Error();
+    const data = await res.json();
+    if (current()) renderReport(data);
+  } catch {
+    if (current()) {
+      const retry = kind === 'weekly' ? 'openWeekly()' : 'openUsage()';
+      show(`<p role="alert">未能加载统计，请检查连接和账号权限。</p><button class="btn plain" onclick="${retry}">重试</button>`);
+    }
+  } finally {
+    if (sheet.report === request) { sheet.report = null; panel.removeAttribute('aria-busy'); }
+  }
 }
 function mins(sec) { sec = sec || 0; return sec >= 3600 ? (sec / 3600).toFixed(1) + " 小时" : sec > 0 && sec < 60 ? "不到 1 分钟" : Math.round(sec / 60) + " 分钟"; }
 function renderWeekly() {
@@ -5501,7 +5729,7 @@ function renderWeekly() {
       ${reading || '<p class="hint">没有读到一半的书。</p>'}
       <p class="hint">书架共 ${bl.books_total} 本，读完 ${bl.books_done} 本${bl.want ? `，想读 ${bl.want} 本` : ""}${bl.unopened ? `，${bl.unopened} 本还没打开过` : ""}。</p>`;
   }
-  $("#weeklyBody").innerHTML = `<div class="dhead"><b>每周总结</b>${pick}</div>
+  $("#weeklyBody").innerHTML = `${reportTitle('weekly')}<div class="dhead">${pick}</div>
     <div class="ugrid" style="margin-top:12px">
       ${stat(mins(B.seconds), `读书 · ${B.count} 本${B.finished ? `，读完 ${B.finished} 本` : ""}${amount ? "<br>" + amount : ""}`)}
       ${stat(V.watched + " 个", `看了视频${V.finished ? ` · 看完 ${V.finished} 个` : ""}${V.seconds ? "<br>共 " + mins(V.seconds) : ""}`)}
@@ -5512,8 +5740,7 @@ function renderWeekly() {
     ${books ? `<div class="usec"><b>读的书</b></div>${books}` : ""}
     ${vids ? `<div class="usec"><b>看得最久的视频</b></div>${vids}` : ""}
     ${back}
-    <p class="hint">每周一早上 8 点把上一周记下来；"本周到现在" 随时更新。阅读和观看时长从加了这个功能才开始记。</p>
-    <button class="btn plain wide" onclick="hide($('#weeklySheet'))">关闭</button>`;
+    <p class="hint">每周一早上 8 点把上一周记下来；"本周到现在" 随时更新。阅读和观看时长从加了这个功能才开始记。</p>`;
 }
 
 /* ---------- 问拾光 ---------- */
@@ -5525,7 +5752,7 @@ async function ask(e) {
   $("#askGo").disabled = true; $("#askOut").innerHTML = '<p class="hint">正在翻字幕和随记…</p>';
   let r;
   try { r = await (await fetch("/api/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({q: qtext})})).json(); }
-  catch (err) { r = {error: "连不上 Pi"}; }
+  catch (err) { r = {error: "连接不上拾光服务"}; }
   if (owner !== storageOwner || epoch !== privateViewEpoch) return;
   $("#askGo").disabled = false;
   if (r.error) { $("#askOut").innerHTML = `<div class="form-err">${esc(r.error)}</div>`; return; }
@@ -5645,13 +5872,11 @@ const SPACE_NAMES = {Videos: "视频", Movies: "电影", TV: "剧集", Music: "�
                      ".notes": "随记", ".grabber": "拾光数据库", ".incomplete": "下载中 / 临时文件", ".cache": "缓存",
                      ".trash": "回收暂存", ".backups": "备份", ".live-clips": "直播切片与录播缓存"};
 async function openUsage(days) {
-  const owner = storageOwner, epoch = privateViewEpoch;
   if (days) usageDays = days;
-  revealLayer($("#usageSheet"));
-  if (!$("#usageBody").innerHTML) $("#usageBody").innerHTML = "<h2>资源使用</h2><p class='hint'>正在统计…</p>";
-  let u;
-  try { u = await (await fetch(`/api/usage?days=${usageDays}`)).json(); } catch (e) { if (owner === storageOwner && epoch === privateViewEpoch) toast("连不上 Pi"); return; }
-  if (owner !== storageOwner || epoch !== privateViewEpoch) return;
+  await loadReport('usage', `/api/usage?days=${usageDays}`, renderUsage);
+}
+function renderUsage(u) {
+  if (!u?.index) throw Error();
   const tt = u.traffic_total || {}, get = k => tt[k] || 0;
   // one bar a day; over two months (全部) one a week, so the bars stay wide enough to read
   const daysList = Object.keys(u.traffic || {}).sort(), week = daysList.length > 62;
@@ -5691,7 +5916,7 @@ async function openUsage(days) {
       <p class="hint">各文件夹大小每小时统计一次，上次 ${esc(ago(u.space.ts))}。</p>` : '<p class="hint">各文件夹大小正在统计，几分钟后再打开就有。</p>'}`;
   const hours2 = x => x == null ? "–" : x >= 24 * 365 ? (x / 24 / 365).toFixed(1) + " 年" : Math.round(x / 24) + " 天";
   $("#usageBody").innerHTML = `
-    <h2>资源使用</h2><button type="button" class="link" onclick="openAIActivity()">AI 运行明细</button>
+    ${reportTitle('usage')}<button type="button" class="link" onclick="openAIActivity()">AI 运行明细</button>
     <div class="usec"><b>设备状态</b><span class="sub">主机与存储</span></div>
     ${h.warnings.length ? `<div class="form-err" style="margin:8px 0">${h.warnings.map(esc).join("<br>")}</div>` : `<p class="hint" style="margin:6px 0">一切正常</p>`}
     <div class="ugrid">
@@ -5743,8 +5968,7 @@ async function openUsage(days) {
       ${kinds.map(k => `<tr><td>${esc(k.label)}</td><td>${num(k.queued)}</td><td>${num(k.running)}</td><td>${num(k.done)}</td><td>${num(k.failed)}</td><td>${k.hours ? k.hours + " 小时" : ""}</td></tr>`).join("")}</table></div>` : ""}
     ${board.failed.length ? `<p class="hint">最近失败：${board.failed.map(f => `${esc(f.label)}「${esc((f.title || "").slice(0, 20))}」${esc(f.error.slice(0, 160))}${f.retryable?` <button class="link" onclick="retryTask(${f.id})">重试此步骤</button>`:""}`).join("；")}</p>` : ""}
     ${(board.heal || []).length ? `<div class="usec"><b>事故诊断与修复</b><span class="sub">查看诊断、候选补丁和上线验收记录</span></div>
-      ${board.heal.map(healEntryHtml).join("")}` : ""}
-    <button class="btn plain wide" onclick="hide($('#usageSheet'))">关闭</button>`;
+      ${board.heal.map(healEntryHtml).join("")}` : ""}`;
 }
 
 /* ---------- account ---------- */
@@ -5764,7 +5988,7 @@ async function openAccount() {
     </div>`;
   }).join("");
   $("#accountBody").innerHTML = `
-    <h2>${esc(state.user)}${state.admin ? "（管理员）" : ""}</h2>
+    <div class="sheet-title"><h2>${esc(state.user)}${state.admin ? "（管理员）" : ""}</h2><button class="link" onclick="hide($('#accountSheet'))">关闭</button></div>
     <p style="color:var(--muted);margin:0 0 12px;font-size:13px">已登录这个账号的设备（${acc.devices.length} 台）。在其他手机、电脑上登录同一账号即可加入；点设备只看它添加的内容。</p>
     <div class="devs">${rows || '<div class="sub">还没有设备</div>'}</div>
     <button class="btn plain wide" style="margin-top:14px" onclick="logout()">退出登录</button>
@@ -5807,7 +6031,7 @@ async function newShortcutKey() {
 function renderAuth(mode, keep = {}) {
   const reg = mode === "register";
   $("#accountBody").innerHTML = `
-    <h2>${reg ? "注册账号" : "登录"}</h2>
+    <div class="sheet-title"><h2>${reg ? "注册账号" : "登录"}</h2><button class="link" onclick="hide($('#accountSheet'))">关闭</button></div>
     <p class="hint">${reg ? "注册后，这台设备会自动加入账号。以后在其他手机、电脑上登录同一个账号，所有设备的内容会合在一起。"
                          : "登录后，这台设备之前添加的内容会合并到账号里。"}</p>
     <form id="authForm" novalidate>
@@ -5877,7 +6101,7 @@ function renderAuth(mode, keep = {}) {
       }
       err(j.error);
       if (!reg && r.status === 403) { pw.select(); pw.focus(); }
-    } catch { err("连不上 Pi，稍后再试"); }
+    } catch { err("连接不上拾光服务，稍后再试"); }
     btn.disabled = false; btn.textContent = reg ? "注册并登录" : "登录";
   };
 }
@@ -5931,6 +6155,12 @@ function saveNavigation(push = false) {
   }
   if (typeof libraryQueryNavigation === 'function') libraryQueryNavigation(url);
   if (url.href === location.href) return;
+  if (history.state?.overlay && !topOverlay()) {
+    const {overlay, ...state} = history.state;
+    overlayUrl = null;
+    history.replaceState(typeof libraryQueryHistory === 'function' ? libraryQueryHistory(state) : state, '', url);
+    return;
+  }
   history.replaceState({...history.state, scrollY: window.scrollY}, '', location.href);
   history[push ? 'pushState' : 'replaceState'](typeof libraryQueryHistory === 'function' ? libraryQueryHistory({...history.state,scrollY:0}) : {...history.state, scrollY: 0}, '', url);
 }
@@ -5942,7 +6172,8 @@ function restoreNavigation() {
     history.replaceState(history.state, '', legacy);
   }
   const p = new URLSearchParams(location.search);
-  query = p.get('q') || ''; $('#search').value = query;
+  subFilter = '';
+  query = p.get('tab') === 'subs' ? '' : p.get('q') || ''; $('#search').value = query;
   $('#mainSearchMode').value = ['exact','wildcard','regex','ai'].includes(p.get('mode')) ? p.get('mode') : 'exact';
   videoSort = ['published','added','title','author'].includes(p.get('sort')) ? p.get('sort') : 'added';
   const tab = p.get('tab') || 'all';
@@ -5954,18 +6185,33 @@ function restoreNavigation() {
   smartSearch = false; lastBody = '';
   if (typeof restoreLibraryQueryNavigation === 'function') restoreLibraryQueryNavigation();
 }
-window.addEventListener('popstate', async () => {
-  if (typeof handleTransferPopstate === 'function' && handleTransferPopstate()) return;
-  if (handleReaderPopstate()) return;
+// Only a page traversal resets search. In particular a later popstate listener
+// must not abort the new request or clear the list behind a closing dialog.
+let navigationEpoch = 0;
+window.addEventListener('popstate', async event => {
+  if (handleOverlayBack(event) || handleWatchBack() || handleReaderPopstate()) return;
+  const epoch = ++navigationEpoch;
   clearTimeout(searchTimer);
-  restoringNavigation = true; restoreNavigation();
-  const y = history.state?.scrollY || 0;
-  await refresh(); if (chip === 'live') loadLive();
-  if (history.state?.reader && !rd.id) openReader(history.state.reader);
-  window.scrollTo(0,y); restoringNavigation = false;
+  if (typeof resetMainSearch === 'function') resetMainSearch();
+  ++watchOpenEpoch;
+  if (!rd.id) ++readerOpenEpoch;
+  restoringNavigation = true;
+  try {
+    restoreNavigation();
+    const y = history.state?.scrollY || 0;
+    render();
+    restoringNavigation = false;
+    const target = location.href;
+    await refresh();
+    if (navigationEpoch !== epoch || location.href !== target || topOverlay() || watching) return;
+    if (chip === 'live') loadLive();
+    if (history.state?.reader && !rd.id) openReader(history.state.reader);
+    window.scrollTo(0,y);
+  } finally { if (navigationEpoch === epoch) restoringNavigation = false; }
 });
 function looksLikeSentence(t) { return !/^[#＃]/.test(t) && t.length >= 6 && /[\u4e00-\u9fff]/.test(t) && chip !== "notes" && chip !== "books"; }
 $("#search").oninput = () => {
+  if (chip === 'subs') { filterSubscriptions(); return; }
   if (typeof mainSearchInput === 'function' && mainSearchInput()) return;
   clearTimeout(searchTimer);
   if (chip === "live") return;
@@ -5979,9 +6225,9 @@ function searchExact() { exactSearch = true; lastBody = ""; if (typeof changeMai
 function enterWatchLayer(job) {
   if (!watchParentUrl && !visibleModals().length && !history.state?.reader) {
     watchParentUrl = location.href;
-    if (!history.state?.watchLayer) history.pushState({...history.state, watchLayer:true}, '', location.href);
+    if (!history.state?.watchLayer) writeContentLayer({watchLayer:true}, location.href);
   }
-  $('#watchOrigin').textContent = query ? '搜索结果' : $('#workspaceTitle').textContent;
+  $('#watchOrigin').textContent = relatedTrail.length ? '上一条视频' : query ? '搜索结果' : $('#workspaceTitle').textContent;
   $('#watch').scrollTop = 0;
   const media = $('#stage video, #stage audio'), speed = $('#watchSpeed');
   if (media && speed) {
@@ -6020,13 +6266,16 @@ function leaveWatch() {
   if (watchParentUrl === location.href && history.state?.watchLayer) history.back();
   else closeWatch();
 }
-window.addEventListener('popstate', event => {
-  if (!watchParentUrl || !watching || history.state?.reader || rd.id) return;
+function handleWatchBack() {
+  if (!watchParentUrl || !watching || history.state?.reader || rd.id) return false;
   const sameList = location.href === watchParentUrl;
-  if (sameList && history.state?.watchLayer) return;
-  closeWatch();
-  if (sameList) event.stopImmediatePropagation();
-}, true);
+  if (sameList && history.state?.watchLayer) return true;
+  if (sameList && relatedTrail.length) {
+    writeContentLayer({watchLayer:true}, location.href);
+    returnToRelated(relatedTrail.pop());
+  } else closeWatch();
+  return sameList;
+}
 
 function setupLibraryNavigation() {
   const more = $('#libraryTools'), expand = $('#expandCategories'), chips = $('#chips');
@@ -6187,13 +6436,13 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 }
 </script>
 <script defer src="/static/live.js?v=20261226-archive"></script>
-<script defer src="/static/trash.js?v=20261226-motion"></script>
-<script defer src="/static/transfers.js?v=20261212-v1"></script>
+<script defer src="/static/trash.js?v=20261226-nav1"></script>
+<script defer src="/static/transfers.js?v=20261226-nav1"></script>
 <script defer src="/static/job_progress.js?v=20261212-v1"></script>
-<script defer src="/static/main_search.js?v=20261226-options"></script>
+<script defer src="/static/main_search.js?v=20261226-nav1"></script>
 <script defer src="/static/saved_search.js?v=20261212-media-v1"></script>
-<script defer src="/static/sources.js?v=20261119-v1"></script>
-<script defer src="/static/personal_collections.js?v=20261118-v1"></script>
+<script defer src="/static/sources.js?v=20261226-nav1"></script>
+<script defer src="/static/personal_collections.js?v=20261226-nav1"></script>
 <script defer src="/static/library_updates.js?v=20261213-classic"></script>
 <script defer src="/static/ai_activity.js?v=20261024-v2"></script>
 <script defer src="/static/health_monitor.js?v=20261115-v1"></script>
@@ -6204,12 +6453,12 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 <script defer src="/static/goals.js?v=2"></script>
 <script defer src="/static/steward.js?v=20261226-parts"></script>
 <script defer src="/static/intro.js?v=20261024-v2"></script>
-<script defer src="/static/player_series.js?v=20261226-parts"></script>
-<script defer src="/static/learning_map.js?v=4"></script>
+<script defer src="/static/player_series.js?v=20261226-nav1"></script>
+<script defer src="/static/learning_map.js?v=20261226-nav1"></script>
 <link rel="stylesheet" href="/static/file_browser.css?v=20261226-2">
-<script defer src="/static/file_browser.js?v=20261226-2"></script>
+<script defer src="/static/file_browser.js?v=20261226-nav1"></script>
 <script defer src="/static/content_search.js?v=1"></script>
-<script defer src="/static/library_views.js?v=20261213-clean"></script>
+<script defer src="/static/library_views.js?v=20261226-nav1"></script>
 <script defer src="/static/private_assets.js?v=20261213-v1"></script>
 <script defer src="/static/library_selection.js?v=20261213-v3"></script>
 </body>

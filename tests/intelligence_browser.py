@@ -280,7 +280,7 @@ try:
             page.locator("#learningResult .learning-source").click()
             page.wait_for_selector("#watch:not([hidden]) .wtitle")
             assert "Python 基础" in page.locator("#watch .wtitle").inner_text()
-            page.locator("#watch .wbar button").click()
+            page.locator("#watch .wbar").get_by_role("button", name="返回", exact=True).click()
             page.wait_for_selector("#watch", state="hidden")
             if not page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
             page.get_by_role("button", name="智能学习清单", exact=True).click()

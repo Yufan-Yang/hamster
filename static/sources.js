@@ -3,7 +3,7 @@
 function newSourcesView() {
   return {tab: 'inbox', sources: [], sourceTotal: 0, unread: 0, source: '', state: 'unread',
     items: [], total: 0, offset: 0, limit: 50, more: false, selected: new Set(),
-    loadingSources: false, loadingInbox: false, busy: false, sourceError: '', inboxError: ''};
+    markup: new Map(), loadingSources: false, loadingInbox: false, busy: false, sourceError: '', inboxError: ''};
 }
 let sourcesView = newSourcesView(), sourcesEpoch = 0, sourceListEpoch = 0, inboxListEpoch = 0, sourcesPoll = null;
 const sourcesRequests = new Set();
@@ -38,18 +38,27 @@ function resetSources() {
 function closeSources() { resetSources(); }
 async function sourcesApi(path, {body, controller = new AbortController()} = {}) {
   const token = sourcesToken(); sourcesRequests.add(controller);
+  const timeout = body === undefined ? setTimeout(() => controller.abort(), 15000) : null;
   try {
-    const response = await fetch(path, {signal: controller.signal,
+    const response = await fetch(path, {signal: controller.signal, cache:'no-store',
       ...(body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})});
-    const data = await response.json();
-    if (!currentSources(token) || data.storage_owner && data.storage_owner !== token.owner)
+    const data = await response.json().catch(() => null);
+    if (!currentSources(token))
       throw new DOMException('账号或隐私状态已变化', 'AbortError');
+    if (response.status === 401 || response.status === 403 || data?.storage_owner && data.storage_owner !== token.owner) {
+      resetSources(); toast(data?.error || '访问权限已变化，请重新打开来源中心。');
+      throw new DOMException('访问范围已变化', 'AbortError');
+    }
+    if (!data) throw Error('来源中心暂时不可用，请稍后重试');
     if (!response.ok) {
-      if (response.status === 403) { resetSources(); toast(data.error || '验证已失效，请重新打开来源中心。'); }
       throw Error(data.error || '来源中心暂时不可用');
     }
     return data;
-  } finally { sourcesRequests.delete(controller); }
+  } catch (error) {
+    if (body === undefined && controller.signal.aborted) throw Error('读取超时，请刷新列表重试。');
+    if (error instanceof TypeError) throw Error('网络连接中断，请稍后重试。');
+    throw error;
+  } finally { clearTimeout(timeout); sourcesRequests.delete(controller); }
 }
 function scheduleSources() {
   clearTimeout(sourcesPoll); sourcesPoll = null;
@@ -60,7 +69,7 @@ async function openSources(tab = 'inbox') {
   renderSources(); await refreshSources();
 }
 async function refreshSources(poll = false) {
-  if (!sourcesVisible() || document.hidden || sourcesView.busy || poll && sourcesView.selected.size) { scheduleSources(); return; }
+  if (!sourcesVisible() || document.hidden || sourcesView.busy || poll && (sourcesView.selected.size || sourcesView.loadingInbox || sourcesView.loadingSources)) { scheduleSources(); return; }
   const token = sourcesToken();
   await Promise.allSettled([loadSourceList(), sourcesView.tab === 'inbox' ? loadInbox({poll}) : Promise.resolve()]);
   if (currentSources(token)) scheduleSources();
@@ -86,7 +95,7 @@ async function loadInbox({offset = sourcesView.offset, poll = false} = {}) {
   if (!sourcesVisible() || sourcesView.tab !== 'inbox') return;
   const token = sourcesToken(), request = ++inboxListEpoch;
   inboxListController?.abort(); const controller = new AbortController(); inboxListController = controller;
-  sourcesView.loadingInbox = true; sourcesView.inboxError = ''; if (!poll) sourcesView.selected.clear(); renderSources();
+  sourcesView.loadingInbox = !poll; sourcesView.inboxError = ''; if (!poll) sourcesView.selected.clear(); renderSources();
   const params = new URLSearchParams({state: sourcesView.state, offset: String(offset), limit: String(sourcesView.limit)});
   if (sourcesView.source) params.set('source', sourcesView.source);
   try {
@@ -94,6 +103,7 @@ async function loadInbox({offset = sourcesView.offset, poll = false} = {}) {
     if (!currentSources(token) || request !== inboxListEpoch) return;
     sourcesView.items = data.items || []; sourcesView.total = sourcesNumber(data.total); sourcesView.unread = sourcesNumber(data.unread);
     sourcesView.more = !!data.more; sourcesView.offset = offset;
+    if (!poll) $('#sourcesSheet .sources-scroll').scrollTop = 0;
     const visible = new Set(sourcesView.items.map(item => String(item.id)));
     sourcesView.selected = new Set([...sourcesView.selected].filter(id => visible.has(id)));
     if (offset && !sourcesView.items.length && sourcesView.total <= offset) {
@@ -109,6 +119,7 @@ async function loadInbox({offset = sourcesView.offset, poll = false} = {}) {
 }
 async function switchSourcesTab(tab) {
   if (sourcesView.busy || !['sources', 'inbox'].includes(tab)) return;
+  $('#sourcesSheet .sources-scroll').scrollTop = 0;
   sourcesView.tab = tab; sourcesView.selected.clear(); ++inboxListEpoch; inboxListController?.abort(); sourcesView.loadingInbox = false;
   renderSources();
   if (tab === 'inbox') await loadInbox({offset: 0}); else if (!sourcesView.sources.length) await loadSourceList();
@@ -170,10 +181,18 @@ async function manageSource(key) {
 }
 async function inboxForSource(key) {
   if (!sourcesView.sources.some(item => item.key === key) || sourcesView.busy) return;
+  $('#sourcesSheet .sources-scroll').scrollTop = 0;
   sourcesView.source = key; sourcesView.state = 'unread'; sourcesView.tab = 'inbox'; sourcesView.items = [];
   sourcesView.selected.clear(); renderSources(); await loadInbox({offset: 0}); scheduleSources();
 }
-function sourceAdd(kind) { closeSources(); if (kind === 'crawl') openCrawl(); else openAdd(); }
+function sourceAdd(kind) {
+  closeSources();
+  if (kind === 'crawl') return openCrawl();
+  if (chip !== 'subs') setChip('subs');
+  requestAnimationFrame(() => {
+    if (chip === 'subs' && !sourcesVisible()) $('#subUrl')?.focus();
+  });
+}
 function inboxWatch(id) {
   const item = sourcesView.items.find(item => String(item.id) === String(id));
   if (!item?.job_id || sourcesView.busy) return;
@@ -186,11 +205,18 @@ function renderSourcesSelection() {
   $('#inboxPickPage').checked = !!v.items.length && count === v.items.length;
   $('#inboxPickPage').indeterminate = count > 0 && count < v.items.length;
   $('#inboxPickPage').disabled = busy || !v.items.length;
+  $('#sourcesInbox .inbox-actions').hidden = !count;
   for (const id of ['inboxRead', 'inboxUnread', 'inboxIgnore', 'inboxDownload']) $('#' + id).disabled = busy || !count;
   $('#inboxDownload').disabled = busy || !downloadable;
   $('#inboxRead').hidden = v.state === 'read'; $('#inboxUnread').hidden = v.state === 'unread'; $('#inboxIgnore').hidden = v.state === 'ignored';
   $('#inboxDownload').textContent = v.busy ? '处理中…' : downloadable ? `加入下载（${downloadable}）` : '加入下载';
   $('#inboxItems').querySelectorAll('[data-inbox-pick]').forEach(input => { input.checked = v.selected.has(input.dataset.inboxPick); input.disabled = busy; });
+}
+// Background checks should not replace a focused checkbox or an unchanged source link.
+function sourceMarkup(selector, html) {
+  if (sourcesView.markup.get(selector) === html) return;
+  $(selector).innerHTML = html;
+  sourcesView.markup.set(selector, html);
 }
 function renderSources() {
   const v = sourcesView;
@@ -202,12 +228,12 @@ function renderSources() {
   $('#inboxError').textContent = v.inboxError; $('#inboxError').hidden = !v.inboxError;
   $('#sourcesRefresh').disabled = v.busy || v.loadingInbox || v.loadingSources;
   const sourceOptions = '<option value="">全部来源</option>' + v.sources.map(item => `<option value="${esc(item.key)}">${esc(item.title || item.url)} · ${item.type === 'crawl' ? '目录' : '频道'}</option>`).join('');
-  if ($('#inboxSource').innerHTML !== sourceOptions) $('#inboxSource').innerHTML = sourceOptions;
+  sourceMarkup('#inboxSource', sourceOptions);
   $('#inboxSource').value = v.source; $('#inboxState').value = v.state;
   $('#inboxSource').disabled = $('#inboxState').disabled = v.busy;
-  $('#sourceCards').innerHTML = v.sources.map(item => `<article class="source-card"><h3>${esc(item.title || item.url || '未命名来源')}</h3><p class="source-meta">${item.type === 'crawl' ? '目录采集' : '频道追更'} · ${esc(SOURCE_STATUS[item.status] || item.status || '等待检查')} · 未读 ${sourcesNumber(item.unread)} · 已发现 ${sourcesNumber(item.found)}</p><p class="source-url">${sourceLink(item.url)}</p>${item.last_checked || item.next_refresh ? `<p class="source-meta">${item.last_checked ? '上次检查：' + esc(sourceTime(item.last_checked)) : ''}${item.next_refresh ? ' · 下次：' + esc(sourceTime(item.next_refresh)) : ''}</p>` : ''}<div class="source-card-actions"><button type="button" class="link" data-source-action="inbox" data-source-key="${esc(item.key)}">查看新内容</button><button type="button" class="link" data-source-action="manage" data-source-key="${esc(item.key)}">${item.type === 'crawl' ? '管理采集任务' : '管理频道追更'}</button></div></article>`).join('') || `<p class="hint">${v.loadingSources ? '正在读取来源…' : '还没有可见来源，可添加频道追更或目录采集。'}</p>`;
+  sourceMarkup('#sourceCards', v.sources.map(item => `<article class="source-card"><h3>${esc(item.title || item.url || '未命名来源')}</h3><p class="source-meta">${item.type === 'crawl' ? '目录采集' : '频道追更'} · ${esc(SOURCE_STATUS[item.status] || item.status || '等待检查')} · 未读 ${sourcesNumber(item.unread)} · 已发现 ${sourcesNumber(item.found)}</p><p class="source-url">${sourceLink(item.url)}</p>${item.last_checked || item.next_refresh ? `<p class="source-meta">${item.last_checked ? '上次检查：' + esc(sourceTime(item.last_checked)) : ''}${item.next_refresh ? ' · 下次：' + esc(sourceTime(item.next_refresh)) : ''}</p>` : ''}<div class="source-card-actions"><button type="button" class="link" data-source-action="inbox" data-source-key="${esc(item.key)}">查看新内容</button><button type="button" class="link" data-source-action="manage" data-source-key="${esc(item.key)}">${item.type === 'crawl' ? '管理采集任务' : '管理频道追更'}</button></div></article>`).join('') || `<p class="hint">${v.loadingSources ? '正在读取来源…' : '暂无来源。添加频道追更后，新内容会显示在这里。'}</p>`);
   $('#inboxCount').textContent = v.loadingInbox ? '正在读取…' : `${INBOX_STATES[v.state]} ${v.total} 条`;
-  $('#inboxItems').innerHTML = v.items.map(item => `<article class="inbox-item"><label class="inbox-pick"><input type="checkbox" data-inbox-pick="${Number(item.id)}" aria-label="选择 ${esc(item.title || '新内容')}"></label><div class="inbox-item-body"><h3>${sourceLink(item.url, item.title || item.url || '未命名内容')}</h3><p class="source-meta">${esc(INBOX_STATES[item.state] || '未读')}${item.created ? ' · ' + esc(sourceTime(item.created)) : ''}${item.job_id ? ' · 已加入下载' + (item.job_status ? '（' + esc({done:'已完成',queued:'排队中',downloading:'下载中',failed:'失败',cancelled:'已取消'}[item.job_status] || item.job_status) + '）' : '') : ''}</p><p class="source-meta">来源：${(item.sources || []).map(source => esc(source.title || source.url || (source.type === 'crawl' ? '目录采集' : '频道追更'))).join('、') || '来源已移除'}</p>${item.job_id ? `<button type="button" class="link" data-inbox-watch="${Number(item.id)}">查看下载</button> <button type="button" class="link" onclick="openPersonalCollections([${Number(item.job_id)}])">加入稍后看或合集</button>` : ''}</div></article>`).join('') || `<p class="source-empty">${v.loadingInbox ? '正在读取新内容…' : v.inboxError ? '读取失败，可点击刷新重试。' : v.state === 'unread' ? '目前没有未读内容。来源更新后，新发现的内容会出现在这里。' : '当前筛选下没有内容。'}</p>`;
+  sourceMarkup('#inboxItems', v.items.map(item => `<article class="inbox-item"><label class="inbox-pick"><input type="checkbox" data-inbox-pick="${Number(item.id)}" aria-label="选择 ${esc(item.title || '新内容')}"></label><div class="inbox-item-body"><h3>${sourceLink(item.url, item.title || item.url || '未命名内容')}</h3><p class="source-meta">${esc(INBOX_STATES[item.state] || '未读')}${item.created ? ' · ' + esc(sourceTime(item.created)) : ''}${item.job_id ? ' · 已加入下载' + (item.job_status ? '（' + esc({done:'已完成',queued:'排队中',downloading:'下载中',failed:'失败',cancelled:'已取消'}[item.job_status] || item.job_status) + '）' : '') : ''}</p><p class="source-meta">来源：${(item.sources || []).map(source => esc(source.title || source.url || (source.type === 'crawl' ? '目录采集' : '频道追更'))).join('、') || '来源已移除'}</p>${item.job_id ? `<button type="button" class="link" data-inbox-watch="${Number(item.id)}">查看下载</button> <button type="button" class="link" onclick="openPersonalCollections([${Number(item.job_id)}])">加入稍后看或合集</button>` : ''}</div></article>`).join('') || `<p class="source-empty">${v.loadingInbox ? '正在读取新内容…' : v.inboxError ? '读取失败，可点击刷新重试。' : v.state === 'unread' ? '目前没有未读内容。来源更新后，新发现的内容会出现在这里。' : '当前筛选下没有内容。'}</p>`);
   $('#inboxPages').hidden = !v.total;
   $('#inboxPageLabel').textContent = v.total ? `${Math.floor(v.offset / v.limit) + 1} / ${Math.ceil(v.total / v.limit)} 页` : '';
   $('#inboxPrev').disabled = v.busy || v.loadingInbox || v.offset <= 0; $('#inboxNext').disabled = v.busy || v.loadingInbox || !v.more;

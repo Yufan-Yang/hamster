@@ -47,7 +47,15 @@ async function openLibraryQuery(rule=null,options={}){
   v.mode=document.getElementById('mainSearchMode').value;chip='all';query='';visualSearch=smartSearch=false;document.getElementById('search').value=v.rule.filters?.text || '';
   const url=new URL(location.href);for(const key of ['tab','q','mode','sort'])url.searchParams.delete(key);
   url.searchParams.set('browse','1');
-  history.replaceState({...history.state,scrollY:scrollY},'',location.href);history.pushState(libraryQueryHistory(),'',url);
+  if(options.collectionId && history.state?.overlay) {
+    // The chooser is the last step of opening a collection. Do not leave a
+    // second copy of its history entry behind the new results.
+    closeSavedSearches();
+    writeContentLayer(libraryQueryHistory({scrollY:0}),url);
+  } else {
+    history.replaceState({...history.state,scrollY:scrollY},'',location.href);
+    history.pushState(libraryQueryHistory(),'',url);
+  }
   buildLibraryQuery();syncLibraryQueryForm();render();await loadLibraryQueryPage(0);
 }
 function closeLibraryQuery(){

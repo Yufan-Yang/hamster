@@ -228,13 +228,15 @@ def usage_summary():
     bal = q("SELECT ts, currency, total FROM balance ORDER BY ts", ())
     charged = sum(max(0, a["total"] - b["total"]) for a, b in zip(bal, bal[1:]) if b["ts"] >= since)  # rises are top-ups
     finished = q("SELECT COUNT(*) n FROM usage WHERE kind='download' AND ts >= ?", (since,), one=True)["n"]
-    return jsonify(days=days, traffic=traffic, traffic_total=total, jobs=jobs, finished=finished, work=work,
+    response = jsonify(days=days, traffic=traffic, traffic_total=total, jobs=jobs, finished=finished, work=work,
                    balance={"total": bal[-1]["total"], "currency": bal[-1]["currency"], "since": bal[0]["ts"],
                             "charged": round(charged, 4)} if bal else None,
                    board=board.board_summary(since), health=health_summary(),
                    index={"lines": q("SELECT COUNT(*) n FROM seg", one=True)["n"],
                           "pictures": q("SELECT COUNT(*) n FROM vec", one=True)["n"]},
                    disk=dict(zip(("total", "used", "free"), shutil.disk_usage(MEDIA))), space=kv_get("space"))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 # The other modules, imported last: they import this one too, and are only used at run time

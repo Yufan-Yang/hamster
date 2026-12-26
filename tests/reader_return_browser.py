@@ -62,6 +62,22 @@ with tempfile.TemporaryDirectory(prefix='shiguang-reader-return-') as folder:
             assert abs(page.evaluate('scrollY')-y)<100
             assert page.evaluate('document.activeElement?.textContent==="继续阅读"')
             report['checks']['five_pages_back_keeps_rows_scroll_focus_without_list_request']=True
+            # Without a transition the close callback runs synchronously. Restore
+            # focus on the newly rendered source, not its detached predecessor.
+            page.emulate_media(reduced_motion='reduce')
+            page.wait_for_function('motionPreference.matches')
+            source.press('Enter')
+            page.wait_for_function('rd.id===1 && !!rd.pack && document.getElementById("rdLoad").hidden')
+            if not page.locator('#reader.ui').count():
+                page.locator('#rdView').click()
+            page.locator('#reader').get_by_role('button',name='返回',exact=True).click()
+            page.wait_for_function('rd.id===null && document.getElementById("reader").hidden')
+            assert source.evaluate('el=>document.activeElement===el')
+            assert page.evaluate('state.jobs.filter(j=>j.page_item).map(j=>j.id)')==ids
+            assert abs(page.evaluate('scrollY')-y)<100
+            report['checks']['reduced_motion_keeps_focus_on_replaced_card']=True
+            page.emulate_media(reduced_motion='no-preference')
+            page.wait_for_function('!motionPreference.matches')
             # Browser forward remains a usable old #book deep link.
             page.go_forward();page.wait_for_function('rd.id===1 && !!rd.pack')
             page.evaluate('closeReader()');page.wait_for_function('rd.id===null && document.getElementById("reader").hidden')

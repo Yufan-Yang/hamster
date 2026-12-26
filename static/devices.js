@@ -1,6 +1,18 @@
 'use strict';
 const tvNode = id => document.getElementById(id);
 let tvLoading = false, tvTimer = null, tvScreenURL = null, tvAction = false;
+let tvCaptureEpoch = 0;
+function closeTVScreen() {
+  ++tvCaptureEpoch;
+  tvNode('screenPanel').hidden = true;
+  tvNode('screen').removeAttribute('src');
+  if (tvScreenURL) URL.revokeObjectURL(tvScreenURL);
+  tvScreenURL = null;
+}
+function clearTVAccess() {
+  closeTVScreen();
+  for (const id of ['restoreReceiver', 'screenshot', 'blockAds', 'restoreAds', 'receiverHint']) tvNode(id).hidden = true;
+}
 function tvBytes(n) {
   if (!Number.isFinite(n)) return '未知';
   return n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + ' GB' : Math.round(n / 1024 ** 2) + ' MB';
@@ -15,6 +27,8 @@ function tvPackage(info) {
   return (info.disabled ? '已停用' : info.stopped ? '未运行' : '已启用') + (info.version ? ' · ' + info.version : '');
 }
 function renderTV(data) {
+  if (!data.admin) clearTVAccess();
+  else if (!data.adb) closeTVScreen();
   tvNode('deviceName').textContent = data.name;
   tvNode('address').textContent = data.host + ':' + data.port;
   tvNode('online').textContent = data.adb ? '已连接' : data.online ? '连接异常' : '离线';
@@ -22,8 +36,8 @@ function renderTV(data) {
   tvNode('facts').replaceChildren();
   tvFact('系统', data.android ? 'Android ' + data.android + (data.system ? ' / EUI ' + data.system : '') : '无法读取');
   tvFact('ADB 连接', data.adb ? '正常' : '未连接');
-  tvFact('乐播投屏', data.receiver_running ? '接收服务运行中' : tvPackage(data.packages['com.hpplay.happyplay.aw']));
-  tvFact('内置投屏组件', tvPackage(data.packages['com.stv.smartControl']));
+  tvFact('乐播投屏', data.receiver_running ? '接收服务运行中' : tvPackage(data.packages?.['com.hpplay.happyplay.aw']));
+  tvFact('内置投屏组件', tvPackage(data.packages?.['com.stv.smartControl']));
   const projection = data.projection || {};
   tvFact('DLNA 连接', projection.available ? projection.error || '正常 · ' + projection.name : '未发现接收服务');
   const states = {PLAYING:'正在播放', PAUSED_PLAYBACK:'已暂停', STOPPED:'已停止', NO_MEDIA_PRESENT:'未播放', TRANSITIONING:'正在准备播放'};
@@ -58,7 +72,6 @@ async function restoreTVReceiver() {
     const response = await fetch('/api/tv/receiver/start', {method:'POST'});
     const data = await response.json();
     if (!response.ok) throw Error(data.error || '恢复失败');
-    await refreshTV(true);
     tvNode('message').className = ''; tvNode('message').textContent = '已恢复投屏：' + data.name;
   } catch (error) { tvNode('message').textContent = error.message; tvNode('message').className = 'error'; }
   finally { tvAction = false; button.disabled = false; button.textContent = '恢复投屏'; refreshTV(true, true); }
@@ -80,26 +93,38 @@ async function refreshTV(force = false, keepMessage = false) {
   tvNode('refresh').disabled = true; tvNode('refresh').textContent = '正在刷新…';
   try {
     const response = await fetch('/api/tv/status' + (force ? '?refresh=1' : ''), {cache:'no-store'});
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || '无法获取设备状态');
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw Error(data?.error || '无法获取设备状态，请重试');
     renderTV(data);
     if (data.error || !keepMessage) { tvNode('message').textContent = data.error || ''; tvNode('message').className = data.error ? 'error' : ''; }
-  } catch (error) { tvNode('message').textContent = error.message || '连接中断，请重试'; tvNode('message').className = 'error'; }
+  } catch (error) {
+    clearTVAccess();
+    tvNode('online').className = 'badge offline';
+    tvNode('online').textContent = '状态未知';
+    tvNode('message').textContent = error instanceof TypeError ? '连接中断，请重试' : error.message;
+    tvNode('message').className = 'error';
+  }
   finally {
     tvLoading = false; tvNode('refresh').disabled = false; tvNode('refresh').textContent = '刷新状态';
     if (!document.hidden) tvTimer = setTimeout(() => refreshTV(), 15000);
   }
 }
 async function captureTV() {
-  if (tvAction) return; tvAction = true; clearTimeout(tvTimer);
+  if (tvAction || tvNode('screenshot').hidden) return; tvAction = true; clearTimeout(tvTimer);
+  const epoch = ++tvCaptureEpoch;
   tvNode('screenshot').disabled = true;
   try {
     const response = await fetch('/api/tv/screenshot', {cache:'no-store'});
-    if (!response.ok) { const data = await response.json(); throw Error(data.error || '截图失败'); }
+    if (!response.ok) {
+      if ([401, 403].includes(response.status)) clearTVAccess();
+      const data = await response.json().catch(() => null); throw Error(data?.error || '截图失败');
+    }
     const blob = await response.blob();
+    if (epoch !== tvCaptureEpoch || document.hidden || tvNode('screenshot').hidden) return;
     if (tvScreenURL) URL.revokeObjectURL(tvScreenURL);
     tvScreenURL = URL.createObjectURL(blob); tvNode('screen').src = tvScreenURL;
     tvNode('screenPanel').hidden = false; tvNode('message').textContent = '';
+    tvNode('screenPanel').scrollIntoView({block:'nearest'});
   } catch (error) { tvNode('message').textContent = error.message; tvNode('message').className = 'error'; }
   finally { tvAction = false; tvNode('screenshot').disabled = false; if (!document.hidden) tvTimer = setTimeout(() => refreshTV(), 15000); }
 }
@@ -108,9 +133,10 @@ tvNode('screenshot').addEventListener('click', captureTV);
 tvNode('restoreReceiver').addEventListener('click', restoreTVReceiver);
 tvNode('blockAds').addEventListener('click', () => changeTVAds('block'));
 tvNode('restoreAds').addEventListener('click', () => changeTVAds('restore'));
-tvNode('closeScreen').addEventListener('click', () => {
-  tvNode('screenPanel').hidden = true; tvNode('screen').removeAttribute('src');
-  if (tvScreenURL) URL.revokeObjectURL(tvScreenURL); tvScreenURL = null;
+tvNode('closeScreen').addEventListener('click', () => { closeTVScreen(); tvNode('screenshot').focus(); });
+window.addEventListener('pagehide', closeTVScreen);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { clearTimeout(tvTimer); closeTVScreen(); }
+  else refreshTV();
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(tvTimer); else refreshTV(); });
 refreshTV();

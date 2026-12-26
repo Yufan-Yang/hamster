@@ -40,7 +40,7 @@ def record(name, fn):
 
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox','--disable-gpu'])
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox','--disable-gpu'])
         context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
         page = context.new_page(); page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(url, wait_until='networkidle'); page.wait_for_function("storageOwner !== 'unidentified'")

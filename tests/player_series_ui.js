@@ -34,6 +34,37 @@ const respond=(call,data,status=200)=>call.resolve({ok:status<400,status,json:as
   }
   {
     const h=harness();h.c.setupPlayerSeries({id:1,analysis:{show:'Drama'}});
+    respond(h.calls[0],{items:[item(1),item(2),item(3)],total:3});await flush();
+    const card={id:2,page_item:true,resume_only:false,series_summary:{count:3},hits:[{part:0,t:4}]};
+    h.c.state.jobs.push(card);
+    await h.c.playSeriesVideo(1);assert.equal(h.calls.length,1);
+    let playing=h.c.playSeriesVideo(2);
+    respond(h.calls[1],{jobs:[{...item(2),media:[{}]}]});await playing;
+    for(const key of ['page_item','resume_only','series_summary','hits']) assert.equal(h.c.state.jobs[0][key],card[key]);
+    playing=h.c.playSeriesVideo(3);
+    respond(h.calls[2],{jobs:[{...item(3),media:[{}]}]});await playing;
+    assert.equal(h.c.state.jobs[1].page_item,false);assert.equal(h.c.state.jobs[1].resume_only,true);
+    console.log('PASS current episode cannot restart playback and off-page choices preserve cursor and search context');
+  }
+  {
+    const h=harness();h.c.watchOpenEpoch=1;h.c.setupPlayerSeries({id:1,analysis:{show:'Drama'}});
+    respond(h.calls[0],{},503);await flush();
+    assert.equal(h.$('#playerSeriesRetry').hidden,false);assert.equal(h.state().retry,0);
+    assert.doesNotMatch(h.$('#playerSeriesList').innerHTML,/没有匹配/);
+    const retry=h.c.loadPlayerSeries(h.state().retry);
+    respond(h.calls[1],{items:[item(1),item(2),item(3)],total:3});await retry;
+    assert.equal(h.$('#playerSeriesRetry').hidden,true);
+    const first=h.c.playSeriesVideo(2), second=h.c.playSeriesVideo(3);
+    assert.equal(h.calls[2].options.signal.aborted,true);
+    respond(h.calls[2],{jobs:[{...item(2),media:[{}]}]});await first;
+    assert.equal(h.state().pending,3);
+    h.c.watchOpenEpoch++; // A newer part selection is still loading.
+    respond(h.calls[3],{jobs:[{...item(3),media:[{}]}]});await second;
+    assert.deepEqual(h.opened,[]);assert.equal(h.state().pending,null);
+    console.log('PASS failed sidebar requests are retryable and delayed responses never override newer part choices');
+  }
+  {
+    const h=harness();h.c.setupPlayerSeries({id:1,analysis:{show:'Drama'}});
     h.c.filterPlayerSeries('episode 2');respond(h.calls[0],{items:[{...item(1),title:'STALE_SECRET'}],total:1});await flush();
     assert.equal(h.state().items.length,0);assert.doesNotMatch(h.$('#playerSeriesList').innerHTML,/STALE_SECRET/);
     h.timers[0]();assert.match(h.calls[1].url,/q=episode\+2/);

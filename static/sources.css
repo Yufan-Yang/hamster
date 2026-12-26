@@ -37,3 +37,19 @@
   .inbox-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .inbox-actions .btn { padding-left: 6px; padding-right: 6px; }
 }
+.sources-sheet .sources-heading h2{font-size:20px;line-height:1.4}
+.sources-sheet .link,.sources-tabs .btn,.inbox-filters select,.inbox-actions .btn,.inbox-select-row label{min-height:44px}
+.sources-scroll{overscroll-behavior:contain;scrollbar-gutter:stable}
+.inbox-item{grid-template-columns:44px minmax(0,1fr);gap:4px}
+.inbox-pick{min-height:44px;display:flex;justify-content:center;align-items:flex-start;padding:10px 0;cursor:pointer}
+.sources-sheet button:focus-visible,.sources-sheet a:focus-visible,.sources-sheet input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.sources-sheet .inbox-actions[hidden]{display:none}
+@media(max-width:640px){
+  .sources-heading{gap:6px 10px}
+  .sources-heading h2{flex:1 1 auto}
+  .sources-tabs{margin:6px 0}
+  .inbox-filters label:first-child{flex:1 1 124px}
+  .inbox-filters label{white-space:nowrap}
+  .inbox-select-row{margin:4px 0 8px;gap:4px 14px}
+  .source-card-actions .link,.sources-heading .link{min-width:44px}
+}

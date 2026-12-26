@@ -8,7 +8,7 @@ function releaseLearningVideo(view) {
     view.video.replaceChildren();
     view.video.load();
   }
-  view.video = view.playback = view.highlight = view.target = null;
+  view.video = view.playback = view.highlight = view.target = view.detail = null;
 }
 
 function resetLearningMap() {
@@ -36,8 +36,7 @@ function openLearningMap(jid, mode = 'video', part = 0) {
     abort: new AbortController(), drafts: new Map()};
   learningMapView = view;
   $('#learningMapSheet').hidden = false;
-  $('#learningMapBody').innerHTML = '<h2 id="learningMapTitle" tabindex="-1">视频思维导图</h2><p role="status">正在打开…</p>';
-  $('#learningMapTitle').focus();
+  $('#learningMapBody').innerHTML = learningMapHeader('') + '<p role="status">正在打开…</p>';
   loadLearningMap(view);
 }
 
@@ -94,9 +93,11 @@ function renderLearningMap(view) {
     : done ? '没有找到可读取的视频片段。' : '从字幕生成主题分支，让节点随视频播放高亮。';
   const branches = data.branches || [];
   const body = $('#learningMapBody');
-  if (!branches.length) {
+  const restoreClose = body.contains(document.activeElement);
+  if (!branches.some(branch => branch.points?.length)) {
     body.innerHTML = learningMapHeader(range) + `<p id="learningMapStatus" role="status">${esc(message)}</p>
       ${waiting || done ? '' : `<button class="btn" type="button" data-map-action="generate">${data.state === 'failed' ? '重试生成' : '生成导图'}</button>`}`;
+    if (restoreClose) body.querySelector('.lm-close').focus({preventScroll:true});
     return;
   }
   const order = new Map((data.source_order || []).map((job, index) => [job, index]));
@@ -148,6 +149,7 @@ function renderLearningMap(view) {
     </section>
     <section class="lm-detail" id="lmDetail" aria-label="要点说明和笔记"></section>
     </div>`;
+  if (restoreClose) body.querySelector('.lm-close').focus({preventScroll:true});
   view.video = body.querySelector('video');
   for (const event of ['timeupdate', 'seeked', 'ended']) view.video.addEventListener(event, () => syncLearningMap(view));
   view.video.addEventListener('loadedmetadata', () => {
@@ -163,8 +165,9 @@ function renderLearningMap(view) {
     if (learningMapCurrent(view) && view.video?.getAttribute('src')) learningPlaybackMessage('这个视频暂时无法播放。可以重试点击节点。');
   });
   const resume = view.resume;
-  const first = resume && view.timeline.find(p => p.job === resume.id && p.part === resume.part);
-  openLearningPin(view, (first || view.timeline[0]).node, false, first ? resume.t : undefined);
+  const local = resume && view.timeline.filter(p => p.job === resume.id && p.part === resume.part);
+  const initial = local?.findLast(p => p.t <= resume.t + .05) || local?.[0];
+  openLearningPin(view, (initial || view.timeline[0]).node, false, initial ? resume.t : undefined);
 }
 
 function renderLearningDetail(view, node) {
@@ -195,8 +198,14 @@ function renderLearningPins(view) {
 function syncLearningMap(view) {
   if (!learningMapCurrent(view) || !view.video || !view.playback) return;
   const cursor = view.target?.t ?? view.video.currentTime;
-  const current = localLearningTimeline(view).findLast(point => cursor + .05 >= point.t);
+  const timeline = localLearningTimeline(view);
+  const current = timeline.findLast(point => cursor + .05 >= point.t);
   const node = current?.node;
+  // Follow native seeking and natural playback, without stealing a note in progress.
+  const detail = node || timeline[0]?.node;
+  if (detail && detail !== view.detail && !$('#lmDetail').contains(document.activeElement)) {
+    renderLearningDetail(view, detail);
+  }
   if (view.highlight !== node || view.pinsChanged) {
     const changed = view.highlight !== node;
     view.highlight = node;
@@ -219,7 +228,7 @@ function syncLearningMap(view) {
     }
   }
   $('#lmClock').textContent = `${learningMapTime(cursor)} / ${learningMapTime(view.video.duration || view.playback.media.duration)}`;
-  const firstLocal = view.timeline.indexOf(localLearningTimeline(view)[0]);
+  const firstLocal = view.timeline.indexOf(timeline[0]);
   const index = current ? view.timeline.indexOf(current) : firstLocal - 1;
   const previous = view.timeline[index - (current ? 1 : 0)];
   const next = view.timeline[index + 1];
@@ -251,23 +260,25 @@ function learningNodeUrl(view, node) {
 
 async function openLearningPin(view, node, autoplay = true, initialTime) {
   if (!node || !view.points.has(node)) return;
-  if (view.detail !== node) renderLearningDetail(view, node);
   view.mediaRequest?.abort();
+  view.video.pause();
+  view.target = null;
   const request = new AbortController();
   view.mediaRequest = request;
-  learningPlaybackMessage('');
+  learningPlaybackMessage('正在定位要点…');
   try {
     const response = await fetch(learningNodeUrl(view, node) + '?play=1', {signal: request.signal, cache: 'no-store'});
     const data = await response.json();
     if (!learningMapCurrent(view) || view.mediaRequest !== request || request.signal.aborted) return;
     if (!response.ok) throw Error(data.error || '打不开这个要点的视频');
+    learningPlaybackMessage('');
+    if (view.detail !== node) renderLearningDetail(view, node);
     const t = initialTime ?? data.t;
     if (view.playback?.job === data.job && view.playback.part === data.part && view.video.readyState >= 1) {
       view.target = null;
       seekLearningVideo(view, t, autoplay);
       return;
     }
-    view.video.pause();
     view.playback = data;
     view.target = {t, autoplay};
     $('#lmPlayingTitle').textContent = view.points.get(node).video;
@@ -313,7 +324,7 @@ async function learningMapClick(event) {
       if (!response.ok) throw Error(result.error || '保存失败');
       view.points.get(node).note = result.note;
       if (view.drafts.get(node) === note) view.drafts.delete(node);
-      status.textContent = '笔记已保存';
+      status.textContent = view.drafts.has(node) ? '有未保存的修改' : '笔记已保存';
     } catch (error) {
       if (learningMapCurrent(view)) status.textContent = error.message;
     } finally {
@@ -324,5 +335,8 @@ async function learningMapClick(event) {
 
 $('#learningMapBody').addEventListener('click', learningMapClick);
 $('#learningMapBody').addEventListener('input', event => {
-  if (event.target.id === 'lmNote' && learningMapView) learningMapView.drafts.set(learningMapView.detail, event.target.value);
+  if (event.target.id === 'lmNote' && learningMapView) {
+    learningMapView.drafts.set(learningMapView.detail, event.target.value);
+    $('#lmNoteStatus').textContent = '有未保存的修改';
+  }
 });

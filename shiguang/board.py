@@ -601,12 +601,82 @@ def run_task_process(tid, worker):
         run_claimed(task_dict(row), worker)
 
 
+_TASK_SOURCES = (
+    ('session', 'live_sessions', 'key'), ('source', 'live_sources', 'id'),
+    ('reference', 'live_references', 'id'), ('recording', 'live_recordings', 'id'),
+    ('clip', 'live_clips', 'id'), ('book', 'books', 'id'), ('note', 'notes', 'id'),
+)
+
+
+def _visible_jobs(jobs, owner, admin):
+    from flask import g, has_request_context
+    from . import web
+    if not all(type(jid) is int and 0 < jid < 2**63 for jid in jobs):
+        return False
+    if not admin and has_request_context():
+        # An anonymous viewer can have thousands of unrelated failures ahead of
+        # their own. Resolve ownership once per request, never once per failure.
+        if 'board_job_ids' not in g:
+            g.board_job_ids = {r['id'] for r in q(
+                "SELECT id FROM jobs WHERE owner=? AND status NOT IN ('deleted','cancelled')", (g.owner,)
+            )} - web.hidden_ids()
+        return g.owner == owner and g.board_job_ids.issuperset(jobs)
+    rows = q("SELECT id,owner FROM jobs WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(jobs),))
+    return len(rows) == len(set(jobs)) and (admin or all(r['owner'] == owner for r in rows))
+
+
+def _payload_visible(payload, owner, admin=False, *, follow=True):
+    """Authorize against current source rows. A copied owner never overrides a source."""
+    if not isinstance(payload, dict) or not owner:
+        return False
+    assigned = payload.get('owner')
+    if assigned and not admin and assigned != owner:
+        return False
+    scoped = bool(assigned)
+    if '_completed_task' in payload:
+        tid = payload['_completed_task']
+        if not follow or type(tid) is not int or not 0 < tid < 2**63:
+            return False
+        parent = q('SELECT kind,payload FROM tasks WHERE id=?', (tid,), one=True)
+        if not parent or parent['kind'] == 'task_followup' or not _payload_visible(
+                json.loads(parent['payload']), owner, admin, follow=False):
+            return False
+        scoped = True
+    jobs = [payload['job']] if payload.get('job') is not None else []
+    if payload.get('sources') is not None:  # learning maps can combine several videos
+        sources = payload['sources']
+        if not isinstance(sources, list) or not all(isinstance(s, list) and s for s in sources):
+            return False
+        jobs.extend(s[0] for s in sources)
+    if payload.get('ids') is not None:  # an explicit media steward selection
+        if not isinstance(payload['ids'], list):
+            return False
+        jobs.extend(payload['ids'])
+    if jobs:
+        if not _visible_jobs(jobs, owner, admin):
+            return False
+        scoped = True
+    for key, table, column in _TASK_SOURCES:
+        value = payload.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) and not (type(value) is int and 0 < value < 2**63):
+            return False
+        row = q(f'SELECT owner FROM {table} WHERE {column}=?', (value,), one=True)
+        if not row or not admin and row['owner'] != owner:
+            return False
+        scoped = True
+    return scoped
+
+
 def retry_allowed(task, owner, admin=False):
     if core.LIVE_ARCHIVE_ONLY and task['kind'].startswith('live_'):
         return False
     # Re-running computation is safe; publishing and arbitrary model requests have separate review flows.
     if task["kind"] == "task_followup":
         payload = json.loads(task["payload"] or "{}")
+        if not _payload_visible(payload, owner, admin):
+            return False
         parent = q("SELECT * FROM tasks WHERE id=?", (payload.get("_completed_task"),), one=True)
         return bool(parent and parent["kind"] != "task_followup" and retry_allowed(parent, owner, admin))
     if task['kind'] not in {'live_calibrate', 'live_refine', 'live_verify', 'live_style', 'live_reference', 'live_transcribe', 'live_analyze',
@@ -614,18 +684,44 @@ def retry_allowed(task, owner, admin=False):
                              'cover', 'index_subs', 'save_subs', 'translate', 'summarize', 'explain_failure', 'digest', 'notes_recap',
                              'steward_scan', 'steward_index'}:
         return False
-    payload = json.loads(task['payload'] or '{}')
-    if payload.get('owner'):
-        return admin or payload['owner'] == owner
-    if payload.get('session'):
-        row = q('SELECT owner FROM live_sessions WHERE key=?', (payload['session'],), one=True)
-        return bool(row and (admin or row['owner'] == owner))
-    for key, table in (('source','live_sources'), ('reference','live_references'), ('recording','live_recordings'),
-                       ('clip','live_clips'), ('job','jobs'), ('book','books'), ('note','notes')):
-        if payload.get(key) is not None:
-            row = q(f'SELECT owner FROM {table} WHERE id=?', (payload[key],), one=True)
-            return bool(row and (admin or row['owner'] == owner))
-    return False
+    return _payload_visible(json.loads(task['payload'] or '{}'), owner, admin)
+
+
+def _board_incidents(recent, owner):
+    # heal.recent already enforces the crawl and job filters. Older task reports
+    # may only have an embedded book/note reference, or no reliable attribution.
+    visible = []
+    contexts = {r['id']: r['context'] for r in q(
+        'SELECT id,context FROM incidents WHERE id IN (SELECT value FROM json_each(?))',
+        (json.dumps([item['id'] for item in recent]),))}
+    for item in recent:
+        try:
+            context = json.loads(contexts.get(item['id']) or '{}')
+            raw = context.get('task', {}).get('payload', {})
+            data = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(data, dict):
+                continue
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if context.get('owner') or context.get('job'):
+            if not _payload_visible(context, owner) or (data and not _payload_visible(data, owner)):
+                continue
+            visible.append(item)
+        elif not data or not any(data.get(k) for k in ('job', 'note', 'book', '_completed_task', 'owner')):
+            # A system-wide repair status is useful, its logs are not public.
+            visible.append({'label': '系统维护', 'state': item['state'], 'last': item['last']})
+    return visible
+
+
+def _failed_tasks(since, full):
+    # Sort lightweight IDs once. Read the (sometimes large) payloads in
+    # bounded batches until the caller has five visible failures.
+    ids = [r['id'] for r in q("SELECT id FROM tasks WHERE state='failed' AND updated>=? "
+                              "ORDER BY updated DESC,id DESC LIMIT ?", (since, 5 if full else -1))]
+    for i in range(0, len(ids), 64):
+        yield from q("SELECT id,kind,payload,error FROM tasks WHERE state='failed' AND updated>=? "
+                     "AND id IN (SELECT value FROM json_each(?)) ORDER BY updated DESC,id DESC",
+                     (since, json.dumps(ids[i:i+64])))
 
 
 def board_summary(since=0):
@@ -641,26 +737,41 @@ def board_summary(since=0):
             kinds[r["kind"]]["hours"] += (r["secs"] or 0) / 3600
     for k in kinds.values():
         k["hours"] = round(k["hours"], 1)
-    running = [{"id": r["id"], "kind": r["kind"], "label": TASK_KINDS.get(r["kind"], {}).get("label", r["kind"]),
-                "worker": r["worker"], "title": json.loads(r["payload"]).get("title"),
-                "pct": r["pct"]}
-               for r in q("SELECT *, CASE WHEN json_valid(progress) THEN json_extract(progress,'$.pct') END AS pct "
-                          "FROM tasks WHERE state='running' ORDER BY updated DESC")]
-    failed = [{"id": r["id"], "label": TASK_KINDS.get(r["kind"], {}).get("label", r["kind"]),
-               "title": json.loads(r["payload"]).get("title"), "error": (r["error"] or "")[:200]}
-              for r in q("SELECT * FROM tasks WHERE state='failed' AND updated >= ? ORDER BY updated DESC LIMIT 5", (since,))]
-    from flask import g, has_request_context
-    if has_request_context():
-        for item in failed:
-            task = q('SELECT * FROM tasks WHERE id=?', (item['id'],), one=True)
-            item['retryable'] = retry_allowed(task, g.owner, g.admin)
+    from flask import g, has_request_context, request
+    from . import heal, web
+    browser = has_request_context()
+    token = request.headers.get('X-Compute-Token') if browser else None
+    full = not browser or g.admin or (request.path == '/api/tasks' and token
+                                     and token.isascii() and web.compute_auth() is None)
+    running, failed = [], []
+    for r in q("SELECT id,kind,payload,worker,CASE WHEN json_valid(progress) THEN json_extract(progress,'$.pct') END AS pct "
+               "FROM tasks WHERE state='running' ORDER BY updated DESC"):
+        payload = json.loads(r['payload'])
+        if full or _payload_visible(payload, g.owner):
+            running.append({"id": r["id"], "kind": r["kind"], "label": TASK_KINDS.get(r["kind"], {}).get("label", r["kind"]),
+                            "worker": r["worker"], "title": payload.get("title"), "pct": r["pct"]})
+    # Apply the five-row cap after authorization so another owner's failures
+    # cannot push the viewer's actionable failures off the board.
+    for r in _failed_tasks(since, full):
+        payload = json.loads(r['payload'])
+        if not full and not _payload_visible(payload, g.owner):
+            continue
+        item = {"id": r["id"], "label": TASK_KINDS.get(r["kind"], {}).get("label", r["kind"]),
+                "title": payload.get("title"), "error": (r["error"] or "")[:200]}
+        if browser:
+            item['retryable'] = retry_allowed(r, g.owner, g.admin)
+        failed.append(item)
+        if len(failed) == 5:
+            break
+    running_ids = {task['id'] for task in running}
     workers = [{"name": r["name"], "caps": json.loads(r["caps"]), "seen": r["seen"],
-                "online": time.time() - r["seen"] < WORKER_FRESH, "task": r["task"],
+                "online": time.time() - r["seen"] < WORKER_FRESH,
+                "task": r["task"] if full or r["task"] in running_ids else None,
                 "paused": json.loads(r["paused"])["why"] if r["paused"] else None}
                for r in q("SELECT * FROM workers ORDER BY seen DESC")]
-    from . import heal
+    recent = heal.recent()
     return {"kinds": kinds, "running": running, "failed": failed, "workers": workers, "enabled": IDLE_WORK,
-            "busy": box_busy(), "heal": heal.recent()}
+            "busy": box_busy(), "heal": recent if full else _board_incidents(recent, g.owner)}
 
 
 @once("board_chapters")

@@ -86,6 +86,7 @@ function mainSearchInput() {
 function changeMainSearchMode() { mainSearchInput(); }
 async function submitMainSearch(event) {
   event?.preventDefault(); clearTimeout(searchTimer);
+  if (chip === 'subs') { filterSubscriptions(); return; }
   if (typeof libraryQuerySearchInput==='function' && libraryQuerySearchInput(true)) return;
   if (chip === 'live') return;
   const text = $('#search').value.trim();
@@ -175,4 +176,3 @@ function renderMainSearch() {
   $('#mainLibraryCount').textContent = workspaceLoading ? '正在搜索…' : paged ? `共 ${mainLibraryPage.total} 条 · 本页 ${count} 条` : count + ' 条';
 }
 window.addEventListener('DOMContentLoaded', syncMainSearchControls);
-window.addEventListener('popstate', () => resetMainSearch());

@@ -8,7 +8,8 @@ function stopPlayerSeries() {
   seriesAutoplay = null;
   ++playerSeriesEpoch;
   if (playerSeries) {
-    playerSeries.controller?.abort(); playerSeries.scopeController?.abort(); clearTimeout(playerSeries.timer); clearInterval(playerSeries.poll);
+    playerSeries.controller?.abort(); playerSeries.scopeController?.abort(); playerSeries.playController?.abort();
+    clearTimeout(playerSeries.timer); clearInterval(playerSeries.poll);
     playerSeries.coverObserver?.disconnect();
     playerSeries.coverRequests?.forEach(controller => controller.abort());
     playerSeries.covers?.forEach(url => { if (url) URL.revokeObjectURL(url); });
@@ -36,7 +37,9 @@ function setupPlayerSeries(job) {
   const s = playerSeries, box = $('#playerSeries'); if (!box) return;
   box.innerHTML = `<div class="player-series-head"><b id="playerSeriesName"></b><span id="playerSeriesCount" class="hint"></span></div>
     <input id="playerSeriesQuery" type="search" maxlength="128" aria-label="搜索合集分集" placeholder="搜索分集" value="${esc(s.q)}" oninput="filterPlayerSeries(this.value)">
-    <div id="playerSeriesError" class="err" role="status"></div><div id="playerSeriesList" class="player-series-list" role="list" aria-label="合集视频列表" onscroll="if(playerSeries)playerSeries.scroll=this.scrollTop"></div>
+    <div id="playerSeriesError" class="err" role="status"></div>
+    <button id="playerSeriesRetry" type="button" class="link" hidden onclick="loadPlayerSeries(playerSeries.retry)">重新加载</button>
+    <div id="playerSeriesList" class="player-series-list" role="list" aria-label="合集视频列表" onscroll="if(playerSeries)playerSeries.scroll=this.scrollTop"></div>
     <button id="playerSeriesMore" class="link" onclick="loadPlayerSeries(playerSeries.next)">加载更多</button>`;
   renderPlayerSeries();
   if (s !== previous) loadPlayerSeries();
@@ -48,6 +51,7 @@ function renderPlayerSeries() {
   $('#playerSeriesName').textContent = s.name;
   $('#playerSeriesCount').textContent = s.loading && !s.items.length ? '加载中…' : `${s.total} 个视频`;
   $('#playerSeriesError').textContent = s.error;
+  $('#playerSeriesRetry').hidden = s.retry == null || s.loading;
   const list = $('#playerSeriesList'), scroll = s.scroll ?? list.scrollTop;
   list.innerHTML = s.items.map(item => {
     const active = watching.id === item.id, pending = s.pending === item.id;
@@ -56,8 +60,8 @@ function renderPlayerSeries() {
       ? `${season === 0 ? '特别篇 ' : season > 1 ? '第 ' + season + ' 季 · ' : ''}第 ${episode} 集 · ` : '';
     const status = pending ? '加载中…' : active ? '正在播放' : !item.playable ? '尚不可播放' : item.watched ? '已看完' : '播放';
     return `<div role="listitem"><button class="player-series-item${active ? ' active' : ''}" data-series-job="${item.id}" aria-current="${active ? 'true' : 'false'}"
-      ${!item.playable || pending ? 'disabled' : ''} onclick="playSeriesVideo(${item.id})"><span class="player-series-cover" data-series-cover="${item.id}"${item.thumb ? ' data-has-cover="1"' : ''}>${s.covers.get(item.id) ? `<img src="${esc(s.covers.get(item.id))}" alt="">` : '<span>暂无封面</span>'}</span><span class="player-series-text"><span>${esc(item.title)}</span><small>${esc(label + status)}</small></span></button></div>`;
-  }).join('') || (!s.loading ? '<p class="hint">没有匹配的分集</p>' : '');
+      ${!item.playable || pending || active ? 'disabled' : ''} onclick="playSeriesVideo(${item.id})"><span class="player-series-cover" data-series-cover="${item.id}"${item.thumb ? ' data-has-cover="1"' : ''}>${s.covers.get(item.id) ? `<img src="${esc(s.covers.get(item.id))}" alt="">` : '<span>暂无封面</span>'}</span><span class="player-series-text"><span>${esc(item.title)}</span><small>${esc(label + status)}</small></span></button></div>`;
+  }).join('') || (!s.loading && !s.error ? '<p class="hint">没有匹配的分集</p>' : '');
   list.scrollTop = scroll;
   if (s.focusActive && s.items.length) {
     const active = list.querySelector('[aria-current="true"]');
@@ -65,7 +69,7 @@ function renderPlayerSeries() {
     s.focusActive = false;
   }
   s.scroll = list.scrollTop;
-  $('#playerSeriesMore').hidden = !s.more; $('#playerSeriesMore').disabled = s.loading;
+  $('#playerSeriesMore').hidden = !s.more || s.retry != null; $('#playerSeriesMore').disabled = s.loading;
   observePlayerSeriesCovers(s, list);
 }
 function observePlayerSeriesCovers(s, list) {
@@ -107,7 +111,7 @@ async function loadPlayerSeries(offset = 0) {
   const s = playerSeries; if (!s || !playerSeriesCurrent(s)) return;
   const queryEpoch = s.queryEpoch;
   s.controller?.abort(); const controller = s.controller = new AbortController();
-  s.loading = true; s.error = ''; renderPlayerSeries();
+  s.loading = true; s.error = ''; s.retry = null; renderPlayerSeries();
   try {
     const params = new URLSearchParams({sort:s.sort, q:s.q, offset:String(offset), limit:'100'});
     const response = await fetch(`/api/series/${s.id}?${params}`, {signal:controller.signal});
@@ -126,7 +130,11 @@ async function loadPlayerSeries(offset = 0) {
     s.total = Number(data.total) || 0; s.more = !!data.more; s.next = (Number(data.offset) || 0) + items.length;
     s.membership = data.membership;
     s.name = data.series || s.name;
-  } catch (e) { if (playerSeriesCurrent(s) && queryEpoch === s.queryEpoch && e.name !== 'AbortError') s.error = '合集加载失败，请稍后重试'; }
+  } catch (e) {
+    if (playerSeriesCurrent(s) && s.controller === controller && queryEpoch === s.queryEpoch && e.name !== 'AbortError') {
+      s.error = '合集加载失败，请稍后重试'; s.retry = offset;
+    }
+  }
   finally {
     if (playerSeriesCurrent(s) && s.controller === controller && queryEpoch === s.queryEpoch) { s.loading = false; renderPlayerSeries(); }
   }
@@ -157,17 +165,23 @@ function filterPlayerSeries(text) {
   renderPlayerSeries(); s.timer = setTimeout(() => loadPlayerSeries(), 400);
 }
 async function playSeriesVideo(id, transition = null) {
-  const s = playerSeries; if (!s || !playerSeriesCurrent(s) || s.pending === id) return;
+  const s = playerSeries; if (!s || !playerSeriesCurrent(s) || s.pending === id || watching.id === id) return;
   if (transition && !nextIsCurrent(transition)) return;
   if (!transition) cancelNextEpisode();
   const item = transition?.item || s.items.find(item => item.id === id);
   if (!item?.playable || item.id !== id) return;
   const epoch = s.playEpoch = (s.playEpoch || 0) + 1;
+  const playback = watching, openEpoch = typeof watchOpenEpoch === 'undefined' ? null : watchOpenEpoch;
+  const current = () => playerSeriesCurrent(s) && s.playEpoch === epoch && watching === playback
+    && (openEpoch === null || watchOpenEpoch === openEpoch);
+  s.playController?.abort();
+  const controller = s.playController = new AbortController();
+  if (s.retry == null) s.error = '';
   s.pending = id; renderPlayerSeries();
   try {
-    const response = await fetch(`/api/jobs?mode=exact&only=1&ids=${id}`);
+    const response = await fetch(`/api/jobs?mode=exact&only=1&ids=${id}&detail=1`, {signal:controller.signal});
     const data = await response.json();
-    if (!playerSeriesCurrent(s) || s.playEpoch !== epoch || transition && !nextIsCurrent(transition)) return;
+    if (!current() || transition && !nextIsCurrent(transition)) return;
     if (data.storage_owner && data.storage_owner !== s.owner) {
       stopPlayerSeries(); if (typeof clearMainSearchPermission === 'function') clearMainSearchPermission('账号已变化，请刷新后重试'); return;
     }
@@ -182,16 +196,28 @@ async function playSeriesVideo(id, transition = null) {
     if (transition) {
       // A series can be reclassified or an episode can disappear during the countdown.
       const fresh = await fetchFollowingEpisode(transition);
-      if (!nextIsCurrent(transition) || fresh.item?.id !== id || s.playEpoch !== epoch) {
+      if (!current() || !nextIsCurrent(transition) || fresh.item?.id !== id) {
         if (nextIsCurrent(transition)) endAutoplay('合集已发生变化，请手动选集');
         return;
       }
     }
     const index = state.jobs.findIndex(job => job.id === id);
-    if (index < 0) state.jobs.push(job); else state.jobs[index] = job;
+    // Detail responses have no cursor membership or search provenance. Keep those
+    // on existing cards and never inject an off-page sibling into the main grid.
+    const previous = state.jobs[index];
+    if (previous) {
+      for (const field of ['page_item','resume_only','series_summary','hits','match','match_where']) {
+        if (field in previous) job[field] = previous[field];
+      }
+      state.jobs[index] = job;
+    } else state.jobs.push({...job, page_item:false, resume_only:true});
     await openWatch(id);
-  } catch (e) { if (playerSeriesCurrent(s) && s.playEpoch === epoch) { s.error = '分集加载失败，请稍后重试'; renderPlayerSeries(); } }
-  finally { if (playerSeriesCurrent(s) && s.pending === id) { s.pending = null; renderPlayerSeries(); } }
+  } catch (e) { if (current() && e.name !== 'AbortError') s.error = '分集加载失败，请稍后重试'; }
+  finally {
+    if (playerSeriesCurrent(s) && s.playEpoch === epoch) {
+      s.pending = null; s.playController = null; renderPlayerSeries();
+    }
+  }
 }
 
 // Opt in only for this open series. Never derive a successor from the displayed

@@ -1447,7 +1447,7 @@ def jobs(*, metadata_override=False):
             listed_subs = [sub for sub in listed_subs if sub['id'] in owned_subs]
         response = jsonify(jobs=out, job_stream=stream_boot, task_counts=stream_boot['task_counts'] if stream_boot else None, disk={"free": usage.free if usage else None, "total": usage.total if usage else None}, metadata_pending=deferred,
                        storage_owner=g.owner, secure_url=PUBLIC_URL if PUBLIC_URL.startswith("https://") else None,
-                       features={"live_archive_only": core.LIVE_ARCHIVE_ONLY, "content_search": bool(g.user and content_search.enabled() and not revealed()), "files": bool(g.user and file_browser.available(g.owner) and not revealed()), "ai": bool(LLM_API_KEY), "telegram": bool(TG_TOKEN), "note_sources": True}, admin=g.admin, user=g.user,
+                       features={"live_archive_only": core.LIVE_ARCHIVE_ONLY, "content_search": bool(g.user and content_search.enabled() and not revealed()), "files": bool(g.user and file_browser.available(g.owner) and not revealed()), "ai": bool(LLM_API_KEY), "telegram": bool(TG_TOKEN), "note_sources": True, "note_idempotency": True}, admin=g.admin, user=g.user,
                        privacy={"revealed": show_hidden}, external=g.external,  # no hidden counts on purpose
                        subs=listed_subs, sub_interval=channels.SUB_INTERVAL,
                        bili_cookie=channels.bili_cookie_state() if g.admin and not deferred else None, more=more, next_cursor=browse_page['cursor'] if browse_page else None,
@@ -2092,26 +2092,32 @@ def notes_list():
     return jsonify(notes=[notes.note_dict(r, term) for r in rows[:50]], more=len(rows) > 50, **extra)
 
 
+@app.post("/api/notes/submit")
+def note_submit():
+    """Keep retryable uploads separate so an older server cannot silently create duplicates."""
+    try:
+        key = notes.ordinary_note_key(request.headers.get("Idempotency-Key", ""))
+    except ValueError:
+        return jsonify(error="随记提交编号缺失或格式无效"), 400
+    return note_add(key)
+
+
 @app.post("/api/notes")
-def note_add():
+def note_add(key=None):
     text = (request.form.get("text") or "").strip()[:20000]
     files = request.files.getlist("media")
     if not text and not files:
         return jsonify(error="空的"), 400
-    now = time.time()
-    with db_lock:
-        cur = core.DB.execute("INSERT INTO notes (owner, text, device, created, updated) VALUES (?,?,?,?,?)",
-                         (g.owner, text, g.device_label, notes.note_time(request.form.get("created")) or now, now))
-        core.DB.commit()
-        nid = cur.lastrowid
-    media = notes.save_note_files(nid, files)
-    q("UPDATE notes SET media=?, pending=? WHERE id=?",
-      (json.dumps(media, ensure_ascii=False), int(any(m["todo"] for m in media)), nid))
-    if media:
-        board.publish("note_media", f"note:{nid}", 60, force=True)  # note_ai follows it
-    elif LLM_API_KEY:
-        board.publish("note_ai", f"note:{nid}", 30)
-    return jsonify(note=notes.note_dict(notes.note_row(nid)))
+    try:
+        row, created = notes.create_note(text, files, notes.note_time(request.form.get("created")), key)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    if created:
+        if row["pending"]:
+            board.publish("note_media", f"note:{row['id']}", 60, force=True)  # note_ai follows it
+        elif LLM_API_KEY:
+            board.publish("note_ai", f"note:{row['id']}", 30)
+    return jsonify(note=notes.note_dict(row))
 
 
 @app.post("/api/notes/<int:nid>")

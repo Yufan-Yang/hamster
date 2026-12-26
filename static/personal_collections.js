@@ -1,6 +1,29 @@
 // Collection names, selection and titles live only for the current account and privacy view.
 let personalCollections = null;
+let personalPlaybackReturn = null;
 const quickLaterRequests = new Map();
+
+function dismissPersonalStep() {
+  const view = personalCollections;
+  if (!view || view.busy || !currentCollectionScope(view)) return false;
+  if (view.form) {
+    const trigger = view.form === 'rename' ? '#pcRename' : '#pcNew';
+    editPersonalCollectionName(null);
+    $(trigger).focus({preventScroll:true});
+    return true;
+  }
+  if (!view.picked.size) return false;
+  selectPersonalCollectionPage(false);
+  $('#pcSelectAll').focus({preventScroll:true});
+  return true;
+}
+
+async function restorePersonalPlayback() {
+  const back = personalPlaybackReturn;
+  personalPlaybackReturn = null;
+  if (!back || personalCollections || !currentCollectionScope(back) || back.url !== location.href) return;
+  await openPersonalCollections([], back.active, back);
+}
 
 function personalCollectionScope() {
   return {owner: storageOwner, epoch: privateViewEpoch, private: !!privacyToken && !!state.privacy?.revealed,
@@ -24,6 +47,7 @@ function closePersonalCollections() {
 }
 
 function resetPersonalCollections() {
+  personalPlaybackReturn = null;
   closePersonalCollections();
   for (const scope of quickLaterRequests.values()) scope.controller.abort();
   quickLaterRequests.clear();
@@ -60,14 +84,24 @@ async function saveForLater(id) {
   }
 }
 
-async function openPersonalCollections(ids = [], preferred = null) {
+async function openPersonalCollections(ids = [], preferred = null, back = null) {
   const addIds = [...new Set(ids)];
   if (addIds.length > 200) { toast('每次可整理 200 个视频，请减少选择后重试'); return; }
   closePersonalCollections();
-  personalCollections = {...personalCollectionScope(), addIds, lists: [], active: Number.isSafeInteger(preferred) ? preferred : null, members: [],
+  if (!addIds.length) personalPlaybackReturn = null;
+  const view = personalCollections = {...personalCollectionScope(), addIds, lists: [], active: Number.isSafeInteger(preferred) ? preferred : null, members: [],
     more: false, picked: new Set(), form: null, busy: false, error: ''};
   $('#personalCollectionsSheet').hidden = false;
-  await refreshPersonalCollections();
+  await withPersonalCollection(v => readPersonalCollections(v, v.active, back?.pages || 1));
+  if (view !== personalCollections || !currentCollectionScope(view)) return;
+  const panel = $('#personalCollectionsSheet').querySelector?.('.personal-collections-sheet');
+  if (panel) panel.scrollTop = 0;
+  if (back && back.active === view.active) {
+    view.picked = new Set(view.members.filter(item=>back.picked.has(item.id)).map(item=>item.id));
+    renderPersonalCollections();
+    if (panel) panel.scrollTop = back.top;
+    $('#pcMembers').querySelector?.('[data-member="'+back.id+'"] .pc-title')?.focus({preventScroll:true});
+  }
 }
 
 async function withPersonalCollection(work) {
@@ -108,7 +142,11 @@ async function readPersonalCollections(view, requested = view.active, pages = 1)
 }
 
 function refreshPersonalCollections() {
-  return withPersonalCollection(view => readPersonalCollections(view));
+  return withPersonalCollection(async view => {
+    const picked = new Set(view.picked), active = view.active;
+    await readPersonalCollections(view, active, Math.ceil(view.members.length / 50));
+    if (active === view.active) view.picked = new Set(view.members.filter(item=>picked.has(item.id)).map(item=>item.id));
+  });
 }
 
 function choosePersonalCollection(id) {
@@ -172,7 +210,8 @@ function selectPersonalCollectionPage(checked) {
   const view = personalCollections;
   if (!view || view.busy) return;
   view.picked = new Set(checked ? view.members.map(item => item.id) : []);
-  renderPersonalCollections();
+  for (const input of $('#pcMembers').querySelectorAll?.('input[type=checkbox]') || []) input.checked = checked;
+  renderPersonalSelection(view);
 }
 
 function pickPersonalMember(id, checked) {
@@ -210,6 +249,7 @@ function reorderPersonalMember(id, direction) {
 }
 
 function openPersonalMember(id) {
+  const top = $('#personalCollectionsSheet').querySelector?.('.personal-collections-sheet')?.scrollTop || 0;
   return withPersonalCollection(async view => {
     if (!view.members.some(item => item.id === id && item.playable)) return;
     const response = await fetch('/api/jobs?mode=exact&only=1&ids=' + id,
@@ -221,7 +261,18 @@ function openPersonalMember(id) {
       closePersonalCollections(); toast('视频或权限已变化，请重新打开合集'); return;
     }
     const index = state.jobs.findIndex(item => item.id === id);
-    if (index < 0) state.jobs.push(job); else state.jobs[index] = job;
+    if (index < 0) state.jobs.push({...job, page_item:false, resume_only:true});
+    else {
+      const previous = state.jobs[index];
+      for (const field of ['page_item','resume_only','series_summary','hits','match','match_where']) {
+        if (field in previous) job[field] = previous[field];
+      }
+      state.jobs[index] = job;
+    }
+    if (typeof location !== 'undefined') personalPlaybackReturn = {
+      ...personalCollectionScope(), url: location.href, active: view.active, id, top,
+      pages: Math.ceil(view.members.length / 50), picked: new Set(view.picked)
+    };
     closePersonalCollections();
     await openWatch(id);
   });
@@ -233,8 +284,19 @@ function renderPersonalSelection(view) {
   $('#pcSelectAll').indeterminate = count > 0 && count < view.members.length;
   $('#pcSelectAll').disabled = view.busy;
   $('#pcSelected').textContent = count ? '已选 ' + count + (count > 200 ? '（每次最多 200 个）' : ' 个') : '';
+  if (count && typeof document !== 'undefined') {
+    const cancel = document.createElement('button');
+    cancel.className = 'link'; cancel.type = 'button'; cancel.textContent = '取消选择';
+    cancel.disabled = view.busy;
+    cancel.onclick = () => {
+      selectPersonalCollectionPage(false);
+      $('#pcSelectAll').focus({preventScroll:true});
+    };
+    $('#pcSelected').append(' ', cancel);
+  }
   const targets = view.lists.length > 1;
-  $('#pcTarget').hidden = $('#pcMove').hidden = !targets;
+  $('#pcTarget').hidden = $('#pcMove').hidden = !targets || !count;
+  $('#pcRemove').hidden = !count;
   $('#pcTarget').disabled = view.busy || !targets;
   $('#pcMove').disabled = $('#pcRemove').disabled = view.busy || !count || count > 200;
 }
@@ -269,7 +331,7 @@ function renderPersonalCollections() {
   const disabled = view.busy ? ' disabled' : '';
   $('#pcMembers').innerHTML = picker ? '' : view.members.map((item, i) => {
     const id = Number(item.id), title = esc(item.title || '未命名视频');
-    return `<article class="pc-member">
+    return `<article class="pc-member" data-member="${id}">
       <input type="checkbox" aria-label="选择 ${title}" onchange="pickPersonalMember(${id}, this.checked)"${view.picked.has(id) ? ' checked' : ''}${disabled}>
       <div>${item.playable ? `<button class="link pc-title" onclick="openPersonalMember(${id})"${disabled}>${title}</button>` : `<span>${title}</span>`}
         ${!item.playable ? '<small>暂不可播放</small>' : item.watched ? '<small>已看完</small>' : ''}</div>

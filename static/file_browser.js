@@ -1,4 +1,7 @@
 let fileDialog = null;
+function dismissFileStep() {
+  return fileDialog?.dismissStep?.() || false;
+}
 function closeFiles() {
   if (fileDialog) {
     const dialog = fileDialog;
@@ -29,7 +32,7 @@ async function openFiles(jobId=null,part=0) {
   const items=find('.file-items'), side=find('aside'), status=find('[role=status]'), more=find('[data-more]');
   const sameView = () => fileDialog===dialog && owner===storageOwner && epoch===privateViewEpoch;
   const current = () => sameView() && items.isConnected;
-  let root, parent, mode, cursor, generation=0, operations=[], moving=null;
+  let root, parent, mode, cursor, generation=0, operations=[], moving=null, pages=0, parentFolder=null;
   const tree=find('.file-tree'), nav=find('nav');
   const dateFormat=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'});
   function sizeLabel(n) {
@@ -69,11 +72,39 @@ async function openFiles(jobId=null,part=0) {
     if(menu?.matches('.file-tools') && e.target.closest('button')) menu.open=false;
     dismissMenus(menu);
   });
+  dialog.addEventListener('click',e=>{
+    if(side.querySelector('[data-dismiss]:disabled') && e.target.closest('.file-locations,main')) {
+      e.preventDefault();e.stopPropagation();
+      status.textContent='正在处理文件，请稍候';
+      return;
+    }
+    if(!selectingFiles || !chosen.size || !e.target.closest('nav button,.file-tree,.file-crumbs button,.folder .file-name')) return;
+    e.preventDefault();e.stopPropagation();
+    status.textContent='已选择 '+chosen.size+' 项，请先完成批量操作或取消多选';
+  },true);
+  dialog.dismissStep=()=>{
+    const open=find('details[open]');
+    if(open) {dismissMenus();open.querySelector('summary').focus();return true;}
+    if(!side.hidden) {
+      const close=side.querySelector('.file-collapse,.file-pane-title button,[data-dismiss]');
+      if(close?.dataset.completed) return false;
+      if(close) {close.click();return true;}
+    }
+    if(moving) {cancelDestination();return true;}
+    if(selectingFiles) {selectingFiles=false;load(mode,parent);return true;}
+    if(parentFolder!==null && !jobId) {
+      const child=parent;
+      load('folder',parentFolder).then(()=>{
+        const row=Array.from(items.children).find(el=>el.dataset.file===String(child));
+        row?.querySelector('.file-name')?.focus();
+      });
+      return true;
+    }
+    return false;
+  };
   dialog.oncancel=e=>{
     e.preventDefault();
-    const open=find('details[open]');
-    if(open) {dismissMenus();open.querySelector('summary').focus();return;}
-    closeFiles();
+    if(!dismissFileStep()) closeFiles();
   };
   find('[data-close]').onclick=closeFiles;
   find('[data-layout]').onclick=e=>{e.currentTarget.textContent=items.classList.toggle('tiles')?'列表':'网格';};
@@ -338,7 +369,12 @@ async function openFiles(jobId=null,part=0) {
     if (kind==='copy') submit.textContent='确认复制到这里';
     if (kind==='transfer') submit.textContent='确认跨目录移动';
     if (kind==='move') submit.textContent='确认移到这里';
-    const cancel=button('取消',()=>{moving=null;side.replaceChildren();side.hidden=true;load(mode,parent);});
+    const cancel=button('取消',()=>{
+      side.replaceChildren();side.hidden=true;
+      if(kind==='rename') detail(item,items.querySelector('.previewing .file-name'));
+      else if(moving && kind!=='mkdir') cancelDestination();
+    });
+    cancel.dataset.dismiss='';
     cancel.type='button';
     form.append(cancel);
     submit.className='file-primary';
@@ -350,7 +386,7 @@ async function openFiles(jobId=null,part=0) {
     form.onsubmit=async e=>{
       e.preventDefault();
       if (submit.disabled || !current()) return;
-      submit.disabled=true;
+      submit.disabled=cancel.disabled=true;
       const body={kind,parent:destination,id:item?.id,version:item?.version,name:input.value,conflict:policy.value};
       if (['copy','transfer'].includes(kind)) body.destination=root.id;
       if (signature!==JSON.stringify(body)) {
@@ -363,12 +399,12 @@ async function openFiles(jobId=null,part=0) {
         const result=await r.json();
         if (!current() || !form.isConnected) return;
         if (!r.ok) {form.querySelector('p').textContent=result.error || '目录已不可用';return;}
-        moving=null;
+        if(kind!=='mkdir') moving=null;
         tree.open=false;
         await load('folder',destination);
         if (current()) status.textContent=result.state==='skipped'?'已跳过重名项':'操作完成';
       } catch {if(current())form.querySelector('p').textContent='结果尚未确认，请重试以核对。';}
-      finally {submit.disabled=false;}
+      finally {submit.disabled=cancel.disabled=false;}
     };
   }
   function detail(item,trigger=null) {
@@ -409,14 +445,14 @@ async function openFiles(jobId=null,part=0) {
     const actions=group('file-detail-actions',favorite);
     const secondary=group('file-extra');
     side.replaceChildren(collapse,title,info,actions);
-    if (mode==='folder' && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {
+    if (mode==='folder' && !moving && !selectingFiles && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {
       if (operations.includes('rename')) secondary.append(button('重命名',()=>edit('rename',item)));
       if (!item.directory && operations.includes('copy')) secondary.append(button('复制',()=>{
-        moving={item,volume:root.id,copy:true};
+        moving={item,volume:root.id,copy:true,origin:root,parent,top:previousTop,pages};
         load(mode,parent);
       }));
       if (operations.includes('move') || (!item.directory && operations.includes('transfer'))) secondary.append(button('移动',()=>{
-        moving={item,volume:root.id};
+        moving={item,volume:root.id,origin:root,parent,top:previousTop,pages};
         load(mode,parent);
       }));
       if (!item.directory && !item.links?.length && operations.includes('trash'))
@@ -449,9 +485,22 @@ async function openFiles(jobId=null,part=0) {
   }
   const chosen=new Map();
   let selectingFiles=false;
+  async function cancelDestination() {
+    const source=moving;
+    moving=null;
+    root=source.origin;
+    await load('folder',source.parent,false,source.batch);
+    for(let page=1;page<source.pages && cursor && current() && selectingFiles===!!source.batch && root===source.origin
+        && parent===source.parent && !moving;page++) await load('folder',source.parent,true,source.batch);
+    if(current() && !moving && root===source.origin && parent===source.parent) {
+      dialog.scrollTop=source.top;
+      const row=Array.from(items.children).find(el=>el.dataset.file===String(source.item?.id));
+      row?.querySelector('.file-name')?.focus({preventScroll:true});
+    }
+  }
   function chooseBatch(copy) {
     if(!chosen.size) {status.textContent='请先选择文件';return;}
-    moving={volume:root.id,copy,batch:Array.from(chosen.values())};
+    moving={volume:root.id,copy,batch:Array.from(chosen.values()),origin:root,parent,top:dialog.scrollTop,pages};
     selectingFiles=false;
     load(mode,parent);
   }
@@ -467,7 +516,11 @@ async function openFiles(jobId=null,part=0) {
     policy.add(new Option('重名项报错','cancel'));
     const active=()=>current() && panel.isConnected && root.id===destination;
     const submit=button(action==='copy'?'确认批量复制':'确认批量移动',run);
-    const close=button('取消批量操作',()=>{moving=null;load(mode,parent);});
+    const close=button('取消批量操作',()=>{
+      if(records.every(r=>r.state==='pending')) return cancelDestination();
+      moving=null;load(mode,parent);
+    });
+    close.dataset.dismiss='';
     const labels={pending:'待处理',running:'处理中',done:'成功',skipped:'跳过',failed:'失败',retry:'可重试'};
     function render() {
       const count=state=>records.filter(r=>r.state===state).length;
@@ -505,6 +558,8 @@ async function openFiles(jobId=null,part=0) {
       submit.textContent='仅重试失败项';
       submit.hidden=!records.some(r=>r.state==='retry');
       submit.disabled=close.disabled=false;
+      if(submit.hidden) close.dataset.completed='true';
+      status.textContent='';
       close.textContent='返回目录';
       tree.open=false;
     }
@@ -514,11 +569,14 @@ async function openFiles(jobId=null,part=0) {
     render();
     panel.scrollIntoView({block:'nearest'});
   }
-  async function load(nextMode='folder',nextParent='',append=false) {
+  async function load(nextMode='folder',nextParent='',append=false,restore=null) {
     const seq=++generation;
     if(!append) {
       if(nextMode!==mode || nextParent!==parent || moving) selectingFiles=false;
+      if(restore) selectingFiles=true;
       chosen.clear();
+      parentFolder=null;
+      pages=0;
     }
     mode=nextMode;parent=nextParent;more.hidden=true;
     if (!append) {
@@ -531,7 +589,12 @@ async function openFiles(jobId=null,part=0) {
       const args=new URLSearchParams({mode,parent,after:append?cursor:''});
       const data=await read('/api/files/'+root.id+'?'+args);
       if (seq!==generation) return;
-      for (const b of nav.children) b.setAttribute('aria-pressed',String(b.dataset.location===(mode==='folder'?root.id:mode)));
+      pages++;
+      parentFolder=mode==='folder' && data.crumbs.length ? data.crumbs.at(-2)?.id || '' : null;
+      for (const b of nav.children) {
+        b.setAttribute('aria-pressed',String(b.dataset.location===(mode==='folder'?root.id:mode)));
+        if(['favorites','recent'].includes(b.dataset.location)) b.disabled=!!moving;
+      }
       const crumbs=group('file-crumbs',button(root.name,()=>load()));
       for (const part of data.crumbs) crumbs.append(' / ',button(part.name,()=>load('folder',part.id)));
       if (mode!=='folder') crumbs.append(mode==='favorites'?' / 收藏':' / 最近修改');
@@ -560,10 +623,11 @@ async function openFiles(jobId=null,part=0) {
         if (operations.includes(action) && !(action==='transfer' && moving.item?.directory)) {
           path.append(button(moving.copy?'复制到这里':'移到这里',()=>moving.batch?batchPanel(action):edit(action,moving.item)));
         }
-        path.append(button(moving.copy?'取消复制':'取消移动',()=>{moving=null;load(mode,parent);}));
+        path.append(button(moving.copy?'取消复制':'取消移动',cancelDestination));
       }
       for (const item of data.items) {
         const row=group('file-row');
+        row.dataset.file=item.id;
         row.classList.toggle('folder',!!item.directory);
         row.classList.toggle('favorite',item.favorite);
         const name=button('',()=>item.directory?load('folder',item.id):detail(item,name),'file-name');
@@ -596,6 +660,9 @@ async function openFiles(jobId=null,part=0) {
         if(selectingFiles && !item.directory && (!item.links?.length || (item.links.length===1 && item.links[0].role==='media'))) {
           const check=document.createElement('input');
           check.type='checkbox';check.setAttribute('aria-label','选择 '+item.name);
+          if(restore?.some(old=>old.id===item.id && old.version===item.version)) {
+            check.checked=true;chosen.set(item.id,item);
+          }
           check.onchange=()=>{
             if(check.checked) chosen.set(item.id,item);else chosen.delete(item.id);
             status.textContent='已选择 '+chosen.size+' 项';
@@ -607,7 +674,7 @@ async function openFiles(jobId=null,part=0) {
       }
       cursor=data.next;
       more.hidden=!cursor;
-      status.textContent=items.childElementCount?'':mode==='folder'?'这里还没有文件。':mode==='favorites'?'还没有收藏的文件。':'还没有最近修改的文件。';
+      status.textContent=chosen.size?'已选择 '+chosen.size+' 项':items.childElementCount?'':mode==='folder'?'这里还没有文件。':mode==='favorites'?'还没有收藏的文件。':'还没有最近修改的文件。';
     } catch {if(seq===generation)failed();}
   }
   async function branches(container,volume,folder='',after='') {

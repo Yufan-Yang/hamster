@@ -1,5 +1,6 @@
 """Real Chromium status UI checks at desktop/mobile sizes; TV requests are mocked."""
 import functools
+import os
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import threading
@@ -21,7 +22,7 @@ class DeviceBrowser(unittest.TestCase):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(ROOT)))
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.play = sync_playwright().start()
-        cls.browser = cls.play.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+        cls.browser = cls.play.chromium.launch(executable_path=os.environ.get("CHROMIUM", "/usr/bin/chromium"), args=["--no-sandbox"])
 
     @classmethod
     def tearDownClass(cls):
