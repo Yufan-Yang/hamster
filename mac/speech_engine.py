@@ -380,9 +380,10 @@ def refine_pauses(words, spans, probs, align, duration):
             continue
         letters = sum(c.isalnum() for c in w['text'])
         stretched = letters == 1 and start < left and end - start >= 600
+        paired = letters == 2 and start < left and end - start >= 900
         tail = (letters == 2 and w.get('_untimed_tail') and left <= start and previous < left
                 and start - previous >= 250 and end - right <= 240)
-        if not stretched and not tail:
+        if not (stretched or paired or tail):
             continue
         # A fading voice can leave a weak tail. For a very long single syllable
         # require at least six quiet frames and unanimous votes on the side.
@@ -419,6 +420,16 @@ def refine_pauses(words, spans, probs, align, duration):
                 if latest >= start + 80:
                     w['end'] = latest / 1000
                     fixes += 1
+        elif paired:
+            # Two characters can share a timestamp. Only shorten their joint
+            # interval when every local reading ends before the same pause.
+            if (all(last and first[0] <= first[1] <= last[0] <= last[1] <= left - 40
+                    and last[1] - first[0] >= 79 for _, first, last in votes)
+                    and sum(abs(first[0] - start) <= 80 for _, first, _ in votes) >= 6):
+                latest = max(last[1] for _, _, last in votes)
+                if latest >= start + 120:
+                    w['end'] = latest / 1000
+                    fixes += 1
         else:
             if not all(last and left - 80 <= first[0] < right < last[0] and
                        first[1] <= last[0] and end - 80 <= last[0] <= end for _, first, last in votes):
@@ -441,6 +452,7 @@ def cue_rows(words, max_chars=42, spans=()):
     gaps = iter((b, c) for (_, b), (c, _) in zip(spans, spans[1:]) if c - b >= .25)
     gap = next(gaps, None)
     previous_center = None
+    previous_window = None
     rows = []
     for word in words:
         a, b, text, speaker = word['start'], word['end'], word['text'], word.get('speaker', 'Unknown')
@@ -452,13 +464,19 @@ def cue_rows(words, max_chars=42, spans=()):
         paused = False
         # Padded VAD can contain an audible edge on either side. Preserve the
         # aligned times there, splitting only at a natural punctuation break.
-        if (rows and gap and previous_center is not None
-                and not (previous_center <= gap[0] and gap[1] <= center)
-                and round(1000 * (a - rows[-1]['end'])) >= 80
-                and rows[-1]['end'] < gap[1] and round(a * 1000) >= round(gap[0] * 1000)
-                and rows[-1]['text'].rstrip().endswith(tuple('，、,：:；;'))):
-            paused = True
-            gap = next(gaps, None)
+        if rows and gap and not (previous_center <= gap[0] and gap[1] <= center):
+            delta = round(1000 * (a - rows[-1]['end']))
+            punctuation = (delta >= 80 and rows[-1]['end'] < gap[1] and round(a * 1000) >= round(gap[0] * 1000)
+                           and rows[-1]['text'].rstrip().endswith(tuple('，、,：:；;')))
+            # Adjacent input windows own disjoint utterances. A short word
+            # may begin one model frame before the padded right edge.
+            boundary = (previous_window is not None and word.get('_window') is not None
+                        and previous_window != word['_window'] and delta >= 250
+                        and rows[-1]['end'] <= gap[0]
+                        and round((gap[1] - a) * RATE) <= round(FRAME * RATE))
+            if punctuation or boundary:
+                paused = True
+                gap = next(gaps, None)
         while gap and gap[1] <= center:
             if previous_center is not None and previous_center <= gap[0]:
                 rows[-1]['end'] = min(rows[-1]['end'], gap[0])
@@ -466,6 +484,7 @@ def cue_rows(words, max_chars=42, spans=()):
                 paused = True
             gap = next(gaps, None)
         previous_center = center
+        previous_window = word.get('_window')
         split = not rows or paused or speaker != rows[-1]['speaker'] or a - rows[-1]['end'] > .65 \
             or b - rows[-1]['start'] > 5 \
             or len(rows[-1]['text']) + len(text) > max_chars or bool(re.search(r'[。！？!?]\s*$', rows[-1]['text']))

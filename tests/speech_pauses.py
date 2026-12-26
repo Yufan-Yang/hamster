@@ -85,6 +85,33 @@ class PauseRefinement(unittest.TestCase):
         self.calls.clear()
         self.check(end=5.08)
 
+    def test_two_characters_need_unanimous_support_to_end_before_a_pause(self):
+        self.words[2].update(end=4.6)
+        self.words[3].update(start=4.6, text='丁庚')
+        for conflicting in (True, False):
+            calls = []
+            def align(text, start, end):
+                calls.append(start)
+                times = {w['text'][0]: (w['start'], w['end']) for w in self.words}
+                times['丁'] = (4.6, 4.68)
+                times['庚'] = (4.68, 5.48 if conflicting and len(calls) == 4 else 4.76)
+                return [dict(text=c, start=times[c][0] - start, end=times[c][1] - start)
+                        for c in text if c.isalnum()], start
+
+            changed = refine_pauses(self.words, self.spans, self.probs, align, 10)
+            self.assertEqual(changed, int(not conflicting))
+            self.assertEqual(self.words[3]['end'], 5.6 if conflicting else 4.76)
+
+    def test_short_word_at_a_window_boundary_does_not_preview_the_next_phrase(self):
+        first = dict(word('甲', 4.40, 4.824), _window=1)
+        second = dict(word('乙，', 5.192, 5.272), _window=2)
+        third = dict(word('丙', 5.352, 5.432), _window=2)
+        spans = [(4, 5), (5.272, 8)]
+        rows = cue_rows([first, second, third], spans=spans)
+        self.assertEqual([(v['start'], v['end'], v['text']) for v in rows],
+                         [(4.40, 4.824, '甲'), (5.192, 5.432, '乙，丙')])
+        self.assertEqual(len(cue_rows([first, dict(second, _window=1)], spans=spans)), 1)
+
     def test_no_inference_on_conflicting_or_unconfirmed_evidence(self):
         for edit in (lambda: self.probs[64].__setitem__(0, .12),
                      lambda: self.probs[69].__setitem__(slice(0, 2), [.82, .74]),
