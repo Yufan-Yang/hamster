@@ -245,7 +245,7 @@ try:
                             filters = page.locator(".lv-filters label").all()
                             assert abs(filters[0].bounding_box()["y"] - filters[1].bounding_box()["y"]) <= 1
                     metrics = assert_layout(page)
-                    assert page.locator("#workspaceNav button").count() == 4
+                    assert page.locator("#workspaceNav > button").count() == 4
                     if key == "all":
                         assert page.locator("#chips").is_visible() == (width > 700)
                         assert page.locator('#libraryTools button[onclick="openLearningPlan()"]').count()==1

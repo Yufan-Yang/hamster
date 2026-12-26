@@ -64,6 +64,13 @@ dialog.file-manager {
 .file-tree section { padding:0; margin:0 }
 .file-path { justify-content:space-between; padding-block:10px; gap:6px 12px }
 .file-actions { gap:4px; margin-left:auto }
+/* Keep the original controls in reach even on the last page of a long list. */
+.file-manager .file-path.selecting { display:contents }
+.file-path.selecting .file-actions {
+  position:sticky; top:var(--file-bar); z-index:2;
+  padding-block:4px; background:var(--bg); border-bottom:1px solid var(--soft);
+}
+.file-manager:has(.file-path.selecting) { scroll-padding-top:calc(var(--file-bar) + 54px) }
 .file-tools { position:relative }
 .file-extra { width:160px; max-height:min(240px,44dvh) }
 .file-extra button { width:100%; justify-content:start }

@@ -70,8 +70,10 @@ function harness() {
     h.replies.push(h.page([{id:83,title:'第3集',playable:true}],named));
     await c.loadMorePersonalMembers();
     assert.match(h.calls.at(-1).url,/offset=2$/);
+    c.pickPersonalMember(31, true);
     h.replies.push({ok:true},h.lists(),h.page(books,named));
     await c.reorderPersonalMember(70,1); assert.deepEqual(h.calls.at(-3).body,{action:'reorder',job_ids:[83],before_id:70});
+    assert.equal(h.val('personalCollections.picked.has(31)'), true);
     c.selectPersonalCollectionPage(true); h.replies.push({ok:true},h.lists(),h.page([],named));
     await c.editPersonalCollectionItems('remove'); assert.deepEqual(h.calls.at(-3).body,{action:'remove',job_ids:[31,70]});
   }
@@ -81,13 +83,28 @@ function harness() {
     await c.openPersonalCollections([4,7,4]); assert.equal(h.calls.length,1);
     c.editPersonalCollectionName('create'); h.$('#pcName').value = '旅途';
     const newList = {id:3,name:'旅途',count:0};
-    h.replies.push({item:newList},{items:[later,named,newList]});
+    assert.ok(h.$('#pcAdd').hidden);
+    assert.equal(h.$('#pcSaveName').textContent,'创建并加入');
+    h.replies.push({item:newList},{ok:true});
     await c.savePersonalCollectionName({preventDefault(){}});
-    assert.deepEqual(h.calls[1].body,{name:'旅途'}); assert.equal(h.val('personalCollections.active'),3);
-    h.replies.push({ok:true}); await c.addToPersonalCollection();
+    assert.deepEqual(h.calls[1].body,{name:'旅途'});
     assert.equal(h.calls.at(-1).url,'/api/collections/3/items');
     assert.deepEqual(h.calls.at(-1).body,{action:'add',job_ids:[4,7]});
     assert.ok(h.$('#personalCollectionsSheet').hidden); assert.equal(h.$('#pcName').value,'');
+  }
+  {
+    const h = harness(), c = h.context;
+    h.replies.push(h.lists());
+    await c.openPersonalCollections([4]);
+    c.editPersonalCollectionName('create'); h.$('#pcName').value = '电影';
+    h.replies.push({item:{id:3,name:'电影',count:0}},{error:'请求超时',status:503});
+    await c.savePersonalCollectionName({preventDefault(){}});
+    assert.equal(h.val('personalCollections.active'),3);
+    assert.match(h.$('#pcError').textContent,/合集已创建/);
+    assert.equal(h.$('#pcAdd').hidden,false);
+    h.replies.push({ok:true}); await c.addToPersonalCollection();
+    assert.deepEqual(h.calls.map(call=>call.url),['/api/collections','/api/collections','/api/collections/3/items','/api/collections/3/items']);
+    assert.ok(h.$('#personalCollectionsSheet').hidden);
   }
   {
     const h = harness(), c = h.context;

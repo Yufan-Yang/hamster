@@ -226,6 +226,24 @@ class LibrarySearchTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in self.get('marker', state='failed')['jobs']], [b])
         self.assertEqual([r['id'] for r in self.get('marker', state='device', device='Phone')['jobs']], [a])
 
+    def test_device_group_matches_account_scope_in_deferred_reads(self):
+        first = self.job('user:alice', 'first device item')
+        second = self.job('user:alice', 'second device item')
+        secret = self.job('user:alice', 'secret device item')
+        foreign = self.job('user:bob', 'foreign device item')
+        self.job('user:alice', 'unrelated')
+        core.q("UPDATE jobs SET device='Browser' WHERE id IN (?,?,?)", (first,secret,foreign))
+        core.q("UPDATE jobs SET source='shortcut:Phone' WHERE id=?", (second,))
+        core.q('INSERT INTO privacy(owner,tags,ids) VALUES(?,?,?)', ('user:alice','[]',json.dumps([secret])))
+        filters = 'state=device&device=Browser&device=Phone'
+        for extra in ('grouped=1&compact=1&browse=1&defer_metadata=1','grouped=1','q=device&mode=exact'):
+            reply = self.alice.get('/api/jobs?'+filters+'&'+extra)
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual({job['id'] for job in reply.json['jobs']}, {first,second})
+        self.assertEqual(self.alice.get('/api/jobs?state=device&device=').status_code,400)
+        counts = self.alice.get('/api/account').json['counts']
+        self.assertEqual((counts['Browser'], counts['Phone']), (1,1))
+
     def test_short_chinese_wildcard_does_not_run_python_on_unrelated_captions(self):
         jid = self.job('user:alice', 'Lecture')
         core.DB.executemany("INSERT INTO seg(kind,ref,part,t,src,text) VALUES('job',?,0,?,'字幕','unrelated-caption')",

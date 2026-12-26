@@ -163,6 +163,13 @@
   .devs { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 0 4px 4px 0; }
   .dev { display: flex; align-items: center; gap: 10px; border: 2px solid var(--ink); background: var(--bg); padding: 8px 10px; }
   .dev-main { flex: 1; min-width: 0; cursor: pointer; }
+  #accountBody .dev-main { min-height: 44px; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; }
+  #accountBody .dev-main .sub { display: block; }
+  #accountBody .account-details { margin-top: 12px; border-top: 1px solid var(--soft); }
+  .account-details summary { display: list-item; cursor: pointer; padding: 12px 0; }
+  .account-details .psec { display: none; }
+  #accountBody .sheet-title h2 { overflow-wrap: anywhere; min-width: 0; }
+  #accountBody .sheet-title button { flex: none; }
   .dev .sub, .devs > .sub { color: var(--muted); overflow-wrap: anywhere; }
   .dev .cur { color: #1d1b26; background: var(--yellow); padding: 0 4px; margin-left: 4px; }
   .dev .btn { flex: none; height: 30px; }
@@ -907,7 +914,7 @@ a.link {display: inline-block; max-width: 100%;}
   #searchExtras #savedSearchTools { display:block; margin:0; }
   #searchExtras .link { text-align:left; min-height:44px; padding:10px 4px; }
   #searchExtras .link:hover { background:var(--soft); }
-  .library-query-active #libraryPages { display:none; }
+  @media (max-width:1023px) { .library-query-active #libraryPages { display:none; } }
   main > .toolbar { margin:0 0 10px; padding:0; }
   #watchBody .watch-menu-body .watch-transport { margin-bottom:10px; }
   /* Keep browsing on one line. Tools open next to the content they affect. */
@@ -920,6 +927,9 @@ a.link {display: inline-block; max-width: 100%;}
   .workspace-controls:not(.browse-default) .workspace-heading { flex:1 0 100%; order:-1; }
   .workspace-controls .lq-workspace { margin-left:auto; }
   .browse-actions { order:1; gap:6px; }
+  /* Keep the right-aligned popup clear of the sidebar when advanced filters are absent. */
+  .workspace-controls:not(:has(.lq-workspace:not([hidden]))) .browse-actions { margin-left:auto; }
+  .workspace-controls :is(summary, button, select) { scroll-margin-top:80px; }
   #organize { position:relative; }
   #organize summary, .browse-actions #expandCategories, .workspace-controls .lq-workspace [data-lq-entry] {
     display:flex; align-items:center; min-height:44px; padding:0 10px; cursor:pointer; list-style:none;
@@ -939,9 +949,10 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .watch-speed { display:flex; gap:4px; align-items:center; min-height:44px; color:var(--muted); font:14px system-ui,sans-serif; }
   #watchBody .watch-speed select { min-height:44px; padding:0 4px; font:inherit; background:transparent; color:var(--ink); border:0; cursor:pointer; }
   @media (min-width:1024px) {
-    .workspace-nav #libraryPages { flex-direction:column; align-items:stretch; gap:0; margin-top:8px; border-top:1px solid var(--soft); padding-top:8px; }
-    .workspace-nav #libraryPages button { padding:0 16px; text-align:left; }
-    body.library-query-active .workspace-nav #libraryPages { display:none; }
+    .workspace-nav #libraryPages { flex-direction:column; align-items:stretch; gap:0; margin:0 0 6px 16px; border-left:2px solid var(--soft); }
+    .workspace-nav #libraryPages button { padding:0 12px; text-align:left; font-size:14px; min-height:42px; }
+    .workspace-nav #libraryPages button[aria-pressed=true] { color:var(--ink); box-shadow:inset 3px 0 var(--accent); background:var(--soft); }
+    #workspaceNav:has(#librarySubs[aria-pressed=true]) > .chip.on { background:transparent; box-shadow:none; font-weight:650; }
     body:not(.library-query-active) main:has(.workspace-controls.browse-default) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; }
     body:not(.library-query-active) main:has(.workspace-controls.browse-default) > * { grid-column:1/-1; min-width:0; }
     body:not(.library-query-active) main:has(.workspace-controls.browse-default) > .workspace-controls { grid-column:2; grid-row:1; padding-left:12px; }
@@ -950,8 +961,8 @@ a.link {display: inline-block; max-width: 100%;}
   }
   #mobileActions #headerActions button { background:transparent; border:0; box-shadow:none; color:var(--ink); flex:1; }
   #libraryTools .care-status { padding:0 10px; font:13px/1.5 system-ui,sans-serif; overflow-wrap:anywhere; }
-  #libraryTools .care-status .link { font-size:13px; padding:0; }
-  #libraryTools .care-status .link { line-height:1.5; text-wrap:balance; }
+  #libraryTools .care-status .link { font-size:15px; padding:6px; line-height:1.5; }
+  #libraryTools .care-status small { display:block; color:var(--muted); font-size:12px; }
   @media(max-width:1023px) {
     .workspace-controls:has(#librarySubs[aria-pressed=true]):has(#organize[hidden]) .workspace-heading {
       position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
@@ -979,6 +990,28 @@ a.link {display: inline-block; max-width: 100%;}
   #watchBody .watch-tools > summary { display:flex; align-items:center; justify-content:center; }
   #watchBody .watch-toolbar .watch-tools[open] > summary { background:var(--ink); color:var(--panel); }
   #watchBody .watch-menu-body { margin-top:6px; }
+  #watchMore .watch-menu-body { padding:12px 14px; }
+  #watchMore .watch-menu-body section { margin:0; }
+  #watchMore .watch-menu-body section + section { padding-top:10px; border-top:1px solid var(--soft); margin-top:10px; }
+  #watchMore .watch-links { display:flex; flex-wrap:wrap; gap:4px 8px; }
+  #watchMore .watch-files:not(:has(.watch-links > :not([hidden]))) { display:none; }
+  #watchMore .watch-links :is(button,.btn) {
+    display:inline-flex; align-items:center; margin:0; padding:6px 10px; background:var(--soft);
+    border:0; font:15px/1.5 system-ui,sans-serif; color:var(--ink); text-decoration:none;
+  }
+  #watchMore .watch-links .watch-danger { color:var(--accent); background:transparent; }
+  #watchMore .watch-links :is(button,.btn):hover { text-decoration:underline; }
+  #watchMore .watch-menu-body h3 { font:14px/1.5 system-ui,sans-serif; margin:0 0 4px; }
+  .watch-action .sheet { max-height:90dvh; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
+  .watch-action .watch-action-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+  .watch-action h2 { margin:0; }
+  .watch-action button { min-height:44px; }
+  .watch-action .watch-action-body { min-height:0; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; font:15px/1.55 system-ui,sans-serif; }
+  .watch-action .watch-action-body p { margin:0 0 12px; }
+  .watch-action .share-link { margin-top:12px; padding-top:10px; border-top:1px solid var(--soft); }
+  .watch-action .share-link .link { margin-right:14px; }
+  .watch-action .share-link code { min-height:44px; display:flex; align-items:center; padding:8px; }
+  .watch-action .share-link code.fresh { background:var(--yellow); color:var(--ink); }
   @media (max-width:1023px) {
     .topbar .workspace-nav {
       position:fixed; inset:auto 0 0; background:var(--bg); border-top:1px solid var(--soft);
@@ -990,7 +1023,23 @@ a.link {display: inline-block; max-width: 100%;}
     #workspaceNav .chip, .workspace-nav #libraryTools { flex:1; min-height:52px; padding:0; text-align:center; }
     .workspace-nav #workspaceNav .chip.on { background:transparent; box-shadow:none; font-weight:650; }
     .workspace-nav #libraryTools summary { padding:0; min-height:52px; justify-content:center; }
-    #libraryTools .tool-menu { top:auto; bottom:100%; max-height:calc(100dvh - 140px); }
+    #libraryTools .tool-menu {
+      top:auto; bottom:calc(100% + 6px); right:6px; width:min(390px,calc(100vw - 20px));
+      max-height:calc(100dvh - 138px - env(safe-area-inset-bottom)); overscroll-behavior:contain;
+      text-align:left; padding:6px 12px 10px;
+    }
+    #libraryTools .tool-menu > section:not(#mobileActions) {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; column-gap:6px;
+    }
+    #libraryTools .tool-menu h2 { grid-column:1/-1; margin:10px 8px 0; }
+    #libraryTools .tool-menu .link { padding:8px; }
+    #libraryTools .care-status { margin:0; border:none; padding:0; }
+    #libraryTools .care-status:not([hidden]) { grid-column:1/-1; grid-row:3; }
+    #libraryTools .care-status .link { padding:6px 8px; }
+    #libraryTools #browseFiles[hidden] ~ .care-status:not([hidden]) { grid-column:auto; grid-row:auto; }
+    #mobileActions #headerActions { gap:6px; padding:4px 0; }
+    #mobileActions #headerActions button { background:var(--soft); min-height:44px; font:600 15px/1.4 system-ui,sans-serif; }
+    #libraryTools .tool-menu .link:focus-visible { outline-offset:-3px; }
     body { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
     html { scroll-padding-bottom:calc(70px + env(safe-area-inset-bottom)); }
     body:has(#selbar:not([hidden])) .workspace-nav { display:none; }
@@ -1080,7 +1129,7 @@ a.link {display: inline-block; max-width: 100%;}
   </form>
   <div class="right">
     <div id="headerActions">
-      <button class="btn plain" onclick="openAsk()" title="问拾光：用片库和随记回答问题">问</button>
+      <button class="btn plain" onclick="openAsk()" title="用片库和随记回答问题">问拾光</button>
       <button class="btn plain" onclick="openTransfers()" style="min-height:44px">传输</button>
     </div>
     <button class="btn" aria-label="添加" onclick="openAdd()">＋<span> 添加</span></button>
@@ -1119,7 +1168,7 @@ a.link {display: inline-block; max-width: 100%;}
 <main>
   <div class="workspace-controls">
     <nav id="libraryPages" aria-label="片库导航">
-      <button id="libraryBrowse" onclick="setChip('all')">浏览</button>
+      <button id="libraryBrowse" onclick="setChip('all')">返回片库</button>
       <button id="librarySubs" onclick="setChip('subs')">追更</button>
       <button onclick="openPersonalCollections()">稍后看与合集</button>
     </nav>
@@ -1130,7 +1179,7 @@ a.link {display: inline-block; max-width: 100%;}
     <div class="browse-actions">
       <button id="expandCategories" aria-controls="chips" aria-expanded="false" hidden>分类</button>
       <details id="organize">
-        <summary><span>整理</span></summary>
+        <summary><span>排序与批量</span></summary>
         <div class="tool-menu">
           <div class="view-tools" id="viewTools"></div>
           <button class="link" id="manageBtn" onclick="toggleSelect()">批量管理</button>
@@ -1152,7 +1201,7 @@ a.link {display: inline-block; max-width: 100%;}
   <p id="mainSearchHelp" class="hint" hidden></p>
   <div id="mainLibraryHeading" class="main-search-heading" hidden><h2>片库结果</h2><span id="mainLibraryCount"></span></div>
   <p class="hint" id="mainLibraryNote" hidden></p>
-  <div class="notehits" id="noteHits" hidden onclick="setChip('notes')"></div>
+  <div class="notehits" id="noteHits" hidden onclick="setChip('notes',{keepSearch:true})"></div>
   <div id="continue" hidden><div class="contitle">继续观看</div><div class="controw" id="controw"></div></div>
   <div id="contRead" hidden><div class="contitle">继续阅读</div><div class="controw" id="controwRead"></div></div>
   <section id="libraryUpdates" class="library-updates" aria-label="片库更新" hidden></section>
@@ -1218,7 +1267,7 @@ a.link {display: inline-block; max-width: 100%;}
 
 <div class="selbar" id="selbar" hidden>
   <span id="selCount">已选 0 个</span>
-  <button class="link" onclick="selectAll()">全选</button>
+  <button class="link" id="selAll" onclick="selectAll()">全选本页</button>
   <span style="flex:1"></span>
   <button class="btn plain" onclick="toggleSelect()">取消</button>
   <button class="btn plain" id="selCollect" onclick="openPersonalCollections([...selected])">加入合集</button>
@@ -1381,6 +1430,18 @@ a.link {display: inline-block; max-width: 100%;}
   </div>
   <div class="castNotice" id="watchCastNotice" hidden></div>
   <div class="wrap" id="watchBody"></div>
+  <div class="sheet-bg watch-action" id="shareBox" hidden onclick="if (event.target === this) hide(this)">
+    <section class="sheet">
+      <div class="watch-action-head"><h2>分享视频</h2><button class="link" onclick="hide($('#shareBox'))">收起</button></div>
+      <div class="watch-action-body"></div>
+    </section>
+  </div>
+  <div class="sheet-bg watch-action" id="castBox" hidden onclick="if (event.target === this) hide(this)">
+    <section class="sheet">
+      <div class="watch-action-head"><h2>选择电视</h2><button class="link" onclick="hide($('#castBox'))">关闭</button></div>
+      <div class="watch-action-body"></div>
+    </section>
+  </div>
 </div>
 
 <!-- reader -->
@@ -1508,6 +1569,7 @@ let storageOwner = lsGet("shiguangOwner", "unidentified"), refreshEpoch = 0, not
 const privateKey = (key, owner = storageOwner) => `${key}:${owner}`;
 function setStorageOwner(owner) {
   if (!owner || owner === storageOwner) return;
+  resetDeviceViews();
   if (typeof closeFiles==='function') closeFiles();
   if (typeof closeContentSearch==='function') closeContentSearch();
   if (typeof resetPrivateAssets==='function') resetPrivateAssets();
@@ -1572,6 +1634,10 @@ function setStorageOwner(owner) {
   for (const id of ['usageBody','weeklyBody','bookSheetBody','privacyBody','askOut','accountBody','biliLoginBody','learningResult']) $('#'+id).innerHTML = '';
   cancelLearningPlan(); $('#learningGoal').value = ''; $('#learningError').hidden = true;
   $('#askText').value = ''; $('#noteWhen').value = ''; whenChanged(); $('#bookUp').innerHTML = ''; pickFor = replacing = null;
+  $('#bookUrl').value = ''; $('#bookUrl').form.querySelector('button').disabled = false;
+  $('#addText').value = ''; $('#file').value = '';
+  const addButton = $('#addForm [type=submit]');
+  addButton.attempt = null; addButton.disabled = false; addButton.textContent = '开始下载';
   $('#lightbox').hidden = true; lb.list = []; $('#lightbox').querySelectorAll('img,video').forEach(el => el.removeAttribute('src'));
   saving = false; noteAttempt = null; $('#noteGo').disabled = false; $('#upState').textContent = '';
   privacyToken = null; selected.clear(); selecting = false; lastBody = ''; cardHtml = [];
@@ -1600,6 +1666,7 @@ function revealLayer(el) {
   el.hidden = false;
 }
 function hide(el, after, instant = false) {
+  if (el?.id === "accountSheet") window.resetAccountStep?.();
   if (el?.id === "transferSheet" && typeof closeTransfers === "function") {closeTransfers();return;}
   if (el?.id === "learningMapSheet" && typeof resetLearningMap === 'function') { resetLearningMap(); return; }
   if (el?.report) el.report.abort();
@@ -1805,9 +1872,10 @@ function renderChips() {
   const workspace = primary.find(([key]) => key === chip)?.[0] || 'all';
   const navHtml = primary.map(([key, label]) => `<button class="chip${workspace === key ? " on" : ""}" aria-pressed="${workspace === key}" onclick="setChip('${key}')">${label}</button>`).join("");
   const nav = $("#workspaceNav");
-  if (nav.children?.length !== primary.length) nav.innerHTML = navHtml;
+  const buttons = nav.querySelectorAll?.(':scope > .chip');
+  if (!buttons?.length) nav.innerHTML = navHtml;
   else primary.forEach(([key, label], i) => {
-    const button = nav.children[i], selected = workspace === key;
+    const button = buttons[i], selected = workspace === key;
     if (button.textContent !== label) button.textContent = label;
     button.classList.toggle("on", selected);
     button.setAttribute("aria-pressed", String(selected));
@@ -1818,9 +1886,12 @@ function renderChips() {
   $("#crossSearch").hidden = !state.features?.content_search;
   const following = chip === "subs" || chip.startsWith("sub:");
   const library = workspace === "all" && chip !== "subs";
-  $("#libraryPages").hidden = workspace !== "all";
+  const wide = typeof matchMedia !== 'undefined' && matchMedia('(min-width:1024px)').matches;
+  const links = $("#libraryPages");
+  if (wide && links.parentElement !== nav) nav.firstElementChild.after(links);
+  links.hidden = !wide && workspace !== "all";
   $("#organize").hidden = !library;
-  $("#libraryBrowse").hidden = !following;
+  $("#libraryBrowse").hidden = wide || !following;
   $("#libraryBrowse").setAttribute("aria-pressed", String(!following));
   $("#librarySubs").setAttribute("aria-pressed", String(following));
   const taskLinks = (active || chip === "active" ? `<button class="link" onclick="setChip('active')" aria-pressed="${chip === 'active'}">下载中 ${active}</button>` : "") +
@@ -1829,7 +1900,7 @@ function renderChips() {
   if ($("#transferFilters").innerHTML !== taskLinks) $("#transferFilters").innerHTML = taskLinks;
   $("#chips").hidden = !library;
   const list = [["all", "全部"]];
-  if (deviceFilter) list.push(["device", `设备：${deviceFilter} ✕`]);
+  if (chip === "device" && deviceFilter) list.push(["device", `设备：${deviceFilter} ✕`]);
   const sf = chip.startsWith("sub:") && (state.subs || []).find(s => "sub:" + s.id === chip);
   if (sf) list.push([chip, `UP：${sf.name} ✕`]);
   // Keep category positions stable while download counts change.
@@ -1883,22 +1954,29 @@ function renderWorkspaceStatus() {
   $("#grid").setAttribute("aria-busy", String(workspaceLoading));
   $("#more").disabled = workspaceLoading || libraryPages.pending;
 }
-function setChip(k) {
-  if (k === "device" && chip === "device") { deviceFilter = null; k = "all"; }  // click the device chip again to clear it
-  if (k === "all") deviceFilter = null;
+function setChip(k, {deviceNames, keepSearch = false} = {}) {
+  if (k === "device") {
+    if (deviceNames) rememberDeviceView(deviceNames);
+    else k = "all";
+  }
+  if (k !== "device") deviceFilter = null;
+  if (typeof activeLibraryQuery === 'function' && activeLibraryQuery()) {
+    leaveLibraryQueryForSearch();
+  }
   if (k.startsWith("sub:") && chip === k) k = "subs";  // click the uploader chip again: back to the list
   const isCat = x => !!(FOLDERS[x] || LIBS[x]);
-  const refetch = k.startsWith("sub:") || chip.startsWith("sub:") || k === "notes" || k === "books" || chip === "books" || k === "live" || chip === "live" || isCat(k) || isCat(chip) || !!query;
-  if (chip === 'subs' || k === 'subs') {
+  const refetch = k.startsWith("sub:") || chip.startsWith("sub:") || k === "notes" || chip === "notes" || k === "books" || chip === "books" || k === "live" || chip === "live" || k === 'device' || chip === 'device' || isCat(k) || isCat(chip) || !!query;
+  const scope = key => ['books','notes','live','subs'].includes(key) ? key : 'library';
+  if (deviceNames || chip === 'subs' || k === 'subs' || (!keepSearch && chip !== 'live' && scope(chip) !== scope(k))) {
     query = ''; subFilter = '';
+    visualSearch = smartSearch = false;
+    $('#mainSearchMode').value = 'exact';
     if (typeof invalidateMainSearch === 'function') invalidateMainSearch();
   }
-  if (chip !== k) {
+  if (chip !== k || deviceNames) {
     if (typeof watchOpenEpoch !== 'undefined') ++watchOpenEpoch;
     if (typeof readerOpenEpoch !== 'undefined' && !rd.id) ++readerOpenEpoch;
-    if (typeof selecting !== 'undefined' && selecting) {
-      selecting = false; selected.clear(); $('#manageBtn').textContent = '批量管理';
-    }
+    if (typeof selecting !== 'undefined' && selecting) exitBrowseSelection();
   }
   clearTimeout(searchTimer); $("#search").value = query;
   chip = k; pageLimit = 30; saveNavigation(true); render();
@@ -2011,7 +2089,7 @@ function render() {
     chip.startsWith("sub:") ? j.source === chip :
     chip === "active" ? downloadActive(j) :
     chip === "failed" ? j.status === "failed" && !waitingDownloadRetry(j) :
-    chip === "device" ? phone(j) === deviceFilter : category(j) === chip);
+    chip === "device" ? deviceViews.get(deviceViewKey)?.includes(phone(j)) : category(j) === chip);
   const videoSorts = {
     published: (a, b) => String((b.analysis || {}).published || "").localeCompare(String((a.analysis || {}).published || ""), "zh-CN") || b.id - a.id,
     added: (a, b) => b.created - a.created || b.id - a.id,
@@ -2239,6 +2317,11 @@ async function refreshNow(options = {}) {
     if (searchRequest) {
       for (const [key, value] of Object.entries(searchRequest.params)) params.set(key, value);
     } else if (query && !["books","notes","live"].includes(chip)) params.set("q", query);  // on 书架 the search is in the books (loadBooks)
+    if (chip === 'device' && typeof deviceViews !== 'undefined' && deviceViews.has(deviceViewKey)) {
+      params.set('state', 'device');
+      params.delete('device');
+      for (const name of deviceViews.get(deviceViewKey)) params.append('device',name);
+    }
     if (!query && !selecting) params.set("grouped", "1");
     if (chip.startsWith("sub:")) params.set("sub", chip.slice(4));
     if (FOLDERS[chip] || LIBS[chip]) params.set("cat", chip);  // the whole category, not a page of the newest
@@ -2325,6 +2408,7 @@ function loadMore() {
   if (libraryPages.pending) { resetLibraryPages(); pageLimit=30; refresh(); return; }
   const append = useLibraryCursor() && libraryPages.key === libraryPageKey() && !!libraryPages.next;
   if (!append) pageLimit += 30;
+  if (chip === 'device' && !query) history.replaceState({...history.state,deviceLimit:pageLimit}, '', location.href);
   $("#more").disabled = true;
   refresh({explicitSearch:true, append}).finally(() => $("#more").disabled = libraryPages.pending);
 }
@@ -2596,12 +2680,19 @@ function renderSubs(force) {
 }
 async function addSub(e) {
   e.preventDefault();
-  const t = $("#subUrl").value.trim(); if (!t) return;
+  const button = e.currentTarget.querySelector('button'), t = $("#subUrl").value.trim();
+  if (!t || button.disabled) return;
+  const draft = fltOpen === "new" ? fltDraft : null;
   const f = new FormData(); f.append("text", t);
-  if (fltOpen === "new") f.append("filter", JSON.stringify(fltDraft));
-  if (!await send(f)) return;
-  $("#subUrl").value = ""; if (fltOpen === "new") fltOpen = fltDraft = null;
-  $("#subs").dataset.html = ""; renderSubs(true);
+  if (draft) f.append("filter", JSON.stringify(draft));
+  const unchanged = () => $("#subUrl")?.value.trim() === t &&
+    (fltOpen === "new" ? fltDraft === draft && JSON.stringify(fltDraft) === f.get("filter") : !draft);
+  button.disabled = true;
+  try {
+    if (!await send(f, unchanged) || !unchanged()) return;
+    $("#subUrl").value = "";
+    if (draft) fedClose();
+  } finally { button.disabled = false; }
 }
 async function subAct(id, action) {
   const s = (state.subs || []).find(x => x.id === id) || {};
@@ -2973,22 +3064,22 @@ $("#noteFile").onchange = () => {
   if (pickFor) uploadToNote(pickFor, files); else addNoteFiles(files);
 };
 async function uploadToNote(id, files) {
-  const owner = storageOwner;
+  const edit = noteEditSnapshot(id);
+  if (!edit) return;
   const f = new FormData();
   for (const file of files) if (kindOf(file)) f.append("media", kindOf(file) === "image" ? await shrink(file) : file, file.name);
+  if (!edit.current()) return;
   if (!f.has("media")) { toast("只能加照片、视频或音频"); return; }
-  const text = $("#edit" + id) ? $("#edit" + id).value : null;
   const xhr = new XMLHttpRequest();
-  if (owner !== storageOwner) return;
   xhr.open("POST", `/api/notes/${id}/media`);
-  xhr.setRequestHeader("X-Storage-Owner", encodeURI(owner));
-  xhr.upload.onprogress = e => { if (e.lengthComputable) toast(`上传中 ${Math.floor(e.loaded / e.total * 100)}%`); };
+  xhr.setRequestHeader("X-Storage-Owner", encodeURIComponent(edit.owner));
+  xhr.upload.onprogress = e => { if (edit.current() && e.lengthComputable) toast(`上传中 ${Math.floor(e.loaded / e.total * 100)}%`); };
   xhr.onload = xhr.onerror = async () => {
-    if (owner !== storageOwner) return;
+    if (!edit.current()) return;
     if (xhr.status !== 200) { toast(xhr.status === 413 ? "文件太大了" : "没加上，再试一次"); return; }
     toast("加上了");
-    if (text !== null && text !== (notesState.notes.find(n => n.id === id) || {}).text) await noteApi(id, {text});  // keep what was typed
-    editingNote = null; notesBody = ""; lastBody = ""; refresh();
+    if (edit.changed && edit.unchanged() && !await noteApi(id, edit.body, edit)) return;
+    finishNoteEdit(edit);
   };
   xhr.send(f);
 }
@@ -3119,19 +3210,46 @@ function editNote(id, trigger) {
     const ta = $("#edit" + id); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
   }
 }
-async function noteApi(id, body) {
-  const r = await fetch(`/api/notes/${id}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-  if (!r.ok) toast("没改成，再试一次");
-  return r.ok;
+function noteEditSnapshot(id) {
+  const field = $("#edit" + id), time = $("#when" + id);
+  if (!field || !time || editingNote !== id) return null;
+  const owner = storageOwner, epoch = privateViewEpoch, text = field.value, when = time.value;
+  const current = () => owner === storageOwner && epoch === privateViewEpoch;
+  // Reopening the same note creates another editor, even if both texts match.
+  const unchanged = () => current() && field.isConnected && field.value === text && time.value === when;
+  const timeChanged = when && when !== time.defaultValue;
+  return {owner, current, unchanged, changed: text !== field.defaultValue || timeChanged,
+    body: {text, ...(timeChanged ? {created:new Date(when).getTime() / 1000} : {})}};
+}
+function finishNoteEdit(edit) {
+  if (!edit.current()) return;
+  if (edit.unchanged()) { editingNote = null; $("#noteList").dataset.html = ""; }
+  notesBody = "";
+  if (chip === "notes") loadNotes();
+}
+async function noteApi(id, body, edit) {
+  try {
+    const r = await fetch(`/api/notes/${id}`, {method: "POST", headers: {"Content-Type": "application/json",
+      "X-Storage-Owner": encodeURIComponent(edit.owner)}, body: JSON.stringify(body)});
+    if (r.ok) return edit.current();
+  } catch {}
+  if (edit.current() && chip === "notes") toast("没收到修改确认，请重试");
+  return false;
 }
 async function saveEdit(id) {
-  const when = $("#when" + id).value;
-  if (await noteApi(id, {text: $("#edit" + id).value, ...(when ? {created: new Date(when).getTime() / 1000} : {})})) { editingNote = null; notesBody = ""; lastBody = ""; refresh(); }
+  const edit = noteEditSnapshot(id);
+  if (!edit) return;
+  const button = $("#edit" + id).closest(".note").querySelector(".nacts button");
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    if (await noteApi(id, edit.body, edit)) finishNoteEdit(edit);
+  } finally { button.disabled = false; }
 }
 async function dropNoteMedia(id, i) {
   if (!confirm("删掉这个附件？删了就找不回来了。")) return;
-  const text = $("#edit" + id) ? $("#edit" + id).value : undefined;
-  if (await noteApi(id, {drop: [i], ...(text !== undefined ? {text} : {})})) { editingNote = null; notesBody = ""; lastBody = ""; refresh(); }
+  const edit = noteEditSnapshot(id);
+  if (edit && await noteApi(id, {...edit.body, drop:[i]}, edit)) finishNoteEdit(edit);
 }
 async function deleteNote(id) {
   if (!confirm("删掉这条随记？照片、视频、语音会一起删掉，找不回来。")) return;
@@ -3388,6 +3506,10 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
     toast('这个原文位置已不可用，请重新搜索后打开'); return;
   }
   const continueListening = !handoff && watching?.listening && !casting && !watching.private_view && watching.id === id;
+  // Keep speed within this open title or series, never on an unrelated new play.
+  const keepRate = !casting && watching && (watching.id === id ||
+    watching.rateSeries && watching.rateSeries === (j.series_key || seriesOf(j)));
+  const rate = keepRate ? $('#stage video, #stage audio')?.playbackRate : null;
   stopMedia();  // re-rendering (another part, a retry...) must not leave the old player sounding
   // opened from the list (not from a search hit or a part button): carry on where you left off, on any device
   const w = j.watch, resumed = arguments.length < 2 && w && !w.done && w.pos >= 5 && (j.media || [])[w.part];
@@ -3457,22 +3579,22 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
         <div id="playbackVersions"></div><div id="videoPreview"></div><div id="playbackDiagnostics"></div>
       </div></details>` : ''}
       <details id="watchMore" class="watch-tools"><summary>更多</summary><div class="watch-menu-body">
-        ${m && j.status === "done" ? `<button class="btn plain" onclick="openShares(${id})">分享</button>` : ""}
-        ${m && !m.audio && j.status === "done" ? `<section><h3>学习</h3><button onclick="openLearningMap(${id}, 'video', ${part})">学习导图</button></section>` : ""}
-        ${m ? `<section><h3>投屏</h3>${airplayAvailable() ? '<button onclick="showAirPlay()">AirPlay</button>' : ''}<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button></section>` : ''}
-        <section><h3>文件管理</h3>
+        ${m ? `<section class="watch-links">
+          ${j.status === "done" ? `<button onclick="openShares(${id})">分享</button>` : ""}
+          ${!m.audio && j.status === "done" ? `<button onclick="openLearningMap(${id}, 'video', ${part})">学习导图</button>` : ""}
+          ${airplayAvailable() ? '<button onclick="showAirPlay()">AirPlay</button>' : ''}<button onclick="findCast(${id},${part})">${casting ? '更换投屏设备' : '投屏到电视'}</button>
+        </section>` : ''}
+        <section class="watch-files"><h3>文件管理</h3><div class="watch-links">
           ${m && state.features?.files && !playback.private_view ? `<button onclick="openFiles(${id},${part})">管理原文件</button>` : ""}
           ${m?.original_src ? `<a class="btn plain" href="${esc(m.original_src)}" download>下载原文件</a>` : ""}
           ${state.user && j.privacy_editable ? `<button data-privacy-action${privacyToken ? '' : ' hidden'} onclick="changePrivacySelection([${id}], ${!j.manual_hidden})">${j.manual_hidden ? '移出隐藏清单' : '加入隐藏清单'}</button>` : ''}
           ${!active ? `<button class="watch-danger" onclick="askRemove([${id}])">移入回收站…</button>` : ""}
-        </section>
+        </div></section>
         ${(a.tags || []).length || extraMeta.length ? `<section><h3>视频信息</h3>${(a.tags || []).length ? `<div class="tags">${a.tags.map(t => `<span onclick="searchFor(${esc(JSON.stringify("#" + t))})">#${hl(t)}</span>`).join("")}</div>` : ''}<p class="sub">${extraMeta.join(' · ')}</p></section>` : ''}
       </div></details>
     </div>
     <div id="playbackHealth"></div>
     <div id="remuxStatus" role="status" hidden></div>
-    <div id="castBox"></div>
-    <div id="shareBox"></div>
     ${resumed ? `<button class="link" onclick="seekTo(${id}, ${part}, 0)">从头播放</button>` : ""}
     <div id="similarBox"></div>
     <section id="resumeRecap" class="resume-recap" aria-label="续看回顾" hidden></section>
@@ -3483,7 +3605,7 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
     ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
     ${hitList(j)}
     ${desc}</div><aside id="playerSeries" class="player-series" aria-label="合集视频" hidden></aside></div>`;
-  if (typeof enterWatchLayer === 'function') enterWatchLayer(j);
+  if (typeof enterWatchLayer === 'function') enterWatchLayer(j, rate);
   revealLayer($("#watch"));
   document.body.style.overflow = "hidden";
   updateWatchStatus();
@@ -3748,6 +3870,10 @@ function seekTo(id, part, t) {
 /* ---------- player ----------
    Only one media element ever exists; re-rendering or closing stops it first, so two sounds can't play at once. */
 function stopMedia({save = true} = {}) {
+  for (const sheet of document.querySelectorAll('#watch .watch-action')) {
+    hide(sheet, null, true);
+    sheet.querySelector('.watch-action-body').replaceChildren();
+  }
   watching?.stopListen?.();
   watching?.stopSystem?.();
   $('#watch')?.classList.remove('listening-dock');
@@ -3801,47 +3927,96 @@ function showAirPlay() {
   if (!el || !airplayAvailable()) return toast("请用 Safari 播放后，从播放器里选择 AirPlay");
   try { el.webkitShowPlaybackTargetPicker(); } catch (e) { toast("没有找到可用的 AirPlay 设备"); }
 }
-/* 分享: one link per person; the first browser that opens it keeps it, forwarded on it doesn't open */
-async function openShares(id, created) {
-  const box = $("#shareBox"); if (!box) return;
-  let r;
-  try { r = await (await fetch(`/api/shares?job=${id}`)).json(); } catch (e) { box.innerHTML = `<p class="err">没拿到分享链接</p>`; return; }
-  const rows = (r.shares || []).map(s => `<div style="margin-top:10px">
-      <code class="copy block" onclick="copyText(this)"${s.code === created ? ' style="background:var(--yellow)"' : ""}>${esc(s.url)}</code>
-      <span class="meta">${s.claimed ? `已被 ${esc(s.label || "一台设备")} 领取 · 看了 ${s.opens} 次${s.seen ? " · 最近 " + esc(ago(s.seen)) : ""}` : `还没人打开 · ${esc(ago(s.created))}建的`}</span>
-      ${s.claimed ? `<button class="link" onclick="shareAction(${id},'${s.code}','reset')">解绑</button>` : ""}
-      <button class="link" onclick="shareAction(${id},'${s.code}','revoke')">作废</button>
-    </div>`).join("");
-  box.innerHTML = `<div class="answer" style="margin-top:14px"><b>分享</b>
-    <p class="hint" style="margin:0">每个链接给一个人：第一台打开它的设备就占住了它，之后只有那台设备能反复看，转发出去别人打不开（聊天软件生成链接预览不算打开）。点链接就能复制。</p>
-    ${rows}
-    <div class="actions"><button onclick="newShare(${id})">新建分享链接</button><button onclick="$('#shareBox').innerHTML=''">收起</button></div></div>`;
+/* Share and device requests belong to the open sheet. hide() aborts its controller. */
+function watchAction(id, selector, status) {
+  const sheet = $(selector);
+  if (!sheet || watching?.id !== id) return;
+  closeWatchTools();
+  sheet.report?.abort();
+  const controller = sheet.report = new AbortController();
+  const body = sheet.querySelector('.watch-action-body');
+  body.removeAttribute('aria-busy');
+  body.innerHTML = `<p role="status">${esc(status)}</p>`;
+  revealLayer(sheet);
+  return {body, signal:controller.signal};
 }
-async function newShare(id) {
-  const res = await fetch("/api/shares", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
-  const r = await res.json().catch(() => ({}));
-  if (!res.ok) return toast(r.error || "没建成");
-  await openShares(id, r.code);
-  const el = [...document.querySelectorAll("#shareBox code")].find(x => x.textContent === r.url);
-  if (el) copyText(el);
+function openShares(id) {
+  const action = watchAction(id, '#shareBox', '正在读取分享链接…');
+  if (action) return loadShares(id, action);
+}
+async function loadShares(id, {body, signal}, created) {
+  let r;
+  try {
+    const response = await fetch(`/api/shares?job=${id}`, {signal, cache:'no-store'});
+    r = await response.json();
+    if (!response.ok || !Array.isArray(r.shares)) throw Error();
+  } catch {
+    if (!signal.aborted) body.innerHTML = `<p role="alert">暂时无法读取分享链接。</p><button class="btn plain" onclick="openShares(${id})">重新加载</button>`;
+    return;
+  }
+  if (signal.aborted) return;
+  const rows = r.shares.map(s => `<div class="share-link">
+      <code class="copy block${s.code === created ? ' fresh' : ''}" role="button" tabindex="0" aria-label="复制分享链接"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="copyText(this)">${esc(s.url)}</code>
+      <div class="meta">${s.claimed ? `已被 ${esc(s.label || "一台设备")} 领取 · 看了 ${Number(s.opens)} 次${s.seen ? " · 最近 " + esc(ago(s.seen)) : ""}` : `未领取 · ${esc(ago(s.created))}创建`}</div>
+      ${s.claimed ? `<button class="link" onclick="shareAction(${id},${esc(JSON.stringify(s.code))},'reset')">解绑</button>` : ""}
+      <button class="link" onclick="shareAction(${id},${esc(JSON.stringify(s.code))},'revoke')">作废</button>
+    </div>`).join("");
+  body.innerHTML = `<p>每条链接仅限首台打开的设备观看。解绑后可换设备，作废后链接失效。点链接即可复制。</p>
+    <button class="btn" onclick="shareAction(${id})">新建分享链接</button>${rows}`;
+  if (created) {
+    body.scrollTop = 0;
+    const link = body.querySelector('code.fresh');
+    if (link) { copyText(link); link.focus({preventScroll:true}); }
+  }
 }
 async function shareAction(id, code, action) {
+  const sheet = $('#shareBox'), signal = sheet.report?.signal;
+  if (!signal || signal.aborted || watching?.id !== id) return;
+  const body = sheet.querySelector('.watch-action-body');
+  if (body.getAttribute('aria-busy') === 'true') return;
   if (action === "revoke" && !confirm("作废这个链接？已经领取的人也看不了了。")) return;
   if (action === "reset" && !confirm("解绑后，下一台打开这个链接的设备会领走它（原来那台就看不了了）。")) return;
-  const res = await fetch(`/api/shares/${code}/${action}`, {method: "POST"});
-  toast(res.ok ? (action === "reset" ? "已解绑" : "已作废") : "没成功");
-  openShares(id);
+  body.setAttribute('aria-busy','true');
+  const buttons = [...body.querySelectorAll('button')];
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const res = await fetch(action ? `/api/shares/${encodeURIComponent(code)}/${action}` : '/api/shares',
+      {method:'POST', signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+    const r = await res.json();
+    if (signal.aborted) return;
+    if (!res.ok) { toast(r.error || '操作失败'); return; }
+    if (action) toast(action === 'reset' ? '已解绑' : '已作废');
+    await loadShares(id, {body, signal}, r.code);
+  } catch {
+    if (!signal.aborted) {
+      toast('暂时无法确认结果，请核对链接列表');
+      await loadShares(id, {body, signal});
+    }
+  } finally {
+    if (!signal.aborted) {
+      body.removeAttribute('aria-busy');
+      buttons.forEach(button => button.disabled = false);
+    }
+  }
 }
 async function findCast(id, part) {
-  const box = $("#castBox"); if (!box) return;
-  box.innerHTML = `<p class="hint">正在寻找同一局域网里的电视…</p>`;
+  const action = watchAction(id, '#castBox', '正在寻找局域网里的电视…');
+  if (!action) return;
+  const {body, signal} = action;
+  const again = `<button class="btn plain" onclick="findCast(${id},${part})">重新搜索</button>`;
   try {
-    const r = await (await fetch("/api/cast/devices")).json();
-    box.innerHTML = r.devices && r.devices.length
-      ? `<div class="answer"><b>选择电视</b><div class="actions">${r.devices.map(d =>
-          `<button onclick="startCast(${id},${part},${esc(JSON.stringify(d.id))})">${esc(d.name)}</button>`).join("")}</div></div>`
-      : `<p class="hint">没找到 DLNA 电视。确认电视和拾光主机在同一局域网，并在电视设置中打开投屏。<a href="/devices">查看设备状态与恢复投屏</a></p>`;
-  } catch (e) { box.innerHTML = `<p class="err">寻找电视失败</p>`; }
+    const response = await fetch('/api/cast/devices', {signal, cache:'no-store'});
+    const r = await response.json();
+    if (!response.ok || !Array.isArray(r.devices)) throw Error();
+    if (signal.aborted) return;
+    body.innerHTML = r.devices.length
+      ? `<div class="actions">${r.devices.map(d =>
+          `<button onclick="startCast(${id},${part},${esc(JSON.stringify(d.id))})">${esc(d.name)}</button>`).join("")}</div>`
+      : `<p role="status">没找到 DLNA 电视。请确认电视和拾光主机在同一局域网，并在电视设置中打开投屏。</p>${again} <a href="/devices">查看设备状态</a>`;
+  } catch {
+    if (!signal.aborted) body.innerHTML = `<p role="alert">寻找电视失败。</p>${again}`;
+  }
 }
 // Serialize transport commands: a slow start must finish before a chapter seek or the next video.
 function castRequest(session, path, body) {
@@ -3905,7 +4080,7 @@ async function startCast(id, part, device, position = null) {
 }
 function showCastControls(device, name) {
   const box = $("#castBox"), overlay = $("#castOverlay"); if (!overlay) return;
-  if (box) box.innerHTML = "";
+  if (box) hide(box);
   overlay.innerHTML = `<div class="castHead"><b>电视遥控</b> <span id="castTime">投屏中 · ${esc(name)}</span></div>
     <input id="castSeek" type="range" min="0" max="1" value="0" step="1" style="width:100%;margin:10px 0" oninput="castSeekPreview(this.value)" onchange="castSeek(${esc(JSON.stringify(device))},this.value)">
     <div class="castVolume" id="castVolume"></div>
@@ -3983,7 +4158,7 @@ function finishCast() {
     if (c && watching && c.id === watching.id && c.part === watching.part && isFinite(c.position)) el.currentTime = c.position;
   }
   casting = null;
-  const box = $("#castBox"); if (box) box.innerHTML = "";
+  const box = $("#castBox"); if (box) hide(box);
   const overlay = $("#castOverlay"); if (overlay) { overlay.innerHTML = ""; overlay.hidden = true; }
   renderCastNotice();
   toast("已停止投屏，可在本机点播放");
@@ -4062,13 +4237,24 @@ async function act(id, action, close) {
 // file names, account information or media IDs in its state. Back dismisses
 // the innermost step, then re-arms the entry if the parent is still visible.
 let overlayUrl = null, undoingOverlay = false, pendingContentLayer = null;
+const navigationMenus = '#libraryTools,#searchExtras,#organize';
+function activeNavigationMenu() {
+  return $(`:is(${navigationMenus})[open]`);
+}
 function topOverlay() {
   return $('dialog.file-browser[open]') || visibleModals().at(-1) ||
     $('#lightbox:not([hidden]):not(.closing)') ||
-    (rd.id && $('#rdShade:not([hidden]),#rdPop:not([hidden])'));
+    (rd.id && $('#rdShade:not([hidden]),#rdPop:not([hidden])')) || activeNavigationMenu() ||
+    (selecting ? $('#selbar:not([hidden])') : null);
 }
 function dismissOverlay(el) {
-  if (el.matches('dialog.file-manager')) {
+  if (el.matches(navigationMenus)) {
+    el.open = false;
+    el.querySelector('summary').focus({preventScroll:true});
+  } else if (el.id === 'selbar') {
+    toggleSelect();
+    $('#organize summary').focus({preventScroll:true});
+  } else if (el.matches('dialog.file-manager')) {
     if (!dismissFileStep()) closeFiles();
   } else if (el.matches('dialog.content-search')) closeContentSearch();
   else if (el.id === 'lightbox') closeViewer();
@@ -4076,7 +4262,7 @@ function dismissOverlay(el) {
   else if (el.id === 'rdPop') el.hidden = true;
   else if (el.id === 'liveModal') lvClose();
   else if (el.id === 'askSheet' && !$('#goalPanel').hidden) $('#goalEntry').click();
-  else if (el.id === 'accountSheet' && $('#password2')) renderAuth('login', authValues());
+  else if (el.id === 'accountSheet' && window.dismissAccountStep?.()) return;
   else if (el.id === 'savedSearchSheet' && savedSearchView.pendingDelete) cancelDeleteSavedSearch();
   else if (el.id === 'savedSearchSheet' && savedSearchView.form) cancelSavedSearchForm();
   else if (el.id === 'trashSheet' && window.dismissTrashStep?.()) return;
@@ -4088,7 +4274,10 @@ function syncOverlayHistory() {
   const top = topOverlay();
   if (top) {
     overlayUrl = location.href;
-    if (!history.state?.overlay) history.pushState({...history.state, overlay:true}, '', location.href);
+    if (!history.state?.overlay) {
+      history.replaceState({...history.state, scrollY:window.scrollY}, '', location.href);
+      history.pushState({...history.state, overlay:true}, '', location.href);
+    }
   } else if (!top && overlayUrl === location.href && history.state?.overlay) {
     undoingOverlay = true;
     history.back();
@@ -4165,7 +4354,7 @@ new MutationObserver(records => {
     }
   }
 }).observe(document.body, {attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
-const overlayTargets = '.sheet-bg,dialog.file-browser,#lightbox,#rdShade,#rdPop';
+const overlayTargets = '.sheet-bg,dialog.file-browser,#lightbox,#rdShade,#rdPop,#selbar,' + navigationMenus;
 new MutationObserver(records => {
   if (records.some(r => r.type === 'attributes' ? r.target.matches(overlayTargets)
       : [...r.addedNodes,...r.removedNodes].some(n => n.matches?.(overlayTargets)))) syncOverlayHistory();
@@ -4293,7 +4482,15 @@ function avatarTap() {
   if (held) { held = false; return; }  // this click ends a long press that already opened the menu
   taps++; clearTimeout(tapTimer);
   if (taps >= 3) { taps = 0; openPrivacy(); return; }
-  tapTimer = setTimeout(() => { const n = taps; taps = 0; if (n) openAccount(); }, 500);
+  const from = location.href, owner = storageOwner;
+  tapTimer = setTimeout(() => {
+    const n = taps; taps = 0;
+    if (n && from === location.href && owner === storageOwner && (!topOverlay() || topOverlay().id === 'selbar')) {
+      // The privacy gesture delay outlives the click event, especially in WebKit.
+      $("#avatar").focus({preventScroll:true});
+      openAccount();
+    }
+  }, 500);
 }
 (() => {
   const av = document.getElementById("avatar");
@@ -4417,6 +4614,12 @@ async function savePrivacyTags(tags) {
 
 /* ---------- removing (one or many) ---------- */
 let removeEpoch = 0;
+function exitBrowseSelection() {
+  selecting = false;
+  selected.clear();
+  $('#manageBtn').textContent = '批量管理';
+  updateSelbar();
+}
 function toggleSelect() {
   selecting = !selecting; selected.clear();
   $("#manageBtn").textContent = selecting ? "完成" : "批量管理";
@@ -4430,6 +4633,12 @@ function selectAll() {
 }
 function updateSelbar() {
   $("#selbar").hidden = !selecting;
+  if (selecting) {
+    const visible = new Set(shown.map(j => j.id));
+    for (const id of selected) if (!visible.has(id)) selected.delete(id);
+    $("#selAll").disabled = !visible.size;
+    $("#selAll").textContent = visible.size && visible.size === selected.size ? "取消全选" : "全选本页";
+  }
   $("#selCount").textContent = `已选 ${selected.size} 个`;
   $("#selRemove").disabled = !selected.size;
   $("#selCollect").disabled = !selected.size || [...selected].some(id => state.jobs.find(job => job.id === id)?.privacy_editable === false);
@@ -4534,10 +4743,16 @@ function openAdd() {
   $("#addTips").innerHTML = shareTips();
   revealLayer($("#addSheet")); setTimeout(() => $("#addText").focus(), 50);
 }
-async function send(body) {
+async function send(body, unchanged = () => true) {
+  const owner = storageOwner, privacy = privateViewEpoch, origin = chip, url = location.href;
+  const sheet = $("#addSheet"), sheetEpoch = sheet.closeEpoch, source = topOverlay();
+  const current = () => owner === storageOwner && privacy === privateViewEpoch;
+  const here = () => current() && origin === chip && url === location.href &&
+    sheet.closeEpoch === sheetEpoch && topOverlay() === source;
   try {
-  const r = await fetch("/api/add", {method: "POST", body});
+  const r = await fetch("/api/add", {method: "POST", body, headers: {"X-Storage-Owner": encodeURIComponent(owner)}});
   const j = await r.json();
+  if (!here()) return false;
   const collectionIncomplete = (j.collection_errors || []).length > 0;
   const dup = (j.duplicates || []).length, link = (j.linked || []).length, fresh = (j.ids || []).length - dup - link;
   const subsNew = (j.subs || []).filter(s => s.how === "new").length, subsDup = (j.subs || []).length - subsNew;
@@ -4550,20 +4765,36 @@ async function send(body) {
        shelfDup ? `${shelfDup} 本电子书已经在书架上了` : "",
        (j.many_parts || []).length ? `有个视频有 ${j.many_parts[0]} 个分P，只下了这一个，打开它可以下载全部` : "", subsDup && body.get && body.get("filter") ? "筛选条件换成新的了" : "",
        ...(j.collection_errors || [])].filter(Boolean).join("，"));
-  if (r.ok && !collectionIncomplete && dup && !fresh && j.ids.length === 1) { hide($("#addSheet")); await refresh(); openWatch(j.ids[0]); return true; }
-  if (r.ok && !collectionIncomplete) { hide($("#addSheet")); chip = (j.subs || []).length && !(j.ids || []).length ? "subs" : (j.books || []).length && !(j.ids || []).length ? "books" : "all"; }
-  refresh();
-  return r.ok && !collectionIncomplete;
-  } catch (e) { toast('连接失败，内容已保留，联网后可重试'); return false; }
+  if (!r.ok || collectionIncomplete || !unchanged()) {
+    if (r.ok) refresh();
+    return false;
+  }
+  if (source === sheet) hide(sheet);
+  if (dup && !fresh && j.ids.length === 1) {
+    const closing = sheet.closeEpoch;
+    await refresh();
+    if (current() && chip === origin && url === location.href && closing === sheet.closeEpoch && !topOverlay()) openWatch(j.ids[0]);
+    return current();
+  }
+  const target = !j.ids?.length && j.subs?.length ? "subs" : !j.ids?.length && j.books?.length ? "books" : "all";
+  const epoch = refreshEpoch;
+  if (chip !== target) setChip(target);
+  if (epoch === refreshEpoch) refresh();
+  return true;
+  } catch (e) { if (here()) toast('连接失败，内容已保留，联网后可重试'); return false; }
 }
-function sendText(t) { const f = new FormData(); f.append("text", t); return send(f); }
+function sendText(t, unchanged) { const f = new FormData(); f.append("text", t); return send(f, unchanged); }
 function sendFile(file) { const f = new FormData(); f.append("torrent", file); return send(f); }
 $("#addForm").onsubmit = async e => {
   e.preventDefault(); const t = $("#addText").value.trim(), button = e.target.querySelector('[type=submit]');
   if (!t || button.disabled) return;
+  const attempt = button.attempt = {};
   const label = button.textContent; button.disabled = true; button.textContent = '正在添加…';
-  try { if (await sendText(t)) { if ($('#addText').value.trim() === t) $('#addText').value = ''; } }
-  finally { button.disabled = false; button.textContent = label; }
+  const unchanged = () => button.attempt === attempt && $('#addText').value.trim() === t;
+  try { if (await sendText(t, unchanged) && unchanged()) $('#addText').value = ''; }
+  finally {
+    if (button.attempt === attempt) { button.attempt = null; button.disabled = false; button.textContent = label; }
+  }
 };
 $("#file").onchange = () => { for (const f of $("#file").files) sendFile(f); $("#file").value = ""; };
 
@@ -4730,35 +4961,53 @@ function uploadBooks(files) {
 $("#bookFile").onchange = () => { uploadBooks($("#bookFile").files); $("#bookFile").value = ""; };
 async function addBookLink(e) {
   e.preventDefault();
-  const url = $("#bookUrl").value.trim(); if (!url) return;
-  let r, j = {};
-  try { r = await fetch("/api/books", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url})}); j = await r.json(); }
-  catch (err) { toast("连接不上拾光服务"); return; }
-  toast(r.ok ? (j.ids.length ? "开始下载，好了就在书架上" : "这个链接已经在书架上了") : (j.error || "没成功"));
-  if (r.ok) { $("#bookUrl").value = ""; booksBody = ""; loadBooks(); }
+  const input = $("#bookUrl"), submit = input.form.querySelector("button"), url = input.value.trim();
+  if (!url || submit.disabled) return;
+  const owner = storageOwner, epoch = privateViewEpoch;
+  const current = () => owner === storageOwner && epoch === privateViewEpoch;
+  submit.disabled = true;
+  try {
+    const r = await fetch("/api/books", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url})});
+    const j = await r.json();
+    if (!current()) return;
+    if (!r.ok || !Array.isArray(j.ids)) return toast(j.error || "没成功");
+    if (input.value.trim() === url) input.value = "";
+    toast(j.ids.length ? "开始下载，好了就在书架上" : "这个链接已经在书架上了");
+    booksBody = "";
+    if (chip === "books") loadBooks();
+  } catch { if (current()) toast("连接不上拾光服务"); }
+  finally { if (owner === storageOwner) submit.disabled = false; }
 }
 
 /* a book's details: rename, 想读 / 读完, cache it here, the file, replace it with a newer one, remove */
+function bookReadingOptions(b) {
+  const r = b.read || {}, id = b.id;
+  return `<button class="${b.shelf === "want" && !r.pct ? "on" : ""}" onclick="bookSet(${id}, {shelf: '${b.shelf === "want" ? "" : "want"}'})">想读</button>
+    <button class="${r.done ? "on" : ""}" onclick="bookSet(${id}, {done: ${!r.done}})">读完了</button>
+    ${r.pct || r.done ? `<button onclick="if (confirm('清除这本书的阅读进度？')) bookSet(${id}, {reset: true})">清除进度</button>` : ""}`;
+}
+function bookReadingStatus(b) {
+  if (b.status === "failed") return "导入失败：" + b.error;
+  if (b.status !== "ready") return "正在导入";
+  const r = b.read || {};
+  return r.done ? "读完了" : r.pct ? `读到 ${pctStr(r.pct)}${r.seconds ? `，读了 ${hours(r.seconds)}` : ""}` : "还没读";
+}
 async function openBookInfo(id) {
   const b = booksState.books.find(x => x.id === id); if (!b) return;
   const m = cacheIndex.get(id), r = b.read || {};
   const fmt = (b.fmt || "").toUpperCase(), amount = b.view === "pdf" ? `${b.chapters} 页` : `${b.chapters} 章 · ${wan(b.chars)} 字`;
   $("#bookSheetBody").innerHTML = `<h2>${esc(b.title)}</h2>
-    <input type="text" id="bkTitle" value="${esc(b.title)}" placeholder="书名">
-    <input type="text" id="bkAuthor" value="${esc(b.author || "")}" placeholder="作者">
-    <div class="seg" style="margin:4px 0 6px">
-      <button class="${b.shelf === "want" && !r.pct ? "on" : ""}" onclick="bookSet(${id}, {shelf: '${b.shelf === "want" ? "" : "want"}'})">想读</button>
-      <button class="${r.done ? "on" : ""}" onclick="bookSet(${id}, {done: ${!r.done}})">读完了</button>
-      ${r.pct || r.done ? `<button onclick="if (confirm('清除这本书的阅读进度？')) bookSet(${id}, {reset: true})">清除进度</button>` : ""}
-    </div>
+    <input type="text" id="bkTitle" value="${esc(b.title)}" placeholder="书名" aria-label="书名" maxlength="200">
+    <input type="text" id="bkAuthor" value="${esc(b.author || "")}" placeholder="作者" aria-label="作者" maxlength="100">
+    <div class="seg" id="bkReading" style="margin:4px 0 6px">${bookReadingOptions(b)}</div>
     <dl>
       <dt>格式</dt><dd>${esc(fmt)} · ${bytes(b.size)}${b.status === "ready" ? " · " + amount : ""}</dd>
-      <dt>状态</dt><dd>${b.status === "ready" ? (r.done ? "读完了" : r.pct ? `读到 ${pctStr(r.pct)}${r.seconds ? `，读了 ${hours(r.seconds)}` : ""}` : "还没读") : b.status === "failed" ? `导入失败：${esc(b.error)}` : "正在导入"}</dd>
+      <dt>状态</dt><dd id="bkStatus">${esc(bookReadingStatus(b))}</dd>
       <dt>本机</dt><dd>${m ? `已缓存 ${bytes(m.size)}${m.pinned ? "（手动，不会被自动清掉）" : "（打开时自动缓存）"}${m.v !== b.version ? "，是旧版本" : ""}` : "没有缓存"}</dd>
       <dt>加入</dt><dd>${esc(new Date(b.created * 1000).toLocaleDateString("zh-CN"))}${b.device ? " · " + esc(b.device.replace(/^📱\s*/, "")) : ""}${b.url ? ` · <a class="link" href="${esc(b.url)}" target="_blank" rel="noopener">来源</a>` : ""}</dd>
     </dl>
     <div class="acts">
-      <button class="link" onclick="bookSave(${id})">保存书名和作者</button>
+      <button class="link" id="bkSave" onclick="bookSave(${id})">保存书名和作者</button>
       ${b.status === "ready" ? (m && m.pinned && m.v === b.version ? `<button class="link" onclick="uncacheBook(${id})">删除本机缓存</button>`
         : `<button class="link" onclick="pinBook(${id})">缓存到本机（离线也能读）</button>`) : ""}
       ${m && !m.pinned ? `<button class="link" onclick="uncacheBook(${id})">删除本机缓存</button>` : ""}
@@ -4768,24 +5017,74 @@ async function openBookInfo(id) {
       <button class="link" style="color:var(--accent)" onclick="deleteBook(${id})">从书架删除</button>
     </div>
     <p class="hint">「换成新文件」：比如追的网文 TXT 更新了，传新版进来，读到哪里不变。</p>
-    <div class="row"><button class="btn plain" onclick="hide($('#bookSheet'))">关闭</button>${b.status === "ready" ? `<button class="btn" onclick="hide($('#bookSheet')); openReader(${id})">${r.pct ? "接着读" : "开始读"}</button>` : ""}</div>`;
+    <div class="row"><button class="btn plain" onclick="hide($('#bookSheet'))">关闭</button>${b.status === "ready" ? `<button class="btn" id="bkRead" onclick="hide($('#bookSheet')); openReader(${id})">${r.pct ? "接着读" : "开始读"}</button>` : ""}</div>`;
   revealLayer($("#bookSheet"));
 }
-async function bookApi(id, path, body) {
+function bookEditor() {
+  const sheet = $("#bookSheet"), title = $("#bkTitle"), author = $("#bkAuthor");
+  const owner = storageOwner, epoch = privateViewEpoch, view = sheet.closeEpoch;
+  const sameOwner = () => owner === storageOwner && epoch === privateViewEpoch;
+  const current = () => sameOwner() && title?.isConnected && !sheet.hidden && sheet.closeEpoch === view;
+  return {title, author, sameOwner, current};
+}
+async function bookApi(id, path, body, editor = bookEditor()) {
   try {
     const r = await fetch(`/api/books/${id}${path}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
     const j = await r.json();
-    if (!r.ok) { toast(j.error || "没成功"); return null; }
+    if (!editor.sameOwner()) return null;
+    if (!r.ok) { if (editor.current()) toast(j.error || "没成功"); return null; }
     return j;
-  } catch (e) { toast("连接不上拾光服务"); return null; }
+  } catch (e) { if (editor.current()) toast("连接不上拾光服务"); return null; }
 }
-async function bookSet(id, body) { if (await bookApi(id, "", body)) { booksBody = ""; await loadBooks(); openBookInfo(id); } }
-async function bookSave(id) { await bookSet(id, {title: $("#bkTitle").value, author: $("#bkAuthor").value}); toast("保存了"); }
-async function bookAct(id, action) { if (await bookApi(id, "/" + action)) { hide($("#bookSheet")); toast({retry: "重新导入中"}[action] || "好了"); booksBody = ""; loadBooks(); } }
+async function bookSet(id, body) {
+  const editor = bookEditor(), save = $("#bkSave");
+  if (!editor.current() || save.disabled) return;
+  const controls = [save, ...document.querySelectorAll('#bkReading button')];
+  controls.forEach(button => button.disabled = true);
+  try {
+    if (!await bookApi(id, "", body, editor)) return;
+    booksBody = "";
+    if (editor.current() && body.title !== undefined) {
+      $("#bookSheetBody h2").textContent = body.title.trim();
+      toast("书名和作者已保存");
+    }
+    if (chip === "books") await loadBooks();
+    if (!editor.current()) return;
+    const book = booksState.books.find(b => b.id === id);
+    if (!book || booksState.offline) return;
+    // Leave both input nodes intact while a reading-state update is in flight.
+    $("#bkReading").innerHTML = bookReadingOptions(book);
+    $("#bkStatus").textContent = bookReadingStatus(book);
+    const read = $("#bkRead");
+    if (read) read.textContent = book.read?.pct ? "接着读" : "开始读";
+    if (body.title !== undefined) {
+      if (editor.title.value === body.title) editor.title.value = book.title;
+      if (editor.author.value === body.author) editor.author.value = book.author || "";
+    }
+  } finally { controls.forEach(button => button.disabled = false); }
+}
+function bookSave(id) {
+  const title = $("#bkTitle"), author = $("#bkAuthor");
+  if (!title.value.trim()) { title.focus(); toast("请填写书名"); return; }
+  return bookSet(id, {title:title.value, author:author.value});
+}
+async function bookAct(id, action) {
+  const editor = bookEditor();
+  if (!await bookApi(id, "/" + action, null, editor)) return;
+  if (editor.current()) { hide($("#bookSheet")); toast(action === "retry" ? "重新导入中" : "好了"); }
+  booksBody = "";
+  if (chip === "books") loadBooks();
+}
 async function deleteBook(id) {
   const b = booksState.books.find(x => x.id === id);
   if (!confirm(`从书架删除《${b ? b.title : ""}》？文件、阅读进度和书签都会删掉。`)) return;
-  if (await bookApi(id, "/delete")) { await cacheDrop(id).catch(() => {}); hide($("#bookSheet")); toast("删掉了"); booksBody = ""; loadBooks(); }
+  const editor = bookEditor();
+  if (!await bookApi(id, "/delete", null, editor)) return;
+  await cacheDrop(id).catch(() => {});
+  if (!editor.sameOwner()) return;
+  if (editor.current()) { hide($("#bookSheet")); toast("删掉了"); }
+  booksBody = "";
+  if (chip === "books") loadBooks();
 }
 let replacing = null;
 function replaceBookFile(id) { replacing = id; $("#bookReplace").click(); }
@@ -5972,66 +6271,149 @@ function renderUsage(u) {
 }
 
 /* ---------- account ---------- */
+let accountRequest, accountNameTimer;
+function resetAccountStep() {
+  clearTimeout(accountNameTimer);
+  accountRequest?.abort();
+  accountRequest = null;
+  const panel = $("#accountBody");
+  panel.querySelectorAll("input").forEach(input => { input.value = ""; });
+  panel.querySelectorAll("details[open]").forEach(detail => { detail.open = false; });
+  const key = $("#shortcutKey");
+  if (key) key.textContent = "";
+  const form = $("#pwForm");
+  if (form) { form.hidden = true; form.onsubmit = null; }
+}
+function beginAccountStep() {
+  resetAccountStep();
+  accountRequest = new AbortController();
+  return accountRequest.signal;
+}
+function dismissAccountStep() {
+  if ($("#password2")) { renderAuth("login", authValues()); return true; }
+  const form = $("#pwForm");
+  if (!form || form.hidden) return false;
+  form.onsubmit = null;
+  form.reset();
+  form.hidden = true;
+  $("#pwErr").hidden = true;
+  $("#pwErr").textContent = "";
+  $("#pwBtn").hidden = false;
+  $("#pwBtn").focus({preventScroll:true});
+  return true;
+}
+function accountTips() {
+  return `<details class="account-details"><summary>发送到拾光</summary>${shareTips()}</details>`;
+}
 async function openAccount() {
   if (!state.user) { renderAuth("login"); revealLayer($("#accountSheet")); return; }
-  let acc = {devices: [], counts: {}};
-  try { acc = await (await fetch("/api/account")).json(); } catch { /* still show the logout button */ }
-  const rows = acc.devices.map(d => {
-    const names = [d.label, ...d.phones];
-    const n = names.reduce((sum, x) => sum + (acc.counts[x] || 0) + (acc.counts["📱 " + x] || 0), 0);
-    return `<div class="dev">
-      <div class="dev-main" onclick="filterDevice(${esc(JSON.stringify(names[d.phones.length ? 1 : 0]))})">
-        <b>${esc(d.label)}</b>${d.current ? ' <span class="cur">当前设备</span>' : ""}
-        <div class="sub">${n} 个内容 · 最近使用 ${esc(ago(d.seen))}</div>
-      </div>
-      ${d.current ? "" : `<button class="btn plain" onclick="removeDevice('${d.ids.join(",")}', false)">移除</button>`}
-    </div>`;
-  }).join("");
+  const signal = beginAccountStep();
   $("#accountBody").innerHTML = `
-    <div class="sheet-title"><h2>${esc(state.user)}${state.admin ? "（管理员）" : ""}</h2><button class="link" onclick="hide($('#accountSheet'))">关闭</button></div>
-    <p style="color:var(--muted);margin:0 0 12px;font-size:13px">已登录这个账号的设备（${acc.devices.length} 台）。在其他手机、电脑上登录同一账号即可加入；点设备只看它添加的内容。</p>
-    <div class="devs">${rows || '<div class="sub">还没有设备</div>'}</div>
-    <button class="btn plain wide" style="margin-top:14px" onclick="logout()">退出登录</button>
-    ${state.external ? `<p class="hint">改密码要在家里的网络。</p>` : `<button class="btn plain wide" style="margin-top:8px" id="pwBtn" onclick="openPwForm()">修改密码</button>
+    <div class="sheet-title"><h2 id="accountSheetTitle">${esc(state.user)}${state.admin ? "（管理员）" : ""}</h2><button class="link" onclick="hide($('#accountSheet'))">关闭</button></div>
+    <div id="accountDevices"></div>
+    ${state.external ? `<p class="hint">修改密码需要连接家里的网络。</p>` : `<button class="btn plain wide" style="margin-top:8px" id="pwBtn" onclick="openPwForm()">修改密码</button>
     <form id="pwForm" hidden novalidate style="margin-top:8px">
+      <div class="sheet-title"><b>修改密码</b><button type="button" class="link" onclick="dismissAccountStep()">取消</button></div>
       <label class="field"><input type="password" id="pwOld" placeholder="原密码" autocomplete="current-password"></label>
       <label class="field"><input type="password" id="pwNew" placeholder="新密码（至少 8 位）" autocomplete="new-password"></label>
       <label class="field"><input type="password" id="pwNew2" placeholder="再输一次新密码" autocomplete="new-password"></label>
-      <div class="form-err" id="pwErr" hidden></div>
-      <button class="btn wide">保存新密码</button>
+      <div role="alert" class="form-err" id="pwErr" hidden></div>
+      <button class="btn wide" type="submit">保存新密码</button>
     </form>`}
-    ${acc.shortcut_key ? `<div class="psec" style="margin-top:18px">快捷指令密钥</div>
-    <p class="hint" style="margin-top:0">「发送到拾光（外网）」快捷指令和安卓外网版用它认出你的账号（iPhone 版已经带上，不用手填）。别发给别人；手机丢了就换一个，旧密钥立刻失效，外网版快捷指令要重新安装。</p>
-    <code class="copy block" id="shortcutKey" onclick="copyText(this)">${esc(acc.shortcut_key)}</code>
-    <button class="btn plain" style="margin-top:8px" onclick="newShortcutKey()">换一个</button>` : ""}
-    ${shareTips()}`;
+    ${accountTips()}
+    <details id="accountKey" class="account-details" hidden>
+      <summary>快捷指令密钥</summary>
+      <p class="hint">此密钥可用于外网快捷指令和安卓分享。不要发给别人。更换密钥后需要重新安装外网快捷指令。</p>
+      <code class="copy block" id="shortcutKey" role="button" tabindex="0" aria-label="复制密钥" onclick="copyText(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></code>
+      <button class="link" style="margin-top:8px" onclick="newShortcutKey()">更换密钥</button>
+    </details>
+    <button class="btn plain wide" style="margin-top:14px" onclick="logout()">退出登录</button>`;
   revealLayer($("#accountSheet"));
+  await loadAccountDevices(signal);
+}
+async function loadAccountDevices(signal) {
+  const target = $("#accountDevices"), user = state.user;
+  target.innerHTML = '<p role="status" class="hint">正在加载设备…</p>';
+  try {
+    const response = await fetch("/api/account", {signal, cache:"no-store"});
+    const acc = await response.json();
+    if (signal.aborted || user !== state.user) return;
+    if (!response.ok || user !== acc.user || !Array.isArray(acc.devices)) throw Error();
+    const rows = acc.devices.map(d => {
+      const names = [...new Set([d.label, ...d.phones].filter(Boolean))];
+      const n = names.reduce((sum, x) => sum + (acc.counts[x] || 0) + (acc.counts["📱 " + x] || 0), 0);
+      return `<div class="dev">
+        <button type="button" class="dev-main" onclick="filterDevice(${esc(JSON.stringify(names))})">
+          <b>${esc(d.label)}</b>${d.current ? ' <span class="cur">当前设备</span>' : ""}
+          <span class="sub">${n} 个内容 · 最近使用 ${esc(ago(d.seen))}</span>
+        </button>
+        ${d.current ? "" : `<button class="btn plain" onclick="removeDevice('${d.ids.join(",")}', false)">移除</button>`}
+      </div>`;
+    }).join("");
+    target.innerHTML = `<p class="hint">已登录的设备（${acc.devices.length} 台） · 选择设备查看它添加的内容。</p>
+      <div class="devs">${rows || '<div class="sub">还没有设备</div>'}</div>`;
+    if (acc.shortcut_key) {
+      $("#shortcutKey").textContent = acc.shortcut_key;
+      $("#accountKey").hidden = false;
+    }
+  } catch {
+    if (signal.aborted || user !== state.user) return;
+    target.innerHTML = '<p class="hint" role="alert">设备信息加载失败。<button class="link" type="button">重试</button></p>';
+    target.querySelector("button").onclick = () => loadAccountDevices(signal);
+  }
 }
 function openPwForm() {
   const f = $("#pwForm"), err = t => { $("#pwErr").textContent = t || ""; $("#pwErr").hidden = !t; };
+  const btn = f.querySelector('[type="submit"]'), signal = accountRequest.signal;
+  const pending = busy => { btn.disabled = busy; btn.textContent = busy ? "保存中…" : "保存新密码"; };
+  pending(false);
   f.hidden = false; $("#pwBtn").hidden = true; $("#pwOld").focus();
-  f.onsubmit = async e => {
+  f.oninput = () => err("");
+  f.onsubmit = async function submit(e) {
     e.preventDefault();
+    if (btn.disabled) return;
     const old = $("#pwOld").value, pw = $("#pwNew").value;
+    if (!old) { err("请输入原密码"); $("#pwOld").focus(); return; }
     if (pw.length < 8) { err("新密码至少 8 位"); $("#pwNew").focus(); return; }
     if (pw !== $("#pwNew2").value) { err("两次输入的新密码不一样"); $("#pwNew2").focus(); return; }
-    const r = await fetch("/api/password", {method: "POST", headers: {"Content-Type": "application/json"},
-                                            body: JSON.stringify({old, new: pw})});
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { err(j.error || "没改成"); return; }
-    f.hidden = true; $("#pwBtn").hidden = false; f.reset(); err(""); toast("密码已修改");
+    pending(true);
+    try {
+      const r = await fetch("/api/password", {method: "POST", headers: {"Content-Type": "application/json"},
+                                              body: JSON.stringify({old, new: pw})});
+      const j = await r.json();
+      if (signal.aborted || f.onsubmit !== submit) return;
+      if (!r.ok || !j.ok) { err(j.error || "密码修改失败，请重试"); return; }
+      dismissAccountStep();
+      toast("密码已修改");
+    } catch {
+      if (!signal.aborted && f.onsubmit === submit) err("未收到修改结果，请确认网络连接后重试");
+    } finally {
+      if (!signal.aborted && f.onsubmit === submit) pending(false);
+    }
   };
 }
 async function newShortcutKey() {
   if (!confirm("换成新密钥？用旧密钥的快捷指令都要重新安装。")) return;
-  const r = await (await fetch("/api/shortcut-key/new", {method: "POST"})).json();
-  if (r.shortcut_key) { $("#shortcutKey").textContent = r.shortcut_key; toast("已换新密钥，记得重新安装外网版快捷指令"); }
+  const signal = accountRequest.signal, btn = $("#accountKey button");
+  btn.disabled = true;
+  try {
+    const r = await (await fetch("/api/shortcut-key/new", {method: "POST"})).json();
+    if (signal.aborted) return;
+    if (!r.shortcut_key) throw Error();
+    $("#shortcutKey").textContent = r.shortcut_key;
+    toast("已换新密钥，记得重新安装外网版快捷指令");
+  } catch {
+    if (!signal.aborted) toast("未收到更换结果，请重新打开账号查看");
+  } finally {
+    if (!signal.aborted) btn.disabled = false;
+  }
 }
 /* login / register: one mode at a time with a single button, inline checks and errors */
 function renderAuth(mode, keep = {}) {
+  const signal = beginAccountStep();
   const reg = mode === "register";
   $("#accountBody").innerHTML = `
-    <div class="sheet-title"><h2>${reg ? "注册账号" : "登录"}</h2><button class="link" onclick="hide($('#accountSheet'))">关闭</button></div>
+    <div class="sheet-title"><h2 id="accountSheetTitle">${reg ? "注册账号" : "登录"}</h2><button class="link" onclick="hide($('#accountSheet'))">关闭</button></div>
     <p class="hint">${reg ? "注册后，这台设备会自动加入账号。以后在其他手机、电脑上登录同一个账号，所有设备的内容会合在一起。"
                          : "登录后，这台设备之前添加的内容会合并到账号里。"}</p>
     <form id="authForm" novalidate>
@@ -6042,42 +6424,49 @@ function renderAuth(mode, keep = {}) {
       </label>
       <label class="field pw">
         <input type="password" id="password" placeholder="${reg ? "设置密码（至少 8 位）" : "密码"}"
-               autocomplete="${reg ? "new-password" : "current-password"}" value="${esc(keep.password || "")}">
+               autocomplete="${reg ? "new-password" : "current-password"}">
         <button type="button" class="eye" onclick="togglePw()" aria-label="显示密码">显示</button>
       </label>
       ${reg ? `<label class="field"><input type="password" id="password2" placeholder="再输一次密码" autocomplete="new-password">
                <span class="note" id="pw2Note"></span></label>` : ""}
-      <div class="form-err" id="authErr" hidden></div>
+      <div role="alert" class="form-err" id="authErr" hidden></div>
       <button class="btn wide" id="authBtn">${reg ? "注册并登录" : "登录"}</button>
     </form>
     ${state.external ? `<p class="hint" style="margin-top:12px">你在外网访问拾光，需要先登录。新账号只能在家里的网络注册。</p>`
     : `<div class="switch">${reg ? `已经有账号？<a href="#" onclick="renderAuth('login', authValues()); return false">去登录</a>`
                               : `还没有账号？<a href="#" onclick="renderAuth('register', authValues()); return false">注册一个</a>`}</div>`}
-    ${shareTips()}`;
+    ${accountTips()}`;
   const f = $("#authForm"), name = $("#username"), pw = $("#password"), pw2 = $("#password2");
-  setTimeout(() => (name.value ? pw : name).focus(), 50);
+  queueMicrotask(() => { if (!signal.aborted) (name.value ? pw : name).focus(); });
   const err = t => { $("#authErr").textContent = t || ""; $("#authErr").hidden = !t; };
   [name, pw, pw2].forEach(el => el && el.addEventListener("input", () => err("")));
   if (reg) {
-    let timer;
     name.addEventListener("input", () => {
-      clearTimeout(timer);
+      clearTimeout(accountNameTimer);
       const v = name.value.trim(), note = $("#nameNote");
       note.className = "note";
       if (!v) { note.textContent = "字母、数字、汉字或 . - _，最多 32 个"; return; }
       if (!/^[\w.\-\u4e00-\u9fff]{1,32}$/.test(v)) { note.textContent = "只能用字母、数字、汉字或 . - _"; note.className = "note bad"; return; }
-      timer = setTimeout(async () => {
-        const r = await (await fetch("/api/name-available?name=" + encodeURIComponent(v))).json();
-        if (name.value.trim() !== v) return;
-        note.textContent = r.available ? "✓ 可以用" : "这个用户名已被注册";
-        note.className = "note " + (r.available ? "good" : "bad");
+      accountNameTimer = setTimeout(async () => {
+        try {
+          const response = await fetch("/api/name-available?name=" + encodeURIComponent(v), {signal});
+          const r = await response.json();
+          if (!response.ok) throw Error();
+          if (signal.aborted || name.value.trim() !== v) return;
+          note.textContent = r.available ? "✓ 可以用" : "这个用户名已被注册";
+          note.className = "note " + (r.available ? "good" : "bad");
+        } catch {
+          if (!signal.aborted && name.value.trim() === v) note.textContent = "暂时无法检查用户名，可在注册时确认";
+        }
       }, 300);
     });
-    pw2.addEventListener("input", () => {
+    const checkPassword = () => {
       const note = $("#pw2Note");
       note.textContent = pw2.value && pw2.value !== pw.value ? "两次输入的密码不一样" : "";
       note.className = "note bad";
-    });
+    };
+    pw.addEventListener("input", checkPassword);
+    pw2.addEventListener("input", checkPassword);
     if (name.value) name.dispatchEvent(new Event("input"));
   }
   f.onsubmit = async e => {
@@ -6087,11 +6476,14 @@ function renderAuth(mode, keep = {}) {
     if (!p) { err("请输入密码"); pw.focus(); return; }
     if (reg && p.length < 8) { err("密码至少 8 位"); pw.focus(); return; }
     if (reg && p !== pw2.value) { err("两次输入的密码不一样"); pw2.focus(); return; }
-    const btn = $("#authBtn"); btn.disabled = true; btn.textContent = reg ? "注册中…" : "登录中…";
+    const btn = $("#authBtn");
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = reg ? "注册中…" : "登录中…";
     try {
-      const r = await fetch("/api/" + mode, {method: "POST", headers: {"Content-Type": "application/json"},
+      const r = await fetch("/api/" + mode, {signal, method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({name: n, password: p})});
       const j = await r.json();
+      if (signal.aborted) return;
       if (r.ok) {
         ++refreshEpoch; setStorageOwner("user:" + n);
         hide($("#accountSheet"));
@@ -6101,25 +6493,49 @@ function renderAuth(mode, keep = {}) {
       }
       err(j.error);
       if (!reg && r.status === 403) { pw.select(); pw.focus(); }
-    } catch { err("连接不上拾光服务，稍后再试"); }
+    } catch { if (signal.aborted) return; err("连接不上拾光服务，稍后再试"); }
     btn.disabled = false; btn.textContent = reg ? "注册并登录" : "登录";
   };
 }
-function authValues() { return {name: $("#username")?.value || "", password: $("#password")?.value || ""}; }
+function authValues() { return {name: $("#username")?.value || ""}; }
 function togglePw() {
   const show = $("#password").type === "password";
   document.querySelectorAll("#authForm input[type=password], #authForm input.shown").forEach(el => {
     el.type = show ? "text" : "password"; el.classList.toggle("shown", show);
   });
-  $(".eye").textContent = show ? "隐藏" : "显示";
+  $("#authForm .eye").textContent = show ? "隐藏" : "显示";
+  $("#authForm .eye").setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
 }
 
-function filterDevice(name) { deviceFilter = name; chip = "device"; hide($("#accountSheet")); render(); if (query) { lastBody = ''; refresh(); } }
+// Browser history only needs an opaque reference. Device names remain in this account's page.
+const deviceViews = new Map();
+let deviceViewKey = 0, nextDeviceView = 0;
+function rememberDeviceView(names) {
+  deviceFilter = names[0];
+  deviceViewKey = ++nextDeviceView;
+  deviceViews.set(deviceViewKey, names);
+  if (deviceViews.size > 50) deviceViews.delete(deviceViews.keys().next().value);
+}
+function resetDeviceViews() {
+  deviceViews.clear(); deviceFilter = null;
+  if (chip === 'device') chip = 'all';
+}
+function filterDevice(names) {
+  hide($("#accountSheet"));
+  setChip('device', {deviceNames:names});
+}
 async function removeDevice(id, current) {
-  await fetch(`/api/devices/${id}/remove`, {method: "POST"});
-  toast(current ? "已退出" : "已移除这台设备（它添加的内容还在账号里）");
-  await refresh();
-  if (state.user) openAccount(); else hide($("#accountSheet"));
+  const signal = accountRequest.signal;
+  try {
+    const response = await fetch(`/api/devices/${id}/remove`, {method: "POST"});
+    if (signal.aborted) return;
+    if (!response.ok) throw Error();
+    toast(current ? "已退出" : "已移除这台设备（它添加的内容还在账号里）");
+    if (current) { hide($("#accountSheet")); await refresh(); }
+    else await loadAccountDevices(signal);
+  } catch {
+    if (!signal.aborted) toast("未收到移除结果，请重新打开账号查看");
+  }
 }
 async function logout() {
   try {
@@ -6154,17 +6570,28 @@ function saveNavigation(push = false) {
     if (v) url.searchParams.set(k,v); else url.searchParams.delete(k);
   }
   if (typeof libraryQueryNavigation === 'function') libraryQueryNavigation(url);
-  if (url.href === location.href) return;
+  const deviceKey = chip === 'device' ? deviceViewKey : undefined;
+  if (url.href === location.href && history.state?.deviceKey === deviceKey) return;
+  if (typeof selecting !== 'undefined' && selecting) exitBrowseSelection();
+  const target = {...history.state, scrollY:0};
+  delete target.deviceLimit;
+  if (deviceKey) target.deviceKey = deviceKey;
+  else delete target.deviceKey;
+  if (typeof activeNavigationMenu === 'function') {
+    const menu = activeNavigationMenu();
+    if (menu) menu.open = false;
+  }
   if (history.state?.overlay && !topOverlay()) {
-    const {overlay, ...state} = history.state;
+    delete target.overlay;
     overlayUrl = null;
-    history.replaceState(typeof libraryQueryHistory === 'function' ? libraryQueryHistory(state) : state, '', url);
+    history.replaceState(typeof libraryQueryHistory === 'function' ? libraryQueryHistory(target) : target, '', url);
     return;
   }
   history.replaceState({...history.state, scrollY: window.scrollY}, '', location.href);
-  history[push ? 'pushState' : 'replaceState'](typeof libraryQueryHistory === 'function' ? libraryQueryHistory({...history.state,scrollY:0}) : {...history.state, scrollY: 0}, '', url);
+  history[push ? 'pushState' : 'replaceState'](typeof libraryQueryHistory === 'function' ? libraryQueryHistory(target) : target, '', url);
 }
 function restoreNavigation() {
+  if (selecting) exitBrowseSelection();
   // Retired layout links retain their actual tab, search and filter state.
   const legacy = new URL(location.href);
   if (legacy.searchParams.has('ui') || legacy.searchParams.has('space')) {
@@ -6178,6 +6605,19 @@ function restoreNavigation() {
   videoSort = ['published','added','title','author'].includes(p.get('sort')) ? p.get('sort') : 'added';
   const tab = p.get('tab') || 'all';
   chip = ['all','notes','books','live','subs','active','failed','device',...Object.keys(FOLDERS),...Object.keys(LIBS)].includes(tab) || /^sub:\d+$/.test(tab) ? tab : 'all';
+  deviceFilter = null;
+  if (chip === 'device') {
+    deviceViewKey = history.state?.deviceKey;
+    deviceFilter = deviceViews.get(deviceViewKey)?.[0];
+    pageLimit = query ? 100 : history.state?.deviceLimit || 30;
+    if (!deviceFilter) {
+      chip = 'all';
+      legacy.searchParams.delete('tab');
+      const {deviceKey, ...state} = history.state || {};
+      history.replaceState(state, '', legacy);
+      toast('设备筛选已失效，请从账号重新选择设备。');
+    }
+  }
   liveTab = ['review','highlight','topic','sources','recordings','calibration'].includes(p.get('live')) ? p.get('live') : 'review';
   liveStatus = Object.hasOwn(LV_STATES, p.get('status')) ? p.get('status') : 'all';
   liveSourceFilter = /^\d+$/.test(p.get('live_source') || '') ? p.get('live_source') : '';
@@ -6222,7 +6662,7 @@ $("#search").oninput = () => {
 function searchExact() { exactSearch = true; lastBody = ""; if (typeof changeMainSearchMode === 'function') { $('#mainSearchMode').value='exact'; changeMainSearchMode(); } else refresh(); }
 
 // Only store a marker in history. Private media identifiers stay in memory.
-function enterWatchLayer(job) {
+function enterWatchLayer(job, rate) {
   if (!watchParentUrl && !visibleModals().length && !history.state?.reader) {
     watchParentUrl = location.href;
     if (!history.state?.watchLayer) writeContentLayer({watchLayer:true}, location.href);
@@ -6231,6 +6671,11 @@ function enterWatchLayer(job) {
   $('#watch').scrollTop = 0;
   const media = $('#stage video, #stage audio'), speed = $('#watchSpeed');
   if (media && speed) {
+    watching.rateSeries = job.series_key || seriesOf(job);
+    if (rate && rate !== 1) {
+      media.defaultPlaybackRate = media.playbackRate = rate;
+      speed.value = String(rate);
+    }
     speed.onchange = () => {media.defaultPlaybackRate = media.playbackRate = Number(speed.value);};
     media.addEventListener('ratechange', () => { speed.value = String(media.playbackRate); });
     for (const button of $('#watchBody').querySelectorAll('[data-skip]')) {
@@ -6241,6 +6686,14 @@ function enterWatchLayer(job) {
     tools.addEventListener('toggle', () => {
       if (tools.open) for (const other of $('#watchBody').querySelectorAll('.watch-tools[open]')) {
         if (other !== tools) other.open = false;
+      }
+      if (tools.open && tools.id === 'watchMore') {
+        // Reveal the two action rows on short screens, keeping the trigger in view.
+        const panel = tools.querySelector('.watch-menu-body');
+        const last = panel.querySelector('.watch-files');
+        const bottom = last.getBoundingClientRect().bottom;
+        const slack = tools.querySelector('summary').getBoundingClientRect().top - $('#watch .wbar').getBoundingClientRect().bottom;
+        if (bottom > innerHeight && slack > 12) $('#watch').scrollTop += Math.min(bottom - innerHeight + 18, slack - 12);
       }
     });
   }
@@ -6297,13 +6750,6 @@ function setupLibraryNavigation() {
   document.addEventListener('click', event => {
     if (!searchExtras.contains(event.target)) searchExtras.open = false;
   });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && searchExtras.open) {
-      event.preventDefault(); event.stopImmediatePropagation();
-      searchExtras.open = false;
-      searchExtras.querySelector('summary').focus();
-    }
-  }, true);
   const compact = matchMedia('(max-width: 700px)');
   const wide = matchMedia('(min-width: 1024px)');
   const organize = $('#organize');
@@ -6314,8 +6760,8 @@ function setupLibraryNavigation() {
     const actions = $('#headerActions');
     if (compact.matches) $('#mobileActions').append(actions);
     else $('.right').prepend(actions);
-    if (wide.matches) $('#workspaceNav').after(libraryLinks);
-    else controls.prepend(libraryLinks);
+    if (!wide.matches) controls.prepend(libraryLinks);
+    if ($('#workspaceNav').childElementCount) renderChips();
     if (compact.matches) $('#viewTools').before(categories);
     else controls.after(categories);
     more.open = organize.open = false;
@@ -6331,7 +6777,7 @@ function setupLibraryNavigation() {
   function updateRail() {
     if (chips.hidden) { collapse(); expand.hidden = true; return; }
     const label = organize.querySelector('summary span');
-    label.textContent = compact.matches ? (organize.title || '分类与排序') : '整理';
+    label.textContent = compact.matches ? (organize.title || '分类与排序') : '排序与批量';
     if (compact.matches) { expand.hidden = true; return; }
     if (!chips.classList.contains('expanded')) {
       expand.hidden = true;
@@ -6362,12 +6808,6 @@ function setupLibraryNavigation() {
   document.addEventListener('click', event => {
     if (!organize.contains(event.target) || event.target.closest('#manageBtn')) organize.open = false;
   });
-  document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !organize.open) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    organize.open = false;
-    organize.querySelector('summary').focus();
-  }, true);
   function dismissTools() {
     more.open = false;
     more.querySelector('summary').focus({preventScroll:true});
@@ -6386,7 +6826,6 @@ function setupLibraryNavigation() {
     if (more.open && !more.contains(event.target)) more.open = false;
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && more.open) {event.preventDefault(); event.stopImmediatePropagation(); dismissTools();}
     if (watching && !$('#watch').classList.contains('listening-dock') && !rd.id && !visibleModals().length && !event.defaultPrevented &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         (event.target === document.body || event.target === $('#watch') || event.target === $('#watch .wbar button'))) {
@@ -6436,13 +6875,13 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 }
 </script>
 <script defer src="/static/live.js?v=20261226-seek"></script>
-<script defer src="/static/trash.js?v=20261226-nav1"></script>
+<script defer src="/static/trash.js?v=20261226-flow2"></script>
 <script defer src="/static/transfers.js?v=20261226-nav1"></script>
 <script defer src="/static/job_progress.js?v=20261212-v1"></script>
 <script defer src="/static/main_search.js?v=20261226-nav1"></script>
 <script defer src="/static/saved_search.js?v=20261212-media-v1"></script>
 <script defer src="/static/sources.js?v=20261226-nav1"></script>
-<script defer src="/static/personal_collections.js?v=20261226-nav1"></script>
+<script defer src="/static/personal_collections.js?v=20261226-flow2"></script>
 <script defer src="/static/library_updates.js?v=20261213-classic"></script>
 <script defer src="/static/ai_activity.js?v=20261024-v2"></script>
 <script defer src="/static/health_monitor.js?v=20261115-v1"></script>
@@ -6451,14 +6890,14 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 <script defer src="/static/playback_health.js?v=20261213-clean"></script>
 <script defer src="/static/playback_assist.js?v=20261115-v1"></script>
 <script defer src="/static/goals.js?v=2"></script>
-<script defer src="/static/steward.js?v=20261226-parts"></script>
+<script defer src="/static/steward.js?v=20261226-flow2"></script>
 <script defer src="/static/intro.js?v=20261024-v2"></script>
 <script defer src="/static/player_series.js?v=20261226-nav1"></script>
 <script defer src="/static/learning_map.js?v=20261226-nav1"></script>
-<link rel="stylesheet" href="/static/file_browser.css?v=20261226-2">
-<script defer src="/static/file_browser.js?v=20261226-nav1"></script>
+<link rel="stylesheet" href="/static/file_browser.css?v=20261226-flow2">
+<script defer src="/static/file_browser.js?v=20261226-flow2"></script>
 <script defer src="/static/content_search.js?v=1"></script>
-<script defer src="/static/library_views.js?v=20261226-nav1"></script>
+<script defer src="/static/library_views.js?v=20261226-flow2"></script>
 <script defer src="/static/private_assets.js?v=20261213-v1"></script>
 <script defer src="/static/library_selection.js?v=20261213-v3"></script>
 </body>

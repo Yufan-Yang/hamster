@@ -40,6 +40,8 @@ function restoreLibraryQueryNavigation(){
 function leaveLibraryQueryForSearch(){stopLibraryQuery(libraryQueryView);if(typeof clearLibrarySelection==='function')clearLibrarySelection();libraryQueryView.enabled=false;document.body.classList.remove('library-query-active');}
 async function openLibraryQuery(rule=null,options={}){
   if(!rule && query && document.getElementById('mainSearchMode').value!=='exact'){toast('组合筛选使用普通关键词；其他搜索方式请在普通片库继续使用。');return;}
+  // Filters have their own selection. Never allow actions on the hidden library grid.
+  if(typeof selecting!=='undefined' && selecting)exitBrowseSelection();
   if(!rule && query)rule={version:1,filters:/^[#＃]/.test(query)?{tags:[query.slice(1).trim()]}:{text:query},sort:{field:'added',direction:'desc'}};
   stopLibraryQuery(libraryQueryView);if(typeof clearLibrarySelection==='function')clearLibrarySelection();libraryQueryView=newLibraryQuery();const v=libraryQueryView;v.enabled=true;
   v.returnFocus=document.activeElement;
@@ -47,10 +49,9 @@ async function openLibraryQuery(rule=null,options={}){
   v.mode=document.getElementById('mainSearchMode').value;chip='all';query='';visualSearch=smartSearch=false;document.getElementById('search').value=v.rule.filters?.text || '';
   const url=new URL(location.href);for(const key of ['tab','q','mode','sort'])url.searchParams.delete(key);
   url.searchParams.set('browse','1');
-  if(options.collectionId && history.state?.overlay) {
-    // The chooser is the last step of opening a collection. Do not leave a
-    // second copy of its history entry behind the new results.
-    closeSavedSearches();
+  if(history.state?.overlay) {
+    // Replace the collection chooser or bulk selection step with the results.
+    if(options.collectionId)closeSavedSearches();
     writeContentLayer(libraryQueryHistory({scrollY:0}),url);
   } else {
     history.replaceState({...history.state,scrollY:scrollY},'',location.href);

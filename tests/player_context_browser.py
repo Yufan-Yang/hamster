@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -38,6 +38,35 @@ def prepare_series(core):
     return ids
 
 
+def check_player_panels(page, width):
+    more = page.locator('#watchMore')
+    summary = more.locator('summary')
+    summary.click()
+    more.get_by_role('button', name='分享', exact=True).click()
+    share = page.get_by_role('dialog', name='分享视频')
+    expect(share.get_by_text('新建分享链接', exact=True)).to_be_in_viewport(ratio=.95)
+    assert not more.evaluate('el=>el.open')
+    if width == 390:
+        page.go_back()
+    else:
+        page.keyboard.press('Escape')
+    expect(share).to_have_count(0)
+    expect(summary).to_be_focused()
+    assert page.locator('#stage video').is_visible()
+    # Never discover or control a real television.
+    page.route('**/api/cast/devices', lambda r: r.fulfill(json={'devices':[dict(id='test', name='测试电视')]}))
+    page.route('**/api/cast/devices', lambda r: r.fulfill(status=503, json={'error':'暂时不可用'}), times=1)
+    summary.click()
+    more.get_by_role('button', name='投屏到电视', exact=True).click()
+    devices = page.get_by_role('dialog', name='选择电视')
+    expect(devices.get_by_role('alert')).to_be_visible()
+    devices.get_by_text('重新搜索', exact=True).click()
+    expect(devices.get_by_text('测试电视', exact=True)).to_be_in_viewport(ratio=.95)
+    devices.get_by_role('button', name='关闭').click()
+    expect(devices).to_have_count(0)
+    expect(summary).to_be_focused()
+
+
 def inspect(page, base, ids, width):
     page.set_viewport_size(dict(width=width, height=860))
     page.goto(base)
@@ -47,8 +76,12 @@ def inspect(page, base, ids, width):
     series.locator(f'[data-job="{ids[0]}"] .cover-open').click()
     page.wait_for_function('document.querySelector("#stage video")?.readyState >= 2')
     assert page.locator(f'[data-series-job="{ids[0]}"]').is_disabled()
+    page.locator('#watchSpeed').select_option('1.5')
     page.locator('.parts button').nth(1).click()
     page.wait_for_function('watching?.part===1 && document.querySelector("#stage video")?.readyState>=2')
+    check_player_panels(page, width)
+    assert page.locator('#watchSpeed').input_value() == '1.5'
+    assert page.locator('#stage video').evaluate('v=>v.playbackRate') == 1.5
     # Switching a file within one video must not add an intermediate back step.
     back = page.locator('#watch').get_by_role('button', name='返回', exact=True)
     if width == 390:
@@ -58,9 +91,12 @@ def inspect(page, base, ids, width):
     page.wait_for_function('!watching && document.querySelector("#watch").hidden')
     series.locator(f'[data-job="{ids[0]}"] .cover-open').click()
     page.wait_for_function(f'watching?.id === {ids[0]} && document.querySelector("#stage video")?.readyState>=2')
+    assert page.locator('#watchSpeed').input_value() == '1'
+    page.locator('#watchSpeed').select_option('1.25')
     page.locator(f'[data-series-job="{ids[1]}"]').click()
     page.wait_for_function(f'watching?.id === {ids[1]} && document.querySelector("#stage video")?.readyState>=2')
     media = page.locator('#stage video')
+    assert media.evaluate('v=>v.playbackRate') == 1.25
     media.evaluate('e=>{e.pause();e.currentTime=13}')
     page.locator('#watchMore summary').click()
     page.get_by_role('button', name='学习导图', exact=True).click()
@@ -118,7 +154,7 @@ def run():
         base = f'http://127.0.0.1:{server.server_port}'
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium')
+                browser = pw.webkit.launch(executable_path=os.environ['WEBKIT']) if os.environ.get('WEBKIT') else pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium')
                     or '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args=['--autoplay-policy=no-user-gesture-required'])
                 ctx = browser.new_context(service_workers='block')
                 assert ctx.request.post(base + '/api/login', data={'name':'performance-qa','password':'disposable-qa-password'}).ok

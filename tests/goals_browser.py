@@ -24,7 +24,7 @@ class GoalUI(unittest.TestCase):
     def open_goals(self, page, width):
         if width == 390:
             page.click('#libraryTools > summary')
-        page.locator('#headerActions').get_by_role('button', name='问', exact=True).click()
+        page.locator('#headerActions').get_by_role('button', name='问拾光', exact=True).click()
         page.click('#goalEntry')
 
     def run_goal(self, page, board):

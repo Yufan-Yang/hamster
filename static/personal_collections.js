@@ -141,12 +141,14 @@ async function readPersonalCollections(view, requested = view.active, pages = 1)
   }
 }
 
+async function reloadPersonalMembers(view) {
+  const picked = new Set(view.picked), active = view.active;
+  await readPersonalCollections(view, active, Math.ceil(view.members.length / 50));
+  if (active === view.active) view.picked = new Set(view.members.filter(item=>picked.has(item.id)).map(item=>item.id));
+}
+
 function refreshPersonalCollections() {
-  return withPersonalCollection(async view => {
-    const picked = new Set(view.picked), active = view.active;
-    await readPersonalCollections(view, active, Math.ceil(view.members.length / 50));
-    if (active === view.active) view.picked = new Set(view.members.filter(item=>picked.has(item.id)).map(item=>item.id));
-  });
+  return withPersonalCollection(reloadPersonalMembers);
 }
 
 function choosePersonalCollection(id) {
@@ -163,12 +165,14 @@ function loadMorePersonalMembers() {
   return withPersonalCollection(view => view.more ? readPersonalMembers(view, true) : undefined);
 }
 
+async function savePersonalItems(view) {
+  if (!view.active || !view.addIds.length || view.form) return;
+  await personalCollectionApi(view, '/' + view.active + '/items', {action: 'add', job_ids: view.addIds});
+  closePersonalCollections(); toast('已保存到所选合集');
+}
+
 function addToPersonalCollection() {
-  return withPersonalCollection(async view => {
-    if (!view.active || !view.addIds.length) return;
-    await personalCollectionApi(view, '/' + view.active + '/items', {action: 'add', job_ids: view.addIds});
-    closePersonalCollections(); toast('已保存到所选合集');
-  });
+  return withPersonalCollection(savePersonalItems);
 }
 
 function editPersonalCollectionName(kind) {
@@ -187,10 +191,23 @@ function savePersonalCollectionName(event) {
   return withPersonalCollection(async view => {
     const name = $('#pcName').value.trim();
     if (!view.form || !name) return;
-    const data = await personalCollectionApi(view, view.form === 'rename' ? '/' + view.active + '/rename' : '', {name});
+    const rename = view.form === 'rename';
+    const data = await personalCollectionApi(view, rename ? '/' + view.active + '/rename' : '', {name});
     view.form = null; $('#pcName').value = '';
+    if (!rename && view.addIds.length) {
+      // Keep the new destination selected if only the second request needs a retry.
+      view.active = data.item.id;
+      if (!view.lists.some(list => list.id === view.active)) view.lists.push(data.item);
+      try { await savePersonalItems(view); }
+      catch (error) {
+        if (error.name === 'AbortError') throw error;
+        throw Error('合集已创建，视频加入结果未确认。请重试「加入所选合集」。');
+      }
+      return;
+    }
     toast('合集名称已保存');
-    await readPersonalCollections(view, data.item.id);
+    if (rename) await reloadPersonalMembers(view);
+    else await readPersonalCollections(view, data.item.id);
   });
 }
 
@@ -244,7 +261,7 @@ function reorderPersonalMember(id, direction) {
     // Move one visible neighbor before the other, including the last pair on a page.
     const moving = direction < 0 ? id : other.id, before = direction < 0 ? other.id : id;
     await personalCollectionApi(view, '/' + view.active + '/items', {action: 'reorder', job_ids: [moving], before_id: before});
-    await readPersonalCollections(view, view.active, Math.ceil(view.members.length / 50));
+    await reloadPersonalMembers(view);
   });
 }
 
@@ -312,16 +329,19 @@ function renderPersonalCollections() {
   const option = row => `<option value="${Number(row.id)}">${esc(row.name)} · ${Number(row.count)}</option>`;
   const selector = $('#pcCollection');
   selector.innerHTML = view.lists.map(option).join(''); selector.value = view.active ?? '';
-  selector.disabled = view.busy || !list;
+  selector.disabled = view.busy || !list || !!view.form;
+  selector.hidden = picker && !!view.form;
   const dest = $('#pcTarget'), oldDest = Number(dest.value);
   const targets = view.lists.filter(row => row.id !== view.active);
   dest.innerHTML = targets.map(option).join('');
   dest.value = targets.find(row => row.id === oldDest)?.id ?? targets[0]?.id ?? '';
-  $('#pcAdd').hidden = !picker; $('#pcAdd').disabled = view.busy || !list;
+  $('#pcAdd').hidden = !picker || !!view.form; $('#pcAdd').disabled = view.busy || !list;
+  $('#pcNew').hidden = $('#pcRefresh').hidden = !!view.form;
   $('#pcNew').disabled = $('#pcRefresh').disabled = view.busy;
-  $('#pcRename').hidden = $('#pcDelete').hidden = !list || list.watch_later || picker;
+  $('#pcRename').hidden = $('#pcDelete').hidden = !list || list.watch_later || picker || !!view.form;
   $('#pcRename').disabled = $('#pcDelete').disabled = view.busy;
   $('#pcForm').hidden = !view.form;
+  $('#pcSaveName').textContent = picker && view.form === 'create' ? '创建并加入' : '保存';
   $('#pcNameLabel').textContent = (view.private ? '私密合集' : '合集') + (view.form === 'rename' ? '的新名称' : '名称');
   $('#pcName').disabled = $('#pcSaveName').disabled = view.busy;
   $('#pcError').textContent = view.error; $('#pcError').hidden = !view.error;

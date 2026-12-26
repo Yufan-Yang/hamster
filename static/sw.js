@@ -1,5 +1,5 @@
 // Network first for the app shell. Private data, media and API traffic bypass this worker.
-const CACHE = "shiguang-shell-v37-seek";
+const CACHE = "shiguang-shell-v38-flow";
 const SHELL = [
   "/",
   "/static/favicon.png?v=2",
@@ -10,13 +10,13 @@ const SHELL = [
   "/static/pdfjs/pdf.min.mjs?v=1",
   "/static/pdfjs/pdf.worker.min.mjs?v=1",
   "/static/live.js?v=20261226-seek",
-  "/static/trash.js?v=20261226-nav1",
+  "/static/trash.js?v=20261226-flow2",
   "/static/transfers.js?v=20261226-nav1",
   "/static/job_progress.js?v=20261212-v1",
   "/static/main_search.js?v=20261226-nav1",
   "/static/saved_search.js?v=20261212-media-v1",
   "/static/sources.js?v=20261226-nav1",
-  "/static/personal_collections.js?v=20261226-nav1",
+  "/static/personal_collections.js?v=20261226-flow2",
   "/static/library_updates.js?v=20261213-classic",
   "/static/ai_activity.js?v=20261024-v2",
   "/static/health_monitor.js?v=20261115-v1",
@@ -25,14 +25,14 @@ const SHELL = [
   "/static/playback_health.js?v=20261213-clean",
   "/static/playback_assist.js?v=20261115-v1",
   "/static/goals.js?v=2",
-  "/static/steward.js?v=20261226-parts",
+  "/static/steward.js?v=20261226-flow2",
   "/static/intro.js?v=20261024-v2",
   "/static/player_series.js?v=20261226-nav1",
   "/static/learning_map.js?v=20261226-nav1",
-  "/static/file_browser.css?v=20261226-2",
-  "/static/file_browser.js?v=20261226-nav1",
+  "/static/file_browser.css?v=20261226-flow2",
+  "/static/file_browser.js?v=20261226-flow2",
   "/static/content_search.js?v=1",
-  "/static/library_views.js?v=20261226-nav1",
+  "/static/library_views.js?v=20261226-flow2",
   "/static/private_assets.js?v=20261213-v1",
   "/static/library_selection.js?v=20261213-v3"
 ];

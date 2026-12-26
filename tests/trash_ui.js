@@ -117,6 +117,10 @@ function harness() {
     const h = harness(); h.value('trashView.items=[{id:1,expires_at:1770000000},{id:2},{id:3,orphan:true}]');
     for (const id of [1,3]) h.$('#trashList').change({target: {closest: () => ({dataset:{select:id}, checked:true})}});
     assert.equal(h.calls.length, 0, 'checkbox selection does not scan disk');
+    assert.equal(h.$('#trashEmpty').hidden, true);
+    assert.match(h.$('#trashSelected').textContent, /删除所选（2）/);
+    h.context.askDeleteTrash('all');
+    assert.equal(h.calls.length, 0, 'cannot expand a subset into delete-all');
     const subset = h.context.askDeleteTrash('selected');
     assert.deepEqual(JSON.parse(h.calls[0].options.body), {ids:[1,3]});
     h.calls[0].resolve(response({file_bytes:90, reclaimable_bytes:12, shared_paths:1, hardlinked_files:2, unknown_paths:3})); await subset;

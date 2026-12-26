@@ -25,14 +25,31 @@ def exercise(page, jid):
     page.wait_for_function('workspaceLoaded && !workspaceLoading')
     page.evaluate('openFiles()')
     dlg = page.locator('dialog.file-manager')
+    dlg.get_by_label('Source 详情', exact=True).click()
+    favorite = dlg.locator('aside').get_by_text('收藏', exact=True)
+    if favorite.is_visible():
+        favorite.click()
+    expect(dlg.locator('aside').get_by_text('取消收藏', exact=True)).to_be_visible()
+    favorites = dlg.locator('nav').get_by_text('收藏', exact=True)
+    favorites.click()
     dlg.locator('.folder').get_by_text('Source', exact=True).click()
+    dlg.locator('[data-more]').click()
+    expect(dlg.locator('.file-row')).to_have_count(104)
     dlg.locator('.file-path summary').click()
     dlg.get_by_text('多选文件', exact=True).click()
     check = dlg.get_by_label('选择 one.txt')
+    move = dlg.get_by_text('批量移动', exact=True)
+    expect(move).to_be_disabled()
     check.check()
+    expect(move).to_be_enabled()
+    assert dlg.evaluate('d => d.scrollTop > 0 && d.scrollWidth <= d.clientWidth + 1')
+    assert move.evaluate("""button => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }""")
     dlg.locator('.file-crumbs button').first.click()
     expect(check).to_be_checked()
-    dlg.get_by_text('批量移动', exact=True).click()
+    move.click()
     dlg.locator('.file-crumbs button').first.click()
     dlg.locator('.folder').get_by_text('Destination', exact=True).click()
     dlg.get_by_text('移到这里', exact=True).click()
@@ -40,15 +57,19 @@ def exercise(page, jid):
     expect(check).to_be_checked()
     page.keyboard.press('Escape')
     expect(check).to_have_count(0)
+    expect(dlg.locator('.file-row')).to_have_count(104)
     dlg.get_by_text('one.txt', exact=True).click()
     page.go_back()
     expect(dlg.locator('aside')).to_be_hidden()
-    assert page.evaluate('dismissFileStep()')
-    expect(dlg.locator('.folder').get_by_text('Source', exact=True)).to_be_visible()
+    page.go_back()
+    expect(favorites).to_have_attribute('aria-pressed', 'true')
+    expect(dlg.get_by_role('button', name='Source', exact=True)).to_be_focused()
     dlg.locator('[data-close]').click()
     page.evaluate('openTrash()')
     row = page.locator('#trashList [data-select]').first
     row.check()
+    expect(page.locator('#trashEmpty')).to_be_hidden()
+    expect(page.locator('#trashSelected')).to_contain_text('删除所选')
     page.locator('#trashSelected').click()
     expect(page.locator('#trashConfirm')).to_be_visible()
     page.go_back()
@@ -56,8 +77,23 @@ def exercise(page, jid):
     expect(row).to_be_checked()
     page.locator('#trashClearSelection').click()
     expect(row).not_to_be_checked()
+    expect(page.locator('#trashEmpty')).to_be_visible()
     page.locator('.trash-heading button').click()
     expect(page.locator('#trashSheet')).to_be_hidden()
+    page.evaluate('id=>openPersonalCollections([id])', jid)
+    page.locator('#pcNew').click()
+    name = '新合集' + str(page.viewport_size['width'])
+    page.locator('#pcName').fill(name)
+    expect(page.locator('#pcAdd')).to_be_hidden()
+    page.get_by_role('button', name='创建并加入').click()
+    expect(page.locator('#personalCollectionsSheet')).to_be_hidden()
+    page.evaluate('openPersonalCollections()')
+    selector = page.locator('#pcCollection')
+    created = selector.locator('option').filter(has_text=name)
+    expect(created).to_contain_text('· 1')
+    selector.select_option(created.get_attribute('value'))
+    expect(page.locator(f'#pcMembers [data-member="{jid}"]')).to_be_visible()
+    page.locator('#personalCollectionsSheet').get_by_text('关闭', exact=True).click()
     page.evaluate('id=>saveForLater(id)', jid)
     page.evaluate('openPersonalCollections()')
     member = page.locator('#pcMembers input').first
@@ -96,6 +132,8 @@ def run():
         (root / 'Destination').mkdir()
         source = root / 'Source' / 'one.txt'
         source.write_text('Fixture')
+        for n in range(103):
+            (source.parent / f'item{n:03}.txt').write_text('Fixture')
         for rid in file_browser.sync_roots(core.DB):
             while file_index.scan_batch(core.DB, rid) == 'scanning':
                 pass
@@ -113,7 +151,8 @@ def run():
         try:
             with sync_playwright() as pw:
                 chrome = os.getenv('CHROMIUM') or shutil.which('chromium') or '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-                browser = pw.chromium.launch(executable_path=chrome, args=['--mute-audio'])
+                browser = (pw.webkit.launch(executable_path=os.environ['WEBKIT']) if os.getenv('WEBKIT')
+                           else pw.chromium.launch(executable_path=chrome, args=['--mute-audio']))
                 for width in (390, 1440):
                     context = browser.new_context(service_workers='block', viewport={'width': width, 'height': 840})
                     context.route('**/*', lambda r: r.continue_() if r.request.url.startswith(url + '/') else r.abort())

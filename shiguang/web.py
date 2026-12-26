@@ -660,9 +660,13 @@ def account():
         row = rows[(d["label"], d["ip"])] = {"id": d["id"], "ids": [d["id"]], "label": d["label"] or "设备", "seen": d["seen"],
                                              "current": d["id"] == g.device, "phones": phones}
         devices.append(row)
-    # Jobs from before devices were recorded have no device; JSON keys must be strings
-    counts = {r["device"] or "未知设备": r["n"] for r in q("SELECT device, COUNT(*) n FROM jobs WHERE owner=? GROUP BY device",
-                                                       (f"user:{g.user}",))}
+    # Count the same visible jobs as the device view, including shortcut aliases.
+    from . import library_search
+    library_search.register(read_connection.connection())
+    counts = {r["label"] or "未知设备": r["n"] for r in q(
+        "SELECT library_phone(device,source) label, COUNT(*) n FROM jobs "
+        "WHERE owner=? AND status!='cancelled' AND id NOT IN (SELECT value FROM json_each(?)) GROUP BY 1",
+        (g.owner, json.dumps(sorted(hidden_ids()))))}
     return jsonify(user=g.user, devices=devices, counts=counts, shortcut_key=shortcut_key(g.user),
                    public_url=PUBLIC_URL, remote_shortcut=remote_shortcut_state(g.user, make=False))
 
@@ -1166,6 +1170,14 @@ def jobs(*, metadata_override=False):
     if cat:  # a category chip: every video in it (a small category can be spread over many pages of the newest)
         scope += f" AND {CATEGORY_SQL} = ?"  # the same key category_counts counts by ("Other" includes unsorted ones)
         scope_args, limit = (*scope_args, cat), limit if search_mode else max(limit, 2000)
+    if request.args.get('state') == 'device':
+        # Apply the complete device group before pagination, including on a blank search.
+        devices = list(dict.fromkeys(request.args.getlist('device')))
+        if not devices or len(devices) > 100 or any(not d or len(d) > 200 for d in devices):
+            return jsonify(error='设备筛选无效'), 400
+        library_search.register(read_connection.connection())
+        scope += ' AND owner=? AND library_phone(device,source) IN (SELECT value FROM json_each(?))'
+        scope_args = (*scope_args, g.owner, json.dumps(devices))
     search_offset = 0
     if search_mode:
         value = request.args.get('offset', '0')
@@ -1179,13 +1191,6 @@ def jobs(*, metadata_override=False):
             scope += " AND (status IN ('queued','downloading','processing','linked') OR (status='failed' AND retry_at IS NOT NULL))"
         elif state == 'failed':
             scope += " AND status='failed' AND retry_at IS NULL"
-        elif state == 'device':
-            device = request.args.get('device', '')
-            if not device or len(device) > 200:
-                return jsonify(error='设备筛选无效'), 400
-            library_search.register()
-            scope += ' AND library_phone(device,source)=?'
-            scope_args = (*scope_args, device)
     more = False
     browse_page = None
     parsed = None
@@ -1324,7 +1329,7 @@ def jobs(*, metadata_override=False):
         active_order = " ORDER BY CASE WHEN status IN ('downloading','processing') THEN 0 WHEN status='failed' AND retry_at IS NOT NULL THEN 1 WHEN status='queued' THEN 2 ELSE 3 END,id DESC LIMIT 200" if deferred else ''
         rows = q(f"SELECT {cols} FROM jobs WHERE {scope} AND {unfinished}"+active_order, scope_args)
         if grouped:
-            if deferred and request.args.get('browse') == '1':
+            if deferred and request.args.get('browse') == '1' and request.args.get('state') != 'device':
                 if request.args.get('ids') or request.args.get('only') == '1':
                     return jsonify(error='分页请求不支持指定视频'),400
                 from . import browse_index

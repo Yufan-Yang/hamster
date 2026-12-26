@@ -104,6 +104,7 @@ async function previewTrash(ids) {
 }
 function askDeleteTrash(id) {
   if (trashView.busy || trashView.loading) return;
+  if (id === 'all' && trashView.selected.size) return;
   const items = trashView.items.filter(item => id === 'all' ||
     (id === 'selected' ? trashView.selected.has(item.id) : String(item.id) === String(id)));
   if (!items.length) return;
@@ -177,9 +178,11 @@ async function scanTrash() {
 }
 function updateTrashSelection() {
   const button = $('#trashSelected');
-  button.hidden = !trashView.selected.size;
+  const confirming = !!trashView.confirm.length;
+  $('#trashEmpty').hidden = !!trashView.selected.size || confirming;
+  button.hidden = !trashView.selected.size || confirming;
   button.disabled = trashView.busy || trashView.loading;
-  button.textContent = `预览所选（${trashView.selected.size}）`;
+  button.textContent = `删除所选（${trashView.selected.size}）…`;
   if (typeof document !== 'undefined') {
     let cancel = $('#trashClearSelection');
     if (!cancel) {

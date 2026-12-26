@@ -84,7 +84,9 @@ async function refreshStewardSummary() {
     const pending = (Number(data.counts?.needs_work)||0) + (Number(data.counts?.blocked)||0);
     if (!box) return;
     box.hidden = false;
-    box.innerHTML = `<button class="link" onclick="openSteward()">媒体管家 · ${care?.total ? `${Number(care.total)} 项文件或下载需要处理` : pending ? `${pending} 项内容待补全` : care?.checked ? `已检查 ${Number(care.checked)} 条媒体` : '正在检查文件与下载'}</button>${latest ? `<span class="hint">最近：${esc(latest.outcome)}</span>` : ''}`;
+    const status = care?.total ? `${Number(care.total)} 项待处理` : pending ? `${pending} 项待补全`
+      : care?.checked ? `已检查 ${Number(care.checked)} 条` : '正在检查…';
+    box.innerHTML = `<button class="link" onclick="openSteward()">媒体管家<small>${status}</small></button>${latest ? `<span class="hint">最近：${esc(latest.outcome)}</span>` : ''}`;
   } catch (_) { if (stewardSummary === s) s.at = Date.now() - 45000; }
   finally { if (stewardSummary === s) s.controller = null; }
 }

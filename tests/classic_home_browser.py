@@ -41,12 +41,14 @@ def run(output):
     for width in (1440,768,390,360):
      page.set_viewport_size({'width':width,'height':900})
      nav=page.locator('#workspaceNav')
-     assert nav.get_by_role('button').all_text_contents()==['片库','直播切片','随记','书架']
+     assert nav.locator(':scope > button').all_text_contents()==['片库','直播切片','随记','书架']
+     page.wait_for_function("!!document.querySelector('#workspaceNav #libraryPages') === (innerWidth>=1024)")
      page.locator('#librarySubs').click()
      assert page.locator('#librarySubs').get_attribute('aria-pressed')=='true'
      assert nav.locator('.on').inner_text()=='片库'
      assert not page.locator('#chips').is_visible()
-     page.locator('#libraryBrowse').click()
+     if width>=1024:nav.get_by_role('button',name='片库',exact=True).click()
+     else:page.locator('#libraryBrowse').click()
      assert page.locator('#chips').is_visible() == (width > 700)
      if not page.locator('#libraryTools').evaluate('el=>el.open'):page.locator('#libraryTools summary').click()
      assert page.locator('#libraryTools').get_by_role('button',name='文件',exact=True).is_visible()

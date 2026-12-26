@@ -59,7 +59,10 @@ def check(browser, url, width):
     expect(el('.subrow:visible')).to_have_count(2)
     search.fill('none')
     expect(el('#subMatches')).to_contain_text('没有匹配')
-    el('#libraryBrowse').click()
+    if width>=1024:
+        nav('片库')
+    else:
+        el('#libraryBrowse').click()
     expect(search).to_have_value('')
     el('[data-lq-entry]').click()
     expect(el('[data-lq-body]')).to_be_visible()
@@ -79,9 +82,9 @@ def check(browser, url, width):
     back('#notes')
     expect(el('#grid')).to_be_visible()
     if width < 700:
-        manage('问')
+        manage('问拾光')
     else:
-        el('#headerActions').get_by_role('button', name='问', exact=True).click()
+        el('#headerActions').get_by_role('button', name='问拾光', exact=True).click()
     el('#askText').fill('保留这个问题')
     el('#goalEntry').click()
     expect(el('#goalPanel')).to_be_visible()
