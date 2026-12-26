@@ -764,11 +764,29 @@ def remux_for_browser(path: Path, expected=None, beat=lambda *_: None, *, listen
                     tmp.replace(out)
             finally:
                 tmp.unlink(missing_ok=True)
-    files=sorted((p for p in PLAY_CACHE.glob('*.mp4') if not p.name.endswith('.part.mp4')),key=lambda p:p.stat().st_atime)
-    total=sum(f.stat().st_size for f in files)
-    while files and total>50<<30:
-        oldest=files.pop(0);size=oldest.stat().st_size;oldest.unlink(missing_ok=True);total-=size
+    trim_play_cache(out)
     return out
+
+
+def trim_play_cache(keep: Path):
+    """Share the playback limit with live archives, ignoring unfinished remuxes."""
+    files = []
+    total = 0
+    for path in PLAY_CACHE.glob('*.mp4'):
+        if path.name.endswith('.part.mp4'):
+            continue
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue  # Another worker already evicted it.
+        total += info.st_size
+        if path != keep:
+            files.append((info.st_atime_ns, path, info.st_size))
+    for _, path, size in sorted(files):
+        if total <= 50 << 30:
+            break
+        path.unlink(missing_ok=True)
+        total -= size
 
 
 # The other modules, imported last: they import this one too, and are only used at run time

@@ -984,25 +984,61 @@ def clip_media(cid):
     return send_file(path, conditional=True, max_age=0)
 
 
+def recording_mp4(path):
+    """WebKit probes a byte range before playback. Remux each closed MKV segment once."""
+    from . import media_metadata
+    if path.suffix.lower() == ".mp4":
+        return path
+    with media_metadata.source_file(path, root=ROOT) as source:
+        out = library.browser_cache_path(source["version"] + ".live")
+        if out.is_file():
+            return out
+        with library.remux_lock(out):
+            if out.is_file():
+                return out
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".part.mp4")
+            try:
+                subprocess.run(
+                    ["ffmpeg", "-nostdin", "-y", "-v", "error", "-protocol_whitelist", "file,pipe",
+                     "-f", "matroska", "-i", f"/dev/fd/{source['fd']}",
+                     "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", str(tmp)],
+                    pass_fds=(source["fd"],), stderr=subprocess.DEVNULL, timeout=25, check=True,
+                )
+                media_metadata.ensure_unchanged(source, path, root=ROOT)
+                tmp.replace(out)
+            finally:
+                tmp.unlink(missing_ok=True)
+    library.trim_play_cache(out)
+    return out
+
+
 @app.get("/api/live/recordings/<int:rid>/media")
 def recording_media(rid):
     row = owned("live_recordings", rid)
-    if not row:
+    if not row or row["state"] == "expired":
         return "", 404
     try:
         path = media_path(row["path"])
-    except ValueError:
+        response = send_file(recording_mp4(path), mimetype="video/mp4", conditional=True, max_age=0)
+    except (ValueError, FileNotFoundError):
         return "", 404
-    # Browser-friendly remux; recordings use MKV so a power cut doesn't destroy the whole file.
-    return remux([path], mp4=True)
+    except subprocess.TimeoutExpired:
+        return jsonify(error="准备录播超时，请稍后重试"), 503
+    except subprocess.CalledProcessError:
+        return jsonify(error="录播分段无法播放"), 422
+    except OSError:
+        app.logger.exception("Unable to prepare recording %s", rid)
+        return jsonify(error="录播暂时不可用，请稍后重试"), 503
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
-def remux(paths, mp4=False):
+def remux(paths):
     listing = concat_list(paths)
     proc = subprocess.Popen(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
                              "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
-                             *(["-movflags", "frag_keyframe+empty_moov"] if mp4 else []),
-                             "-f", "mp4" if mp4 else "matroska", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                             "-f", "matroska", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     def chunks():
         try:
             while data := proc.stdout.read(1 << 16):
@@ -1011,7 +1047,7 @@ def remux(paths, mp4=False):
             if proc.poll() is None:
                 proc.kill()
             proc.wait(); listing.unlink(missing_ok=True)
-    return Response(chunks(), mimetype="video/mp4" if mp4 else "video/x-matroska")
+    return Response(chunks(), mimetype="video/x-matroska")
 
 
 @app.get("/api/tasks/<int:tid>/live-source")

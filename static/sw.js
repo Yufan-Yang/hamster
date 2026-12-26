@@ -1,5 +1,5 @@
 // Network first for the app shell. Private data, media and API traffic bypass this worker.
-const CACHE = "shiguang-shell-v36-navigation";
+const CACHE = "shiguang-shell-v37-seek";
 const SHELL = [
   "/",
   "/static/favicon.png?v=2",
@@ -9,7 +9,7 @@ const SHELL = [
   "/static/motion.css?v=1",
   "/static/pdfjs/pdf.min.mjs?v=1",
   "/static/pdfjs/pdf.worker.min.mjs?v=1",
-  "/static/live.js?v=20261226-archive",
+  "/static/live.js?v=20261226-seek",
   "/static/trash.js?v=20261226-nav1",
   "/static/transfers.js?v=20261226-nav1",
   "/static/job_progress.js?v=20261212-v1",

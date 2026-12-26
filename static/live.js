@@ -204,7 +204,25 @@ function lvCalibrations() {return liveData.sources.filter(s=>!s.archived).map(s=
 function lvSheet(title,body) {
   lvClose(); const node=document.createElement("div"); node.className="sheet-bg";node.id="liveModal";
   node.innerHTML=`<div class="sheet lv-wide"><div class="lv-bar"><h2>${esc(title)}</h2><button class="link" onclick="lvClose()">关闭</button></div>${body}</div>`;
-  node.querySelectorAll('video,audio').forEach(lvRememberVolume);
+  node.querySelectorAll('video,audio').forEach(media=>{
+    lvRememberVolume(media);
+    media.addEventListener("error",()=>{
+      if(!media.isConnected || !media.hasAttribute("src") || media.nextElementSibling?.classList.contains("lv-play-error"))return;
+      const message=document.createElement("p");
+      message.className="lv-play-error hint";
+      message.setAttribute("role","alert");
+      message.append("这段视频暂时无法播放。");
+      const retry=document.createElement("button");
+      retry.className="link";retry.type="button";retry.textContent="重新加载";
+      retry.onclick=()=>{
+        message.remove();
+        media.load();
+        media.play().catch(()=>{}); // Playback may still require a tap on the native controls.
+      };
+      message.append(retry);
+      media.after(message);
+    });
+  });
   node.addEventListener("click",e=>{if(e.target===node)lvClose();});document.body.append(node);
 }
 function lvSaveVolume(video){try{localStorage.setItem('playerVolume',JSON.stringify({volume:video.volume,muted:video.muted}));}catch{}}
@@ -339,9 +357,41 @@ async function lvConfirmUpload(button,id){
   if(modal?.isConnected){if(success)lvClose();else{button.disabled=false;button.textContent="确认投稿 B站";}}
 }
 function lvRecording(id){
-  const parts = liveData.archive_only ? liveData.sessions.flatMap(s=>s.parts) : liveData.recordings;
-  const r = parts.find(x=>x.id===id);
-  if(r)lvSheet(`直播原始分段 · ${lvTime(r.offset)}`,`<video class="lv-video" src="/api/live/recordings/${id}/media" controls autoplay playsinline></video>`);}
+  const parts = liveData.archive_only
+    ? liveData.sessions.find(s=>s.parts.some(p=>p.id===id))?.parts
+    : liveData.recordings;
+  let index = parts?.findIndex(p=>p.id===id) ?? -1;
+  if(index<0){toast("这段录播已不可用，请刷新列表。");return;}
+  const title = ()=>`录播 · ${lvTime(parts[index].offset)}`;
+  const source = ()=>`/api/live/recordings/${Number(parts[index].id)}/media`;
+  const canSwitch = liveData.archive_only && parts.length>1;
+  lvSheet(title(),`<video class="lv-video" src="${source()}" controls autoplay playsinline></video>
+    ${canSwitch?`<div class="lv-bar" role="group" aria-label="同场录播">
+      <button type="button" class="link" data-previous>上一段</button>
+      <span class="lv-meta" aria-live="polite"></span>
+      <button type="button" class="link" data-next>下一段</button>
+    </div>`:""}`);
+  if(!canSwitch)return;
+  const modal=$("#liveModal"), video=modal.querySelector("video");
+  const previous=modal.querySelector("[data-previous]"), next=modal.querySelector("[data-next]");
+  function update(){
+    previous.disabled=index===0;
+    next.disabled=index===parts.length-1;
+    modal.querySelector(".lv-meta").textContent=`第 ${index+1} / ${parts.length} 段`;
+    modal.querySelector("h2").textContent=title();
+  }
+  function move(step){
+    if(!parts[index+step])return;
+    index+=step;
+    modal.querySelector(".lv-play-error")?.remove();
+    video.src=source();
+    video.play().catch(()=>{});
+    update();
+  }
+  previous.onclick=()=>move(-1);
+  next.onclick=()=>move(1);
+  update();
+}
 async function lvClipAction(id,action,body={}){const owner=storageOwner;try{await lvApi(`/api/live/clips/${id}/${action}`,body);if(owner!==storageOwner)return false;await loadLive({force:true});if(owner!==storageOwner)return false;toast(action==="upload"?"已加入投稿队列":"已更新");return true;}catch(e){if(owner===storageOwner)toast(e.message);return false;}}
 function lvRetryUpload(id){if(confirm("已在 B站创作中心确认这条切片没有投稿成功？确认后会重新上传。"))lvClipAction(id,"retry-upload",{confirmed_absent:true});}
 function lvReconcile(id){const bvid=prompt("填入已经投稿成功的视频 BV 号");if(bvid)lvClipAction(id,"confirm-upload",{bvid:bvid.trim()});}
