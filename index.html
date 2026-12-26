@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
 <style>
   /* 拾光 · pixel style: one pixel font, hard 2px ink borders, flat offset shadows, a small fixed palette */
-  @font-face { font-family: "Pixel"; src: url("/static/pixel.woff2") format("woff2"); font-display: swap; }
+  @font-face { font-family: "Pixel"; src: url("/static/pixel.woff2?v=1") format("woff2"); font-display: swap; }
   :root {
     --bg: #f5f0e1;      /* paper */
     --panel: #fffdf6;
@@ -701,21 +701,16 @@ a.link {display: inline-block; max-width: 100%;}
     .live-view .view-tools:empty { display: none; }
   }
 </style>
-<link rel="stylesheet" href="/static/live.css?v=20261020-assistant-v1">
-<link rel="stylesheet" href="/static/crawl.css?v=20261024-v2">
-<link rel="stylesheet" href="/static/trash.css?v=20261118-v1">
-<link rel="stylesheet" href="/static/saved_search.css?v=20261114-v1">
-<link rel="stylesheet" href="/static/sources.css?v=20261024-v2">
-<link rel="stylesheet" href="/static/ai_activity.css?v=20261024-v2">
-<link rel="stylesheet" href="/static/player_series.css?v=20261226-parts">
-<link rel="stylesheet" href="/static/library_views.css?v=20261213-v2">
-<link rel="stylesheet" href="/static/transfers.css?v=20261212-v1">
-<link rel="stylesheet" href="/static/personal_collections.css?v=20261118-v1">
-<link rel="stylesheet" href="/static/library_updates.css?v=20261024-v1">
-<link rel="stylesheet" href="/static/goals.css?v=1">
-<link rel="stylesheet" href="/static/steward.css?v=20261226-parts">
-<link rel="stylesheet" href="/static/playback_assist.css?v=20261115-v1">
-<link rel="stylesheet" href="/static/learning_map.css?v=5">
+<!-- Older offline workers kept the individual sheets under unversioned URLs. -->
+<link rel="stylesheet" href="/static/sections.css?v=20261226-2"
+  data-fallback="live crawl trash saved_search sources ai_activity player_series library_views transfers personal_collections library_updates goals steward playback_assist learning_map"
+  onerror="this.onerror = null;
+    for (const name of this.dataset.fallback.split(' ')) {
+      const sheet = document.createElement('link');
+      sheet.rel = 'stylesheet';
+      sheet.href = '/static/' + name + '.css';
+      this.before(sheet);
+    }">
 <style>
   #watch .wbar { background: #1d1b26; border: 0; color: #fffdf6; gap: 12px; }
   #watch .wbar button { color: inherit; background: transparent; box-shadow: none; border: 1px solid #777483; }
@@ -5347,8 +5342,8 @@ async function rdSetupPdf(pos, at) {
   rdZoomButtons(true);
   $("#rdLoad").textContent = `正在打开《${rd.b.title}》…`;
   const id = rd.id;
-  const pdfjs = await import("/static/pdfjs/pdf.min.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc = "/static/pdfjs/pdf.worker.min.mjs";
+  const pdfjs = await import("/static/pdfjs/pdf.min.mjs?v=1");
+  pdfjs.GlobalWorkerOptions.workerSrc = "/static/pdfjs/pdf.worker.min.mjs?v=1";
   const opts = {cMapUrl: "/static/pdfjs/cmaps/", cMapPacked: true, standardFontDataUrl: "/static/pdfjs/standard_fonts/",
                 wasmUrl: "/static/pdfjs/wasm/", iccUrl: "/static/pdfjs/iccs/", enableXfa: false};
   if (rd.file) opts.data = new Uint8Array(await rd.file.arrayBuffer());
@@ -6164,7 +6159,10 @@ function sendTimings() {
 }
 refreshCacheIndex();
 // over https (from outside) the page itself is kept too, so cached books open without the Pi
-if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  // Deferred scripts have populated the HTTP cache before the offline install begins.
+  window.addEventListener("DOMContentLoaded", () => navigator.serviceWorker.register("/sw.js").catch(() => {}), {once:true});
+}
 </script>
 <script defer src="/static/live.js?v=20261226-archive"></script>
 <script defer src="/static/trash.js?v=20261226-motion"></script>
@@ -6186,8 +6184,8 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 <script defer src="/static/intro.js?v=20261024-v2"></script>
 <script defer src="/static/player_series.js?v=20261226-parts"></script>
 <script defer src="/static/learning_map.js?v=4"></script>
-<link rel="stylesheet" href="/static/file_browser.css?v=20261226-motion">
-<script defer src="/static/file_browser.js?v=20261226-motion"></script>
+<link rel="stylesheet" href="/static/file_browser.css?v=20261226-2">
+<script defer src="/static/file_browser.js?v=20261226-2"></script>
 <script defer src="/static/content_search.js?v=1"></script>
 <script defer src="/static/library_views.js?v=20261213-clean"></script>
 <script defer src="/static/private_assets.js?v=20261213-v1"></script>

@@ -21,6 +21,7 @@ import traceback
 import urllib.parse
 import zipfile
 from io import BytesIO
+from functools import lru_cache
 
 from flask import Response
 from flask import got_request_exception
@@ -739,9 +740,74 @@ def page_timings():
     return "", 204
 
 
+_SHELL_TEXT = re.compile(r'(?:[a-z0-9_-]+\.(?:css|js)|pdfjs/pdf(?:\.worker)?\.min\.mjs)')
+_SECTION_IMPORT = re.compile(rb'@import "/static/([a-z0-9_-]+\.css)\?v=[A-Za-z0-9_-]+";')
+
+
+@lru_cache(maxsize=64)
+def _asset_bytes(path, mtime_ns, size):
+    return path.read_bytes()
+
+
+def _read_asset(path):
+    if path.is_symlink():
+        raise OSError('linked asset')
+    stat = path.stat()
+    return _asset_bytes(path, stat.st_mtime_ns, stat.st_size)
+
+
+def _section_styles(root):
+    """Expand only the flat local imports in the manifest, in cascade order."""
+    manifest = _read_asset(root / 'sections.css')
+    sheets = {}
+    for line in re.sub(rb'/\*.*?\*/', b'', manifest, flags=re.S).splitlines():
+        if not line.strip():
+            continue
+        match = _SECTION_IMPORT.fullmatch(line.strip())
+        if not match or match[1] in sheets or match[1] == b'sections.css':
+            raise ValueError('invalid section manifest')
+        sheet = _read_asset(root / match[1].decode('ascii'))
+        if not sheet.strip() or re.search(rb'@import\b', sheet, re.I):
+            raise ValueError('incomplete section stylesheet')
+        sheets[match[1]] = sheet
+    if not sheets:
+        raise ValueError('empty section manifest')
+    return b'\n'.join(sheets.values())
+
+
+@lru_cache(maxsize=64)
+def _gzip_asset(raw):
+    return gzip.compress(raw, 5, mtime=0)
+
+
 @app.get("/static/<path:name>")
 def static_file(name):
-    return send_from_directory(HERE / "static", name, max_age=30 * 86400)
+    root = HERE / "static"
+    if not _SHELL_TEXT.fullmatch(name):
+        return send_from_directory(root, name, max_age=30 * 86400)
+    if name == 'sections.css':
+        try:
+            body = _section_styles(root)
+        except (OSError, ValueError):
+            # Fail the worker's atomic addAll. The page can still use the prior
+            # worker's individual cached styles without replacing its snapshot.
+            return Response(status=503, headers={'Cache-Control': 'no-store'})
+    else:
+        try:
+            body = _read_asset(root / name)
+        except OSError:
+            return Response(status=404)
+    compressed = 'Range' not in request.headers and request.accept_encodings['gzip'] > 0
+    if compressed:
+        body = _gzip_asset(body)
+    response = Response(body, mimetype='text/css' if name.endswith('.css') else 'text/javascript')
+    if compressed:
+        response.headers['Content-Encoding'] = 'gzip'
+    response.vary.add('Accept-Encoding')
+    response.cache_control.public = True
+    response.cache_control.max_age = 30 * 86400 if request.args.get('v') else 0
+    response.add_etag()
+    return response.make_conditional(request, accept_ranges=True, complete_length=len(body))
 
 
 @app.get("/sw.js")

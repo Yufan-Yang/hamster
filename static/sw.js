@@ -1,9 +1,47 @@
 // Network first for the app shell. Private data, media and API traffic bypass this worker.
-const CACHE = "shiguang-shell-v31-motion";
-const SHELL = ["/", "/static/library_selection.js", "/static/private_assets.js", "/static/library_views.js", "/static/library_views.css", "/static/transfers.js", "/static/transfers.css", "/static/job_progress.js", "/static/live.js", "/static/live.css", "/static/crawl.js", "/static/crawl.css", "/static/trash.js", "/static/trash.css", "/static/personal_collections.js", "/static/personal_collections.css", "/static/main_search.js", "/static/saved_search.js", "/static/saved_search.css", "/static/sources.js", "/static/sources.css", "/static/ai_activity.js", "/static/ai_activity.css", "/static/playback_assist.js", "/static/playback_assist.css", "/static/health_monitor.js", "/static/motion.css", "/static/goals.js", "/static/goals.css", "/static/steward.js", "/static/steward.css", "/static/intro.js", "/static/player_series.js", "/static/player_series.css", "/static/pixel.woff2", "/static/pdfjs/pdf.min.mjs", "/static/pdfjs/pdf.worker.min.mjs", "/static/favicon.png", "/static/apple-touch-icon.png", "/static/library_updates.css", "/static/learning_map.css", "/static/library_updates.js", "/static/video_preview.js", "/static/background_audio.js", "/static/playback_health.js", "/static/learning_map.js", "/static/file_browser.css", "/static/file_browser.js", "/static/content_search.js"];
+const CACHE = "shiguang-shell-v33-sections";
+const SHELL = [
+  "/",
+  "/static/favicon.png?v=2",
+  "/static/apple-touch-icon.png?v=2",
+  "/static/pixel.woff2?v=1",
+  "/static/sections.css?v=20261226-2",
+  "/static/motion.css?v=1",
+  "/static/pdfjs/pdf.min.mjs?v=1",
+  "/static/pdfjs/pdf.worker.min.mjs?v=1",
+  "/static/live.js?v=20261226-archive",
+  "/static/trash.js?v=20261226-motion",
+  "/static/transfers.js?v=20261212-v1",
+  "/static/job_progress.js?v=20261212-v1",
+  "/static/main_search.js?v=20261226-options",
+  "/static/saved_search.js?v=20261212-media-v1",
+  "/static/sources.js?v=20261119-v1",
+  "/static/personal_collections.js?v=20261118-v1",
+  "/static/library_updates.js?v=20261213-classic",
+  "/static/ai_activity.js?v=20261024-v2",
+  "/static/health_monitor.js?v=20261115-v1",
+  "/static/video_preview.js?v=20261213-clean",
+  "/static/background_audio.js?v=20261226-a1",
+  "/static/playback_health.js?v=20261213-clean",
+  "/static/playback_assist.js?v=20261115-v1",
+  "/static/goals.js?v=2",
+  "/static/steward.js?v=20261226-parts",
+  "/static/intro.js?v=20261024-v2",
+  "/static/player_series.js?v=20261226-parts",
+  "/static/learning_map.js?v=4",
+  "/static/file_browser.css?v=20261226-2",
+  "/static/file_browser.js?v=20261226-2",
+  "/static/content_search.js?v=1",
+  "/static/library_views.js?v=20261213-clean",
+  "/static/private_assets.js?v=20261213-v1",
+  "/static/library_selection.js?v=20261213-v3"
+];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(path => new Request(path, {cache: 'reload'})))).then(() => self.skipWaiting()));
+  // Match the page's exact versioned URLs. Never reuse a stale, unversioned
+  // HTTP response when installing a new shell.
+  const assets = SHELL.map(path => new Request(path, {cache: path.includes('?v=') ? 'default' : 'no-cache'}));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(assets)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("shiguang-shell-") && k !== CACHE).map(k => caches.delete(k))))
@@ -12,16 +50,12 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  const key = url.pathname;
+  const key = url.pathname === '/' ? '/' : url.pathname + url.search;
   if (!SHELL.includes(key) || (key === "/" && e.request.mode !== "navigate")) return;
 
+  // An online visit can see the next release before its worker is ready.
+  // Only install() may write a complete offline snapshot.
   const network = fetch(e.request);
-  e.waitUntil(network.then(response => {
-    if (!response.ok || response.redirected) return;
-    const copy = response.clone();
-    return caches.open(CACHE).then(cache => cache.put(key, copy));
-  }).catch(() => {}));
-
   e.respondWith((async () => {
     // A gateway can stall or return an error even when the device is online.
     // Only use the current build, and keep the original response on a cache miss.

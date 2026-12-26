@@ -1,0 +1,16 @@
+/* Keep the original cascade. Flask combines these local sheets for one request. */
+@import "/static/live.css?v=20261020-assistant-v1";
+@import "/static/crawl.css?v=20261024-v2";
+@import "/static/trash.css?v=20261118-v1";
+@import "/static/saved_search.css?v=20261114-v1";
+@import "/static/sources.css?v=20261024-v2";
+@import "/static/ai_activity.css?v=20261024-v2";
+@import "/static/player_series.css?v=20261226-parts";
+@import "/static/library_views.css?v=20261213-v2";
+@import "/static/transfers.css?v=20261212-v1";
+@import "/static/personal_collections.css?v=20261118-v1";
+@import "/static/library_updates.css?v=20261024-v1";
+@import "/static/goals.css?v=1";
+@import "/static/steward.css?v=20261226-parts";
+@import "/static/playback_assist.css?v=20261115-v1";
+@import "/static/learning_map.css?v=5";
