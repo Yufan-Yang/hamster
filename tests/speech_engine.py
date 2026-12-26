@@ -60,6 +60,91 @@ class SpeechTiming(unittest.TestCase):
                                                    dict(text='了', start=.52, end=.52)], 10)
         self.assertEqual(words, [dict(start=10, end=10.52, text='来了')])
 
+    def test_zero_tokens_on_opposite_sides_of_pause_do_not_bridge_it(self):
+        items = [dict(text='甲', start=.08, end=.24), dict(text='乙', start=.32, end=.32),
+                 dict(text='丙', start=.80, end=.80), dict(text='丁', start=.80, end=.80),
+                 dict(text='戊', start=.80, end=.80), dict(text='己', start=.88, end=1.2)]
+        out = engine.restore_aligned_text('甲乙。丙丁戊己！', items, 0, (0, 2))
+        self.assertEqual(out, [dict(text='甲乙。', start=.08, end=.32),
+                               dict(text='丙丁戊己！', start=.80, end=1.2)])
+
+    def test_mixed_boundary_run_has_one_owner_per_token(self):
+        # A token exactly on the boundary belongs to the following window.
+        items = [dict(text='甲', start=0, end=.24), dict(text='乙', start=.32, end=.32),
+                 dict(text='丙', start=.64, end=.64), dict(text='丁', start=.80, end=.80),
+                 dict(text='戊', start=1.12, end=1.36)]
+        text = '甲乙丙，丁戊。'
+        left = engine.restore_aligned_text(text, items, 12, (12, 12.8))
+        right = engine.restore_aligned_text(text, items, 12, (12.8, 14))
+        self.assertEqual(left, [dict(text='甲乙丙，', start=12, end=12.64)])
+        self.assertEqual(right[0]['text'], '丁戊。')
+        self.assertEqual(right[0]['start'], 12.8)
+        self.assertEqual(''.join(w['text'] for w in left+right), text)
+
+    def test_left_context_does_not_stretch_the_first_owned_word(self):
+        for distant in (0, 5.36):
+            items = [dict(text='甲', start=distant, end=distant),
+                     dict(text='乙', start=5.76, end=5.76), dict(text='丙', start=5.76, end=6)]
+            self.assertEqual(engine.restore_aligned_text('甲乙丙', items, 0, (5.712, 7)),
+                             [dict(text='乙丙', start=5.76, end=6)])
+
+    def test_mixed_tail_never_carries_context_into_the_last_word(self):
+        items = [dict(text='甲', start=.08, end=.24), dict(text='乙', start=.24, end=.24)]
+        items.extend(dict(text='字', start=.80, end=.80) for _ in range(4))
+        self.assertEqual(engine.restore_aligned_text('甲乙。字字字字', items, 0, (0, .32)),
+                         [dict(text='甲乙。', start=.08, end=.24)])
+
+    def test_context_anchor_cannot_take_an_owned_word(self):
+        items = [dict(text='甲', start=.08, end=.24), dict(text='乙', start=.24, end=.24),
+                 dict(text='丙', start=.40, end=.56)]
+        self.assertEqual(engine.restore_aligned_text('甲乙丙', items, 0, (.24, .8)),
+                         [dict(text='乙丙', start=.24, end=.56)])
+        with self.assertRaises(ValueError):
+            engine.restore_aligned_text('甲乙', items[:2], 0, (.24, .8))
+        with self.assertRaises(ValueError):
+            engine.restore_aligned_text('甲乙', [items[0], dict(text='乙', start=.80, end=.80)], 0)
+
+    def test_isolated_short_utterance_uses_only_a_real_vad_span(self):
+        items = [dict(text='甲', start=0, end=.8), dict(text='乙', start=.8, end=.8),
+                 dict(text='丙', start=.88, end=.88)]
+        bounds = 10.6, 12.4
+        out = engine.restore_aligned_text('甲乙丙。', items, 10, bounds, [(10.6, 11.2)])
+        self.assertEqual(out, [dict(start=10.6, end=11.2, text='乙丙。', timing='vad')])
+        for spans in ([], [(9, 11.2)], [(10.6, 12.3)], [(10.9, 11.2)], [(10.6, 10.85)]):
+            with self.subTest(spans=spans), self.assertRaises(ValueError):
+                engine.restore_aligned_text('甲乙丙。', items, 10, bounds, spans)
+
+    def test_no_vad_fallback_across_existing_words_or_over_a_pause(self):
+        with self.assertRaises(ValueError):
+            engine.restore_aligned_text('甲乙丙', [dict(text='甲', start=0, end=.3),
+                dict(text='乙', start=.9, end=.9), dict(text='丙', start=1.5, end=2)],
+                0, (0, 2), [(.2, 1.1)])
+        with self.assertRaises(ValueError):
+            engine.restore_aligned_text('甲乙', [dict(text='甲', start=.1, end=.1),
+                dict(text='乙', start=.7, end=.7)], 0, (0, 1), [(0, 1)])
+
+    def test_inference_key_uses_decoded_samples_and_recognition_inputs(self):
+        base = engine.inference_key(b'a', {'asr':1}, {'title':'x'}, None)
+        self.assertEqual(base, engine.inference_key(memoryview(b'a'), {'asr':1}, {'title':'x'}, None))
+        for value in [(b'b', {'asr':1}, {'title':'x'}, None), (b'a', {'asr':2}, {'title':'x'}, None),
+                      (b'a', {'asr':1}, {'title':'y'}, None), (b'a', {'asr':1}, {'title':'x'}, 5)]:
+            self.assertNotEqual(base, engine.inference_key(*value))
+
+    def test_failed_engine_reports_code_without_transcript(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'speech_engine.py').write_text(
+                'import sys,json\njson.load(sys.stdin)\n'
+                'print(json.dumps(dict(phase="failed",error="ALIGN_ZERO_DURATION",message="SECRET")),file=sys.stderr)\n'
+                'sys.exit(1)\n')
+            scope = load_functions('mac/mac_worker.py', {'transcribe_video'}, HERE=root, os=os,
+                tempfile=tempfile, threading=threading, gaming=lambda: False, whoami=lambda: 'qa',
+                task_heartbeat=Mock(), Busy=RuntimeError)
+            task = dict(id=99, payload=dict(job=1, part=0, speech_stamp={'size': 1}))
+            with self.assertRaisesRegex(RuntimeError, 'ALIGN_ZERO_DURATION') as raised:
+                scope['transcribe_video'](task, 'unused', {'python': sys.executable, 'settings': {}})
+            self.assertNotIn('SECRET', str(raised.exception))
+
     def test_uncertain_voice_not_forced_into_neighbor(self):
         def word(a, b, who, assignment):
             return dict(start=a, end=b, text='字', speaker=who, assignment=assignment)

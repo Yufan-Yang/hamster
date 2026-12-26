@@ -16,7 +16,11 @@ import time
 
 RATE = 16000
 FRAME = 0.08
-PIPELINE = 'speech-v2-1'
+# Version the model inputs separately from the derived word timing rules.
+INFERENCE_CACHE = 'speech-pcm-v1'
+PIPELINE = 'speech-v2-2'
+MAX_TOKEN_GAP = .481
+MAX_TOKEN_SPAN = .321
 
 
 def merge_spans(spans, gap=0):
@@ -91,7 +95,48 @@ def bridge_low_activity(words):
     return words
 
 
-def restore_aligned_text(text, items, offset, ownership=None):
+def _attach_untimed(pending, out, right, ownership, spans):
+    """Join a run in order. Never let it bridge a long pause or a window boundary."""
+    if not pending:
+        return
+    if any(a['start'] > b['start'] for a, b in zip(pending, pending[1:])):
+        raise ValueError('non-monotonic speech alignment')
+    left = out[-1] if out else None
+    start, end = pending[0]['start'], pending[-1]['end']
+    # A short, independently detected utterance can consist entirely of tokens
+    # without duration. Use its real VAD interval once, never invent word times.
+    if (ownership and end - start <= MAX_TOKEN_SPAN
+            and (not left or start - left['end'] > MAX_TOKEN_GAP)
+            and (not right or right['start'] - end > MAX_TOKEN_GAP)):
+        for a, b in spans:
+            if (ownership[0] <= a <= start <= end < b <= ownership[1] and .001 <= b - a <= 1
+                    and (not left or a >= left['end']) and (not right or b <= right['start'])):
+                out.append(dict(start=a, end=b, text=''.join(t['text'] for t in pending), timing='vad'))
+                return
+
+    # Split once at the closest anchor. Tokens at the same instant stay together.
+    split = 0
+    for token in pending:
+        left_gap = token['start'] - left['end'] if left else math.inf
+        right_gap = right['start'] - token['end'] if right else math.inf
+        if left_gap >= right_gap:
+            break
+        split += 1
+    before, after = pending[:split], pending[split:]
+    if ((before and before[-1]['end'] - left['end'] > MAX_TOKEN_GAP)
+            or (after and (not right or right['start'] - after[0]['start'] > MAX_TOKEN_GAP))
+            or (right and any(group and group[-1]['end'] - group[0]['start'] > MAX_TOKEN_SPAN
+                              for group in (before, after)))):
+        raise ValueError('unplaceable zero-duration words' if right else 'unplaceable final words')
+    if before:
+        left['text'] += ''.join(w['text'] for w in before)
+        left['end'] = max(left['end'], before[-1]['end'])
+    if after:
+        right['text'] = ''.join(w['text'] for w in after) + right['text']
+        right['start'] = min(right['start'], after[0]['start'])
+
+
+def restore_aligned_text(text, items, offset, ownership=None, spans=()):
     """Keep punctuation and zero-duration tokens; never silently lose transcript characters."""
     words, cursor = [], 0
     for item in items:
@@ -119,37 +164,21 @@ def restore_aligned_text(text, items, offset, ownership=None):
     words[-1]['text'] += tail
     if ''.join(w['text'] for w in words) != text:
         raise ValueError('transcription text lost during alignment')
+    # Validate the entire transcript first. Assign ownership before any merge:
+    # context words cannot pull a neighboring token across the window boundary.
     out, pending = [], []
     for word in words:
-        if word['end'] - word['start'] < .001:
+        untimed = word['end'] - word['start'] < .001
+        anchor = word['start'] if untimed else (word['start'] + word['end']) / 2
+        if ownership and not ownership[0] <= anchor < ownership[1]:
+            continue
+        if untimed:
             pending.append(word)
             continue
-        if pending:
-            # Context-only tokens outside this window's ownership are discarded
-            # at the same sample boundary as ordinary aligned context words.
-            if ownership and all(not ownership[0] <= w['start'] < ownership[1] for w in pending):
-                pending = []
-                out.append(word)
-                continue
-            left_gap = pending[0]['start'] - out[-1]['end'] if out else math.inf
-            right_gap = word['start'] - pending[-1]['end']
-            if min(left_gap, right_gap) > .481 or pending[-1]['end'] - pending[0]['start'] > .321:
-                raise ValueError('unplaceable zero-duration words')
-            letters = ''.join(w['text'] for w in pending)
-            if left_gap < right_gap:
-                out[-1]['text'] += letters
-                out[-1]['end'] = max(out[-1]['end'], pending[-1]['end'])
-            else:
-                word = {**word, 'start': min(word['start'], pending[0]['start']), 'text': letters + word['text']}
-            pending = []
+        _attach_untimed(pending, out, word, ownership, spans)
+        pending = []
         out.append(word)
-    if pending:
-        if ownership and all(not ownership[0] <= w['start'] < ownership[1] for w in pending):
-            return out
-        if not out or pending[-1]['end'] - out[-1]['end'] > .481:
-            raise ValueError('unplaceable final words')
-        out[-1]['text'] += ''.join(w['text'] for w in pending)
-        out[-1]['end'] = max(out[-1]['end'], pending[-1]['end'])
+    _attach_untimed(pending, out, None, ownership, spans)
     return out
 
 
@@ -207,6 +236,12 @@ def progress(phase, **values):
     print(json.dumps({'phase': phase, **values}), file=sys.stderr, flush=True)
 
 
+def inference_key(samples, settings, metadata, limit):
+    pcm = hashlib.sha256(samples).hexdigest()
+    return hashlib.sha256(json.dumps([pcm, settings, metadata, INFERENCE_CACHE, limit],
+                                     sort_keys=True).encode()).hexdigest()
+
+
 def run(request):
     import mlx.core as mx
     import numpy as np
@@ -222,10 +257,6 @@ def run(request):
     with audio.open('rb') as f:
         for chunk in iter(lambda: f.read(4 << 20), b''):
             digest.update(chunk)
-    signature = hashlib.sha256(json.dumps([digest.hexdigest(), settings, metadata, PIPELINE, request.get('limit_seconds')],
-                                         sort_keys=True).encode()).hexdigest()
-    cache = Path(settings['cache']) / signature
-    cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix='speech-audio-') as directory:
         raw_path = Path(directory) / 'audio.f32'
         command = [settings.get('ffmpeg', 'ffmpeg'), '-v', 'error', '-i', str(audio), '-vn', '-ac', '1', '-ar', str(RATE)]
@@ -237,6 +268,11 @@ def run(request):
         if not duration:
             raise ValueError('empty audio')
         progress('decoded', duration=duration)
+        # A Matroska remux can have a fresh segment UID on every retry. The ML
+        # inputs are the decoded samples. Retain the transport digest for provenance.
+        signature = inference_key(samples, settings, metadata, request.get('limit_seconds'))
+        cache = Path(settings['cache']) / signature
+        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
 
         diar_path = cache / 'diarization.npz'
         if diar_path.exists():
@@ -333,7 +369,7 @@ def run(request):
         for i, (window, text) in enumerate(zip(windows, texts)):
             if not text:
                 continue
-            path = cache / f'words-v2-{i:05}.json'
+            path = cache / f'words-v3-{i:05}.json'
             if path.exists():
                 aligned = json.loads(path.read_text())
             else:
@@ -346,7 +382,8 @@ def run(request):
                     result = aligner.generate(section, text=text, language='Chinese')
                     raw = {'text': text, 'items': result.segments, 'offset': window['left']}
                     atomic_json(raw_path, raw)
-                aligned = restore_aligned_text(text, raw['items'], window['left'], (window['start'], window['end']))
+                aligned = restore_aligned_text(text, raw['items'], window['left'],
+                                               (window['start'], window['end']), spans)
                 atomic_json(path, aligned)
             for w in aligned:
                 center = (w['start'] + w['end']) / 2
@@ -382,7 +419,8 @@ def run(request):
                   'cues': [{**c, 'start': round(c['start'], 3), 'end': round(c['end'], 3)} for c in cues],
                   'speakers': [{'id': name, 'activity_seconds': round(float(raw_speaker_seconds[slot]), 2)} for slot, name in names.items()],
                   'quality': {'unknown_seconds': round(unknown_seconds, 2), 'sample_clock_frames': len(probs),
-                              'speech_windows': len(windows), 'words': len(words)},
+                              'speech_windows': len(windows), 'words': len(words),
+                              'vad_timed_phrases': sum(w.get('timing') == 'vad' for w in words)},
                   'models': {k: Path(settings[k]).name for k in ('asr', 'aligner', 'diarizer', 'vad')},
                   'source_sha256': digest.hexdigest()}
         atomic_json(cache / 'result.json', result)
@@ -394,5 +432,16 @@ if __name__ == '__main__':
     try:
         print(json.dumps(run(json.load(sys.stdin)), ensure_ascii=False), flush=True)
     except Exception as error:
-        progress('failed', error=type(error).__name__, message=str(error)[:160])
-        raise
+        # Only pass fixed categories to the worker. Exceptions can contain media text.
+        code = {
+            'unplaceable zero-duration words': 'ALIGN_ZERO_DURATION',
+            'unplaceable final words': 'ALIGN_UNPLACED_FINAL',
+            'aligner text differs from transcription': 'ALIGN_TEXT_MISMATCH',
+            'aligner omitted transcript characters': 'ALIGN_MISSING_TEXT',
+            'non-monotonic speech alignment': 'ALIGN_ORDER',
+            'invalid alignment timestamp': 'ALIGN_TIMESTAMP',
+            'incomplete forced alignment': 'ALIGN_INCOMPLETE',
+            'alignment outside original audio bounds': 'ALIGN_BOUNDS',
+        }.get(str(error), type(error).__name__)
+        progress('failed', error=code)
+        raise SystemExit(1) from None

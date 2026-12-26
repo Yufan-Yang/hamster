@@ -299,6 +299,8 @@ def transcribe_video(task, path, config):
                     last_beat = now
                 time.sleep(1)
             if proc.returncode:
+                # The error category may still be in the stderr pipe at exit.
+                thread.join(timeout=2)
                 failure = progress['value'].get('error', 'runtime')
                 raise RuntimeError(f'speech engine failed ({failure}); existing subtitles were kept')
             output.seek(0)
