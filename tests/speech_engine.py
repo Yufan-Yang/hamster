@@ -17,6 +17,19 @@ spec.loader.exec_module(engine)
 
 
 class SpeechTiming(unittest.TestCase):
+    def test_overlong_context_may_only_cover_one_complete_short_utterance(self):
+        window = dict(start=8, end=9.65, left=2.29, right=10.29)
+        word = dict(text='甲', start=6.77, end=10.13)
+        def place(rows, spans):
+            return list(engine.window_words(rows, window, spans, 12))
+        interval = [(8, 9.65)]
+        self.assertEqual(place([word], interval), [dict(text='甲', start=8, end=9.65, timing='vad')])
+        for rows, spans in (([word], []), ([word], [(8, 8.7), (9, 9.65)]),
+                            ([word, word], interval), ([dict(word, start=1)], interval),
+                            ([dict(word, end=9.6)], interval), ([dict(word, end=11)], interval)):
+            with self.subTest(rows=rows, spans=spans), self.assertRaisesRegex(ValueError, 'outside'):
+                place(rows, spans)
+
     def test_short_vad_pause_keeps_later_words_out_of_the_first_cue(self):
         words = [dict(text='上句', start=15.08, end=16.04), dict(text='下句', start=16.68, end=17)]
         self.assertEqual(len(engine.cue_rows(words)), 1)

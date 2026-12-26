@@ -18,7 +18,7 @@ RATE = 16000
 FRAME = 0.08
 # Version the model inputs separately from the derived word timing rules.
 INFERENCE_CACHE = 'speech-pcm-v1'
-PIPELINE = 'speech-v2-4'
+PIPELINE = 'speech-v2-5'
 MAX_TOKEN_GAP = .481
 MAX_TOKEN_SPAN = .321
 
@@ -196,6 +196,25 @@ def restore_aligned_text(text, items, offset, ownership=None, spans=()):
         out.append(word)
     _attach_untimed(pending, out, None, ownership, spans)
     return out
+
+
+def window_words(aligned, window, spans, duration):
+    """Check time bounds, including cached words, before assigning speakers."""
+    for word in aligned:
+        a, b = word['start'], word['end']
+        if not 0 <= a < b <= duration + .08:
+            raise ValueError('alignment outside original audio bounds')
+        if b - a > 2:
+            # A short isolated utterance can be padded on BOTH sides for the
+            # model. Only clip when one owned token covers the entire detected
+            # utterance, with no pause, another word or artificial boundary.
+            start, end = window['start'], window['end']
+            if not (len(aligned) == 1 and a <= start <= (a + b) / 2 < end <= b
+                    and window['left'] <= a and b <= window['right'] and 0 < end - start <= 2
+                    and any(x == start and y == end for x, y in spans)):
+                raise ValueError('alignment outside original audio bounds')
+            word = dict(word, start=start, end=end, timing='vad')
+        yield word
 
 
 def cue_rows(words, max_chars=42, spans=()):
@@ -431,11 +450,9 @@ def run(request):
                 aligned = restore_aligned_text(text, raw['items'], window['left'],
                                                (window['start'], window['end']), spans)
                 atomic_json(path, aligned)
-            for w in aligned:
+            for w in window_words(aligned, window, spans, duration):
                 # Membership was decided before joining tokens. Do not reassign
                 # them based on the midpoint of the combined phrase.
-                if w['start'] < 0 or w['end'] > duration + .08 or w['end'] - w['start'] > 2:
-                    raise ValueError('alignment outside original audio bounds')
                 w = {**w, '_window': i, '_raw_start': w['start'], '_raw_end': w['end']}
                 if words and same_overlap(words[-1], w):
                     continue
