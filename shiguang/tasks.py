@@ -77,10 +77,6 @@ def pi_save_subs(task, beat):
     path, _ = board.task_media(task)
     jid, n = task["payload"]["job"], task["payload"]["part"]
 
-    def ts(t):
-        h, rem = divmod(t, 3600)
-        m, sec = divmod(rem, 60)
-        return f"{int(h):02}:{int(m):02}:{int(sec):02},{int((sec % 1) * 1000):03}"
     old = " ".join(r["text"] for r in q("SELECT text FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕' "
                                          "ORDER BY t", (jid, n)))
     if segs:
@@ -89,7 +85,7 @@ def pi_save_subs(task, beat):
         same = bool(old) and text_alike(old, " ".join(t for _, _, t in segs)) >= 0.85
         when = ai_when(task["priority"])
         srt = path.with_name(f"{path.stem}.{lang}.srt")
-        srt.write_text("\n".join(f"{i}\n{ts(a)} --> {ts(b)}\n{t}\n" for i, (a, b, t) in enumerate(segs, 1)))
+        library.write_srt(srt, segs)
         q("DELETE FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕'", (jid, n))
         for a, _, t in segs:
             q("INSERT INTO seg (kind, ref, part, t, src, text) VALUES ('job',?,?,?,'字幕',?)", (jid, n, a, t))
@@ -459,14 +455,23 @@ def pi_chapters(task, beat):
 
 @board.task("index_subs", "整理已有字幕", "light", remote=True)
 def pi_index_subs(task, beat):
-    path, subs = board.task_media(task)
+    from . import steward
+    path, _ = board.task_media(task)
     jid, n = task["payload"]["job"], task["payload"]["part"]
-    if not subs:
+    # A more specific sibling may have arrived since the player cached this folder.
+    sources = steward._subtitle_sources(path)
+    if not sources:
         return {"lines": 0}
-    q("DELETE FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕'", (jid, n))
-    cues = library._cues(subs[0], Path(subs[0]).stat().st_mtime)  # the first track; others are mostly the same lines translated
-    for t, text in cues:
-        q("INSERT INTO seg (kind, ref, part, t, src, text) VALUES ('job',?,?,?,'字幕',?)", (jid, n, t, text))
+    subs = [source[0] for source in sources]
+    cues = library._cues(subs[0], tuple(sources[0][1:]))  # first track, keyed by size and mtime_ns
+    if not cues:
+        return {"lines": 0}
+    if steward._subtitle_sources(path) != sources:
+        raise ValueError("字幕文件已变化，稍后重试")
+    with board.mutation() as db:
+        db.execute("DELETE FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕'", (jid, n))
+        db.executemany("INSERT INTO seg (kind, ref, part, t, src, text) VALUES ('job',?,?,?,'字幕',?)",
+                       [(jid, n, t, text) for t, text in cues])
     maybe_translate(task, path, subs)
     board.publish("chapters", task["target"], task["priority"] - 1, parent=task["id"], force=True)
     from . import learning_map
@@ -541,8 +546,7 @@ def pi_transcribe(task, beat):
         while until < dur:
             if not board.pi_idle():
                 raise board.Paused()
-            pcm = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(until), "-i", str(path), "-t", str(chunk), "-vn",
-                                  "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+            pcm = library.decode_speech_pcm(path, until, chunk)
             if not pcm:
                 break
             audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768.0

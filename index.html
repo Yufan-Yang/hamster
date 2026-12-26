@@ -3297,7 +3297,7 @@ async function openWatch(id, part = 0, t = 0, handoff = null, goalPlan = null) {
     // Audio: cover (or a note) fills the frame, controls sit along its bottom edge like a video player
     stage = m.audio
       ? `<div class="stage audio" id="stage">${j.thumb ? `<img ${thumbnailAttributes(id)} alt="">` : `<div class="note-big">♪</div>`}
-           <audio ${casting ? 'preload="none"' : handoff?.paused ? 'controls preload="metadata"' : 'controls autoplay'} ${m.needs_remux ? "data-remux" : "src"}="${m.src}${t ? "#t=" + t.toFixed(1) : ""}"></audio><div class="castOverlay" id="castOverlay" hidden></div></div>`
+           <audio ${casting ? 'preload="none"' : handoff?.paused ? 'controls preload="metadata"' : 'controls autoplay'} ${m.needs_remux ? "data-remux" : "src"}="${m.src}${t ? "#t=" + t.toFixed(3) : ""}"></audio><div class="castOverlay" id="castOverlay" hidden></div></div>`
       : `<div class="stage" id="stage">${videoTag(j, m, t)}<div class="castOverlay" id="castOverlay" hidden></div></div>`;
     if (!m.audio && ["vp9", "av1"].includes(m.vcodec) && /iPhone|iPad/.test(navigator.userAgent))
       stage += `<div class="warn">这个视频是 ${m.vcodec.toUpperCase()} 格式，部分 iPhone 放不了，可以用支持该编码的播放器观看。</div>`;
@@ -3661,7 +3661,7 @@ function videoTag(j, m, t = 0) {
   const bi = m.bilingual ? `<track kind="subtitles" src="${m.bilingual}" label="双语" srclang="zh">` : "";
   const tracks = bi + m.subs.map((label, k) =>
     `<track kind="subtitles" src="${m.subsrc[k]}" label="${esc(SUB_NAMES[label] || label)}" srclang="${esc(label.split("-")[0])}">`).join("");
-  return `<video ${casting ? 'preload="none"' : 'controls autoplay preload="metadata"'} playsinline x-webkit-airplay="allow" ${j.thumb ? thumbnailAttributes(j.id,true) : ""} ${m.needs_remux ? "data-remux" : "src"}="${browserVideoSource(m)}${t ? "#t=" + t.toFixed(1) : ""}">${tracks}</video>`;
+  return `<video ${casting ? 'preload="none"' : 'controls autoplay preload="metadata"'} playsinline x-webkit-airplay="allow" ${j.thumb ? thumbnailAttributes(j.id,true) : ""} ${m.needs_remux ? "data-remux" : "src"}="${browserVideoSource(m)}${t ? "#t=" + t.toFixed(3) : ""}">${tracks}</video>`;
 }
 function airplayAvailable() {
   const p = window.HTMLMediaElement && HTMLMediaElement.prototype;

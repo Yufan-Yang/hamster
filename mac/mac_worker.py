@@ -195,9 +195,18 @@ def check_drop():
 
 # ---- what this Mac can do
 
-def decode(path):
+def decode(path, *, task_clock=False, duration=0):
     """Any audio file -> 16 kHz mono float32, what Whisper wants."""
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
+    # Only /api/tasks/.../audio has timestamps relative to the video clock.
+    command = [FFMPEG, "-v", "error"]
+    if task_clock:
+        command.append("-copyts")
+    command += ["-i", str(path)]
+    if task_clock:
+        command += ["-af", "aresample=16000:async=1:first_pts=0"]
+        if duration:
+            command += ["-t", str(float(duration) + 1)]
+    raw = subprocess.run(command + ["-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
                          capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32)
 
@@ -251,7 +260,7 @@ def do_transcribe(task):
                 with LOCAL_MODEL_LOCK:
                     unload()
                     return transcribe_video(task, f.name, config)
-        audio = decode(f.name)
+        audio = decode(f.name, task_clock=task['kind'] == 'transcribe', duration=task['payload'].get('duration'))
     started = time.time()
     lang, segs = transcribe(audio, task["payload"].get("language"))
     return {"language": lang, "segments": segs, "audio_seconds": round(len(audio) / 16000, 1),
@@ -261,7 +270,8 @@ def do_transcribe(task):
 def transcribe_video(task, path, config):
     """Isolated MLX environment; consume output without pipe deadlocks, keep leases, stop for gaming."""
     payload = task['payload']
-    request = {'audio': path, 'settings': config['settings'], 'metadata': payload.get('speech_context') or {},
+    request = {'audio': path, 'task_clock': True, 'duration': payload.get('duration'),
+               'settings': config['settings'], 'metadata': payload.get('speech_context') or {},
                'job': payload['job'], 'part': payload['part'], 'source_stamp': payload['speech_stamp']}
     env = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', TOKENIZERS_PARALLELISM='false')
     name = whoami()

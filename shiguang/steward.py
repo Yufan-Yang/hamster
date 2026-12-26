@@ -76,9 +76,7 @@ def _action(kind, jid, part, evidence, reason):
 
 
 def _subtitle_sources(path):
-    p = Path(path)
-    return [_stamp(sidecar) for sidecar in sorted(p.parent.glob(glob.escape(p.stem) + '.*'))
-            if sidecar.suffix.lower() in {'.srt', '.vtt'}]
+    return [_stamp(sidecar) for sidecar in library.subtitle_paths(path)]
 
 
 def inspect(row, settings):
@@ -390,13 +388,13 @@ def import_subtitles(task, beat):
     _stamp(path)
     subtitles = _subtitle_sources(path)
     stamp = subtitles[0] if subtitles else None
-    cues = (library._cues(stamp[0], stamp[2] / 1e9) if stamp else
+    cues = (library._cues(stamp[0], tuple(stamp[1:])) if stamp else
             [(r['t'], r['text']) for r in q("SELECT t,text FROM seg WHERE kind='job' AND ref=? AND part=? AND src='字幕' ORDER BY t", (p['job'], p['part']))])
     if not cues:
         raise ValueError('字幕没有可读取的时间轴，保留已有转写')
     text = '\n'.join(line for _, line in cues)[:200_000]
     beat({'phase': 'saving', 'lines': len(cues)})
-    if stamp and _stamp(stamp[0]) != stamp:
+    if _subtitle_sources(path) != subtitles:
         raise ValueError('字幕文件已变化，稍后重试')
     with board.mutation() as conn:
         current = conn.execute('SELECT owner,status,files,transcript FROM jobs WHERE id=?', (p['job'],)).fetchone()

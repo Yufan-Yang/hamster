@@ -107,6 +107,13 @@ _whisper = None
 _whisper_lock = threading.Lock()
 
 
+def decode_speech_pcm(media, start, length):
+    """Keep the first audio stream on the video clock, with zero relative to the seek point."""
+    return subprocess.run(["ffmpeg", "-v", "error", "-ss", str(start), "-i", str(media), "-t", str(length),
+                           "-map", "0:a:0", "-vn", "-af", "aresample=16000:async=1:first_pts=0",
+                           "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+
+
 def transcribe(job_id, media: Path, srt_out: Path | None, prompt=None, model=None, purpose="job"):
     """Speech-to-text of at most TRANSCRIBE_MAX_MIN minutes of audio. Longer videos are sampled: equal pieces from
     the start, middle and end, which is enough to summarise and keeps it to a few minutes on the Pi.
@@ -118,16 +125,13 @@ def transcribe(job_id, media: Path, srt_out: Path | None, prompt=None, model=Non
     limit = TRANSCRIBE_MAX_MIN * 60
     # Decode with ffmpeg ourselves (faster-whisper's PyAV decoding breaks with newer PyAV releases)
     import numpy as np
-    def decode(start, length):
-        return subprocess.run(["ffmpeg", "-v", "error", "-ss", str(start), "-i", str(media), "-t", str(length), "-vn",
-                               "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
     # (offset in the decoded audio, time in the media) of each piece, to give segments their real times
     spans = []
     if dur and dur > limit:
         piece = limit / 3
-        chunks = [(st, decode(st, piece)) for st in (0, dur / 2 - piece / 2, dur - piece)]
+        chunks = [(st, decode_speech_pcm(media, st, piece)) for st in (0, dur / 2 - piece / 2, dur - piece)]
     else:
-        chunks = [(0, decode(0, limit))]
+        chunks = [(0, decode_speech_pcm(media, 0, limit))]
     at = 0
     for st, chunk in chunks:
         spans.append((at, st))
@@ -156,12 +160,8 @@ def transcribe(job_id, media: Path, srt_out: Path | None, prompt=None, model=Non
     if job_id is not None:  # lets a search jump to the moment something is said
         update(job_id, segments=json.dumps([[real(s.start), s.text.strip()] for s in segs], ensure_ascii=False))
     if srt_out and segs and dur and dur <= limit:
-        def ts(t):
-            h, rem = divmod(t, 3600)
-            m, s = divmod(rem, 60)
-            return f"{int(h):02}:{int(m):02}:{int(s):02},{int((s % 1) * 1000):03}"
-        srt = "\n".join(f"{i}\n{ts(s.start)} --> {ts(s.end)}\n{s.text.strip()}\n" for i, s in enumerate(segs, 1))
-        srt_out.with_name(f"{srt_out.stem}.{info.language}.srt").write_text(srt)
+        write_srt(srt_out.with_name(f"{srt_out.stem}.{info.language}.srt"),
+                  ((s.start, s.end, s.text.strip()) for s in segs))
     note = "" if not dur or dur <= limit else \
         f"[transcript of {TRANSCRIBE_MAX_MIN} sampled minutes (start, middle, end) of a {int(dur // 60)}-minute video]"
     return text, (info.language, note)
@@ -392,12 +392,12 @@ def plex_set_metadata(items):
 @functools.lru_cache(maxsize=256)
 def _cues(path, mtime):
     """(start seconds, text) of each cue of an .srt / .vtt file."""
-    return [(round(start, 1), text) for start, _, text in srt_cues(path)]
+    return [(round(start, 3), text) for start, _, text in srt_cues(path)]
 
 
 def sub_lang(path, stem):
     """The language code in a subtitle file's name: "Talk.en-orig.srt" -> "en-orig"."""
-    return Path(path).name[len(stem) + 1:].rsplit(".", 1)[0]
+    return Path(path).stem[len(stem) + 1:]
 
 
 def base_lang(code):
@@ -410,7 +410,9 @@ def srt_cues(path, text=None):
     cue starts before the last one ends)."""
     out = []
     text = (Path(path).read_text(errors="ignore") if text is None else text).replace("\r", "")
-    stamp = r"(?:(\d+):)?(\d\d):(\d\d)[.,](\d+)"
+    # Do not restart the hours match at every digit of a malformed line,
+    # or reinterpret its trailing minutes as a separate short WebVTT time.
+    stamp = r"(?<!\d)(?<!\d:)(?:(\d{1,9}):)?(\d\d):(\d\d)[.,](\d+)"
     for block in re.split(r"\n\s*\n", text):
         m = re.search(stamp + r"\s*-->\s*" + stamp, block)
         if not m:
@@ -418,7 +420,11 @@ def srt_cues(path, text=None):
         g = m.groups()
         a = int(g[0] or 0) * 3600 + int(g[1]) * 60 + int(g[2]) + float("0." + g[3])
         b = int(g[4] or 0) * 3600 + int(g[5]) * 60 + int(g[6]) + float("0." + g[7])
-        line = re.sub(r"<[^>]+>", "", block[m.end():].split("\n", 1)[-1]).replace("\n", " ").strip()
+        body = block[m.end():].split("\n", 1)[-1]
+        # Every potential tag in the searched prefix has a closing bracket.
+        # Keep unmatched '<' in the suffix literal without rescanning it.
+        end = body.rfind(">") + 1
+        line = (re.sub(r"<[^>]+>", "", body[:end]) + body[end:]).replace("\n", " ").strip()
         if not line:
             continue
         if out and out[-1][2] == line and a <= out[-1][1] and b >= out[-1][0]:
@@ -432,12 +438,19 @@ def srt_cues(path, text=None):
     return out
 
 
+def subtitle_timestamp(seconds, separator=","):
+    """Round once before splitting into SRT (comma) or WebVTT (dot) fields."""
+    if separator not in (",", "."):
+        raise ValueError("invalid subtitle timestamp separator")
+    total, ms = divmod(round(seconds * 1000), 1000)
+    hours, rem = divmod(total, 3600)
+    minutes, sec = divmod(rem, 60)
+    return f"{hours:02}:{minutes:02}:{sec:02}{separator}{ms:03}"
+
+
 def write_srt(path, cues):
-    def ts(t):
-        h, rem = divmod(t, 3600)
-        m, sec = divmod(rem, 60)
-        return f"{int(h):02}:{int(m):02}:{int(sec):02},{int((sec % 1) * 1000):03}"
-    Path(path).write_text("\n".join(f"{i}\n{ts(a)} --> {ts(b)}\n{t}\n" for i, (a, b, t) in enumerate(cues, 1)))
+    Path(path).write_text("\n".join(f"{i}\n{subtitle_timestamp(a)} --> {subtitle_timestamp(b)}\n{t}\n"
+                                    for i, (a, b, t) in enumerate(cues, 1)))
 
 
 def job_thumb(task):
@@ -463,39 +476,79 @@ def keyframes(path, out_dir):
 BROWSER_DIRECT = {".mp4", ".m4v", ".mov", ".webm", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac"}
 
 
-_listings = {}  # folder -> (when read, its file names): the page lists the library every few seconds
+_listings = {}  # folder -> (when read, names, directory mtime if subtitle ownership can change)
 LISTING_TTL = 30
 
 
 def folder_names(folder, fresh=False):
-    """The file names in a folder, read at most every LISTING_TTL seconds (listing folders through mergerfs is
-    what made the video list slow: ~10 ms a folder, a hundred folders each time the page asked)."""
+    """Cache expensive directory listings, invalidating subtitle bindings when siblings change."""
     hit = _listings.get(folder)
-    if fresh or not hit or time.time() - hit[0] > LISTING_TTL:
-        try:
-            names = set(os.listdir(folder))
-        except OSError:
-            names = set()
-        hit = _listings[folder] = (time.time(), names)
-    return hit[1]
+    cached = not fresh and hit and time.time() - hit[0] <= LISTING_TTL
+    if cached and hit[2] is None:
+        return hit[1]
+    try:
+        modified = os.stat(folder).st_mtime_ns
+        if cached and modified == hit[2]:
+            return hit[1]
+        names = set(os.listdir(folder))
+    except OSError:
+        return set()
+    if not any(name.lower().endswith((".srt", ".vtt")) for name in names):
+        modified = None
+    _listings[folder] = (time.time(), names, modified)
+    return names
+
+
+def subtitle_paths(media, names=None, *, extensions=(".srt", ".vtt")):
+    """Match the longest dotted media stem in the directory, even across separate jobs."""
+    media = Path(media)
+    if names is None:
+        names = os.listdir(media.parent)
+    if media.name not in names:
+        return []
+    stem = media.stem
+    prefix = stem + "."
+    candidates, siblings = [], set()
+    for name in names:
+        if not name.startswith(prefix):
+            continue
+        base, _, suffix = name.rpartition(".")
+        ext = "." + suffix.lower()
+        if ext in VIDEO_EXT or ext in AUDIO_EXT:
+            siblings.add(base)
+        elif ext in extensions:
+            candidates.append(name)
+
+    def belongs(name):
+        # Strip language/variant suffixes one at a time. Talk.02.zh.srt
+        # belongs to Talk.02.mp4 before considering Talk.mp4.
+        base = name.rpartition(".")[0]
+        while base != stem:
+            if base in siblings:
+                return False
+            base = base.rpartition(".")[0]
+        return True
+
+    return [media.parent / name for name in sorted(candidates) if belongs(name)]
 
 
 def playable(job):
     """Media files of a finished job the page can play, with their subtitle files (new subtitles show up within
     LISTING_TTL seconds)."""
-    out = []
+    out, folders = [], {}
     for f in job["files"]:
         p = Path(f)
         if p.suffix.lower() not in VIDEO_EXT | AUDIO_EXT:
             continue
-        names = folder_names(str(p.parent))
+        folder = str(p.parent)
+        if folder not in folders:
+            folders[folder] = folder_names(folder)
+        names = folders[folder]
         if p.name not in names:  # just made, or really gone: look again
-            names = folder_names(str(p.parent), fresh=True)
+            names = folders[folder] = folder_names(folder, fresh=True)
             if p.name not in names:
                 continue
-        prefix = p.stem + "."
-        subs = [str(p.parent / n) for n in sorted(n for n in names if n.startswith(prefix))
-                if n.lower().endswith((".srt", ".vtt"))]
+        subs = [str(side) for side in subtitle_paths(p, names)]
         out.append({"path": f, "subs": subs})
     return out
 
@@ -589,7 +642,7 @@ def media_info(job, days=7):
              "needs_remux": Path(m["path"]).suffix.lower() not in BROWSER_DIRECT,
              "src": f"/play/{jid}/{i}?t={token}","original_src":f"/original/{jid}/{i}?t={token}",
              "subsrc": [f"/subs/{jid}/{i}/{k}?t={token}" for k in range(len(m["subs"]))],
-             "subs": [Path(x).name[len(Path(m["path"]).stem) + 1:].rsplit(".", 1)[0] or "字幕" for x in m["subs"]],
+             "subs": [sub_lang(x, Path(m["path"]).stem) or "字幕" for x in m["subs"]],
              "bilingual": f"/subs/{jid}/{i}/bi?t={token}" if bilingual_pair(m) else None})
     from . import playback_cache
     for i,m in enumerate(items):

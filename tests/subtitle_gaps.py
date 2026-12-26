@@ -44,8 +44,8 @@ class SubtitleGaps(unittest.TestCase):
     def test_search_and_summary_index_keep_repeated_words_after_music(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'test.srt'
-            path.write_text('1\n00:00:01,000 --> 00:00:03,000\n是的\n\n2\n00:00:15,000 --> 00:00:17,000\n是的\n')
-            self.assertEqual(scope['_cues'](str(path), path.stat().st_mtime), [(1, '是的'), (15, '是的')])
+            path.write_text('1\n00:00:01,000 --> 00:00:03,000\n是的\n\n2\n00:00:15,078 --> 00:00:17,000\n是的\n')
+            self.assertEqual(scope['_cues'](str(path), path.stat().st_mtime), [(1, '是的'), (15.078, '是的')])
 
 
 if __name__ == '__main__':

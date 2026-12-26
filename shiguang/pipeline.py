@@ -382,6 +382,13 @@ def add_people_tags(a, names):
 
 # ---------------------------------------------------------------- the pipeline
 
+def _download_transcript(media):
+    for side in library.subtitle_paths(media, extensions=(".srt",)):
+        if not side.is_symlink() and side.is_file():
+            return library.srt_to_text(side), f"(from subtitles {side.name[len(media.stem):]})"
+    return None, ""
+
+
 def process(job_id):
     job = job_dict(q("SELECT * FROM jobs WHERE id=?", (job_id,), one=True))
     url = job["url"]
@@ -502,8 +509,7 @@ def process(job_id):
             if re.fullmatch(r"\d{8}", str(meta.get("upload_date") or "")):  # when it came out (for 追更周报)
                 d = meta["upload_date"]
                 a["published"] = f"{d[:4]}-{d[4:6]}-{d[6:]}"
-            subs = sorted(m.parent.glob(glob.escape(m.stem) + "*.srt"))
-            transcript, note = (library.srt_to_text(subs[0]), f"(from subtitles {subs[0].name[len(m.stem):]})") if subs else (None, "")
+            transcript, note = _download_transcript(m)
             # Subtitles that came with it: summarise now (when the classifier says it's worth it). Otherwise the
             # task board makes them (transcribe -> save_subs -> summarize), on the Mac when it's there
             if transcript and a.get("needs_transcript") and LLM_API_KEY:

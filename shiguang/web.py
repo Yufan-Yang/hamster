@@ -2730,32 +2730,77 @@ def remove_many():
     return jsonify(out)
 
 
+def _subtitle_webvtt(text):
+    """Convert SRT timing lines only. Native VTT may have regions, tags and inline timestamps."""
+    text = text.removeprefix("\ufeff")
+    if text.startswith("WEBVTT"):
+        return text
+    stamp = r"(?:(\d{1,9}):)?(\d\d):(\d\d)[.,](\d+)"
+
+    def clock(hours, minutes, seconds, fraction):
+        t = int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds) + float("0." + fraction)
+        return library.subtitle_timestamp(t, ".")
+
+    def timing(match):
+        parts = match.groups()
+        return f"{clock(*parts[:4])} --> {clock(*parts[4:])}"
+
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    pattern = r"^[ \t]*" + stamp + r"[ \t]*-->[ \t]*" + stamp + r"(?=[ \t]|$)"
+    return "WEBVTT\n\n" + re.sub(pattern, timing, text, flags=re.M)
+
+
+_BILINGUAL_MAX_BYTES = 32 << 20  # Twice the combined input limit, allowing for extra cue boundaries.
+
+
+def _bilingual_webvtt(zh, other):
+    """Sweep the boundaries of two non-overlapping cue lists on the player's millisecond clock."""
+    from heapq import merge
+    from werkzeug.exceptions import RequestEntityTooLarge
+
+    def changes(cues, track):
+        last = 0
+        for start, end, text in cues:
+            a, b = round(start * 1000), round(end * 1000)
+            if a < last or a >= b or not text:
+                continue
+            # srt_cues gives us plain text. Keep VTT entities but never create a tag or a new timing line.
+            line = text.replace("<", "&lt;").replace(">", "&gt;")
+            yield a, track, line.encode() + b"\n"
+            yield b, track, b""
+            last = b
+
+    out = BytesIO()
+    out.write(b"WEBVTT\n\n")
+    active = [b"", b""]
+    previous = 0
+    for at, track, line in merge(changes(zh, 0), changes(other, 1)):
+        if at > previous and any(active):
+            start = library.subtitle_timestamp(previous / 1000, ".")
+            end = library.subtitle_timestamp(at / 1000, ".")
+            block = (f"{start} --> {end}\n".encode(), *active, b"\n")
+            # One very long line spanning many short cues must not multiply into an unbounded response.
+            if out.tell() + sum(map(len, block)) > _BILINGUAL_MAX_BYTES:
+                raise RequestEntityTooLarge("双语字幕过大，请选择单语字幕")
+            out.writelines(block)
+        active[track] = line
+        previous = at
+    return out.getvalue()
+
+
 @app.get("/subs/<int:jid>/<int:n>/bi")
 def subs_bilingual(jid, n):
-    """Chinese above English in one track: the Chinese cues, each with the English said meanwhile under it."""
+    """Display each language only while its own cue is active, Chinese first."""
     m = library.job_media(jid, n)
     pair = library.bilingual_pair(m) if m else None
     if not pair:
         return thumbnail_access.denied()
-    from . import media_access,media_metadata
-    try:zh,en=library.srt_cues(pair[0],text=media_access.text(pair[0],m['_access'])),library.srt_cues(pair[1],text=media_access.text(pair[1],m['_access']))
-    except (PermissionError,media_metadata.MediaMetadataError):return thumbnail_access.denied()
-
-    def ts(t):
-        h, rem = divmod(t, 3600)
-        mm, sec = divmod(rem, 60)
-        return f"{int(h):02}:{int(mm):02}:{sec:06.3f}"
-    out, j = ["WEBVTT", ""], 0
-    same = len(zh) == len(en) and all(abs(x[0] - y[0]) < 0.01 for x, y in zip(zh, en))  # translated line by line
-    for i, (a, b, t) in enumerate(zh):
-        if same:
-            said = en[i][2]
-        else:  # different files: the English said mostly within this cue
-            while j < len(en) and en[j][1] <= a:
-                j += 1
-            said = " ".join(x for s, e, x in en[j:j + 4] if min(b, e) - max(a, s) > (e - s) / 2)
-        out += [f"{ts(a)} --> {ts(b)}", t] + ([said] if said else []) + [""]
-    return media_access.finish(Response("\n".join(out), mimetype="text/vtt"),m['_access'])
+    from . import media_access, media_metadata
+    try:
+        zh, other = (library.srt_cues(path, text=media_access.text(path, m["_access"])) for path in pair)
+    except (PermissionError, media_metadata.MediaMetadataError):
+        return thumbnail_access.denied()
+    return media_access.finish(Response(_bilingual_webvtt(zh, other), mimetype="text/vtt"), m["_access"])
 
 
 @app.get("/hls/<int:jid>/<int:n>/<key>/<asset>")
@@ -2897,9 +2942,7 @@ def subs(jid, n, k):
             and g.device == access['device'] and g.user == access['user']):
         from . import goal_evidence
         text = goal_evidence.subtitles(text, jid, n)
-    if not text.startswith("WEBVTT"):  # SRT -> WebVTT: header + dot as the millisecond separator
-        text = "WEBVTT\n\n" + re.sub(r"(\d\d:\d\d:\d\d),(\d\d\d)", r"\1.\2", text.replace("\r", ""))
-    return media_access.finish(Response(text,mimetype='text/vtt'),m['_access'])
+    return media_access.finish(Response(_subtitle_webvtt(text), mimetype="text/vtt"), m["_access"])
 
 
 @app.get("/frame/<int:jid>/<int:n>")
